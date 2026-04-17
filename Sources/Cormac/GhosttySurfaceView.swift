@@ -1,0 +1,304 @@
+@preconcurrency import AppKit
+import Foundation
+import GhosttyKit
+
+final class GhosttySurfaceView: NSView {
+    private let runtime: GhosttyRuntime
+    private let workingDirectoryCString: [CChar]
+    private var screenObserver: NSObjectProtocol?
+    nonisolated(unsafe) private(set) var surface: ghostty_surface_t?
+
+    init(runtime: GhosttyRuntime) {
+        self.runtime = runtime
+        self.workingDirectoryCString = Array(FileManager.default.currentDirectoryPath.utf8CString)
+        super.init(frame: NSRect(x: 0, y: 0, width: 960, height: 640))
+
+        wantsLayer = true
+        layer?.backgroundColor = NSColor.black.cgColor
+
+        runtime.attach(surfaceView: self)
+        createSurface()
+        updateTrackingAreas()
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    deinit {
+        MainActor.assumeIsolated {
+            if let screenObserver {
+                NotificationCenter.default.removeObserver(screenObserver)
+            }
+
+            if let surface {
+                ghostty_surface_free(surface)
+            }
+        }
+    }
+
+    override var acceptsFirstResponder: Bool {
+        true
+    }
+
+    override func becomeFirstResponder() -> Bool {
+        let accepted = super.becomeFirstResponder()
+        if accepted, let surface {
+            ghostty_surface_set_focus(surface, true)
+        }
+        return accepted
+    }
+
+    override func resignFirstResponder() -> Bool {
+        let accepted = super.resignFirstResponder()
+        if accepted, let surface {
+            ghostty_surface_set_focus(surface, false)
+        }
+        return accepted
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        installScreenObserver()
+        syncDisplay()
+        updateSurfaceMetrics()
+
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            self.window?.title = "Cormac"
+            self.window?.makeFirstResponder(self)
+        }
+    }
+
+    override func viewDidChangeBackingProperties() {
+        super.viewDidChangeBackingProperties()
+        updateSurfaceMetrics()
+    }
+
+    override func layout() {
+        super.layout()
+        updateSurfaceMetrics()
+    }
+
+    override func updateTrackingAreas() {
+        trackingAreas.forEach(removeTrackingArea)
+
+        let trackingArea = NSTrackingArea(
+            rect: bounds,
+            options: [.mouseEnteredAndExited, .mouseMoved, .activeAlways, .inVisibleRect],
+            owner: self,
+            userInfo: nil
+        )
+
+        addTrackingArea(trackingArea)
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        guard let surface else { return }
+        ghostty_surface_mouse_button(surface, GHOSTTY_MOUSE_PRESS, GHOSTTY_MOUSE_LEFT, ghosttyMods(from: event.modifierFlags))
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        guard let surface else { return }
+        ghostty_surface_mouse_button(surface, GHOSTTY_MOUSE_RELEASE, GHOSTTY_MOUSE_LEFT, ghosttyMods(from: event.modifierFlags))
+        ghostty_surface_mouse_pressure(surface, 0, 0)
+    }
+
+    override func rightMouseDown(with event: NSEvent) {
+        guard let surface else { return }
+        _ = ghostty_surface_mouse_button(surface, GHOSTTY_MOUSE_PRESS, GHOSTTY_MOUSE_RIGHT, ghosttyMods(from: event.modifierFlags))
+    }
+
+    override func rightMouseUp(with event: NSEvent) {
+        guard let surface else { return }
+        _ = ghostty_surface_mouse_button(surface, GHOSTTY_MOUSE_RELEASE, GHOSTTY_MOUSE_RIGHT, ghosttyMods(from: event.modifierFlags))
+    }
+
+    override func mouseEntered(with event: NSEvent) {
+        super.mouseEntered(with: event)
+        sendMousePosition(event)
+    }
+
+    override func mouseMoved(with event: NSEvent) {
+        sendMousePosition(event)
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        sendMousePosition(event)
+    }
+
+    override func rightMouseDragged(with event: NSEvent) {
+        sendMousePosition(event)
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        super.mouseExited(with: event)
+        guard let surface else { return }
+        ghostty_surface_mouse_pos(surface, -1, -1, ghosttyMods(from: event.modifierFlags))
+    }
+
+    override func scrollWheel(with event: NSEvent) {
+        guard let surface else { return }
+
+        var x = event.scrollingDeltaX
+        var y = event.scrollingDeltaY
+        if event.hasPreciseScrollingDeltas {
+            x *= 2
+            y *= 2
+        }
+
+        ghostty_surface_mouse_scroll(surface, x, y, 0)
+    }
+
+    override func keyDown(with event: NSEvent) {
+        sendKeyEvent(action: event.isARepeat ? GHOSTTY_ACTION_REPEAT : GHOSTTY_ACTION_PRESS, event: event)
+    }
+
+    override func keyUp(with event: NSEvent) {
+        sendKeyEvent(action: GHOSTTY_ACTION_RELEASE, event: event)
+    }
+
+    override func flagsChanged(with event: NSEvent) {
+        let modifierMask: UInt32
+        switch event.keyCode {
+        case 0x39:
+            modifierMask = GHOSTTY_MODS_CAPS.rawValue
+        case 0x38, 0x3C:
+            modifierMask = GHOSTTY_MODS_SHIFT.rawValue
+        case 0x3B, 0x3E:
+            modifierMask = GHOSTTY_MODS_CTRL.rawValue
+        case 0x3A, 0x3D:
+            modifierMask = GHOSTTY_MODS_ALT.rawValue
+        case 0x37, 0x36:
+            modifierMask = GHOSTTY_MODS_SUPER.rawValue
+        default:
+            return
+        }
+
+        let mods = ghosttyMods(from: event.modifierFlags)
+        let action: ghostty_input_action_e = mods.rawValue & modifierMask == 0 ? GHOSTTY_ACTION_RELEASE : GHOSTTY_ACTION_PRESS
+        sendKeyEvent(action: action, event: event)
+    }
+
+    @objc func paste(_ sender: Any?) {
+        guard let surface,
+              let string = NSPasteboard.general.string(forType: .string) else {
+            return
+        }
+
+        string.withCString { pointer in
+            ghostty_surface_text(surface, pointer, UInt(string.utf8.count))
+        }
+    }
+
+    @objc func copy(_ sender: Any?) {
+        guard let surface else { return }
+
+        var text = ghostty_text_s()
+        guard ghostty_surface_read_selection(surface, &text) else { return }
+        defer { ghostty_surface_free_text(surface, &text) }
+
+        guard let cString = text.text else { return }
+
+        let pasteboard = NSPasteboard.general
+        pasteboard.clearContents()
+        pasteboard.setString(String(cString: cString), forType: .string)
+    }
+
+    func updateTitle(_ title: String) {
+        window?.title = title.isEmpty ? "Cormac" : title
+    }
+
+    func updateSurfaceMetrics() {
+        guard let surface, bounds.width > 0, bounds.height > 0 else { return }
+
+        if let window {
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            layer?.contentsScale = window.backingScaleFactor
+            CATransaction.commit()
+        }
+
+        let backingBounds = convertToBacking(bounds)
+        let xScale = bounds.width > 0 ? backingBounds.width / bounds.width : 1
+        let yScale = bounds.height > 0 ? backingBounds.height / bounds.height : 1
+
+        ghostty_surface_set_content_scale(surface, xScale, yScale)
+        ghostty_surface_set_size(
+            surface,
+            UInt32(max(backingBounds.width.rounded(.down), 1)),
+            UInt32(max(backingBounds.height.rounded(.down), 1))
+        )
+        ghostty_surface_refresh(surface)
+        syncDisplay()
+    }
+
+    private func installScreenObserver() {
+        if let screenObserver {
+            NotificationCenter.default.removeObserver(screenObserver)
+        }
+
+        screenObserver = NotificationCenter.default.addObserver(
+            forName: NSWindow.didChangeScreenNotification,
+            object: window,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                self?.syncDisplay()
+                self?.updateSurfaceMetrics()
+            }
+        }
+    }
+
+    private func createSurface() {
+        guard let app = runtime.app else { return }
+
+        var config = ghostty_surface_config_new()
+        config.platform_tag = GHOSTTY_PLATFORM_MACOS
+        config.platform.macos.nsview = Unmanaged.passUnretained(self).toOpaque()
+        config.userdata = Unmanaged.passUnretained(self).toOpaque()
+        config.scale_factor = Double(NSScreen.main?.backingScaleFactor ?? 2)
+        config.context = GHOSTTY_SURFACE_CONTEXT_WINDOW
+
+        workingDirectoryCString.withUnsafeBufferPointer { pointer in
+            config.working_directory = pointer.baseAddress
+            surface = ghostty_surface_new(app, &config)
+        }
+
+        guard let surface else { return }
+
+        updateSurfaceMetrics()
+        ghostty_surface_set_focus(surface, true)
+    }
+
+    private func syncDisplay() {
+        guard let surface, let displayID = window?.screen?.displayID else { return }
+        ghostty_surface_set_display_id(surface, displayID)
+    }
+
+    private func sendMousePosition(_ event: NSEvent) {
+        guard let surface else { return }
+        let point = convert(event.locationInWindow, from: nil)
+        ghostty_surface_mouse_pos(
+            surface,
+            point.x,
+            bounds.height - point.y,
+            ghosttyMods(from: event.modifierFlags)
+        )
+    }
+
+    private func sendKeyEvent(action: ghostty_input_action_e, event: NSEvent) {
+        guard let surface else { return }
+
+        var keyEvent = event.ghosttyKeyEvent(action)
+        if let text = event.ghosttyCharacters, !text.isEmpty,
+           let firstByte = text.utf8.first, firstByte >= 0x20 {
+            text.withCString { pointer in
+                keyEvent.text = pointer
+                _ = ghostty_surface_key(surface, keyEvent)
+            }
+        } else {
+            _ = ghostty_surface_key(surface, keyEvent)
+        }
+    }
+}
