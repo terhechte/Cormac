@@ -4,19 +4,20 @@ import GhosttyKit
 
 final class GhosttySurfaceView: NSView {
     private let runtime: GhosttyRuntime
-    private let workingDirectoryCString: [CChar]
+    private let configuration: GhosttySurfaceConfiguration
     private var screenObserver: NSObjectProtocol?
+    private var isSurfaceFocused = false
     nonisolated(unsafe) private(set) var surface: ghostty_surface_t?
 
-    init(runtime: GhosttyRuntime) {
+    init(runtime: GhosttyRuntime, configuration: GhosttySurfaceConfiguration = GhosttySurfaceConfiguration()) {
         self.runtime = runtime
-        self.workingDirectoryCString = Array(FileManager.default.currentDirectoryPath.utf8CString)
+        self.configuration = configuration
         super.init(frame: NSRect(x: 0, y: 0, width: 960, height: 640))
 
         wantsLayer = true
         layer?.backgroundColor = NSColor.black.cgColor
 
-        runtime.attach(surfaceView: self)
+        runtime.register(surfaceView: self)
         createSurface()
         updateTrackingAreas()
     }
@@ -31,6 +32,8 @@ final class GhosttySurfaceView: NSView {
                 NotificationCenter.default.removeObserver(screenObserver)
             }
 
+            runtime.unregister(surfaceView: self)
+
             if let surface {
                 ghostty_surface_free(surface)
             }
@@ -43,16 +46,16 @@ final class GhosttySurfaceView: NSView {
 
     override func becomeFirstResponder() -> Bool {
         let accepted = super.becomeFirstResponder()
-        if accepted, let surface {
-            ghostty_surface_set_focus(surface, true)
+        if accepted {
+            runtime.activate(surfaceView: self)
         }
         return accepted
     }
 
     override func resignFirstResponder() -> Bool {
         let accepted = super.resignFirstResponder()
-        if accepted, let surface {
-            ghostty_surface_set_focus(surface, false)
+        if accepted {
+            setSurfaceFocus(false)
         }
         return accepted
     }
@@ -66,7 +69,7 @@ final class GhosttySurfaceView: NSView {
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
             self.window?.title = "Cormac"
-            self.window?.makeFirstResponder(self)
+            self.runtime.claimInitialFocusIfNeeded(for: self)
         }
     }
 
@@ -94,6 +97,7 @@ final class GhosttySurfaceView: NSView {
     }
 
     override func mouseDown(with event: NSEvent) {
+        window?.makeFirstResponder(self)
         guard let surface else { return }
         ghostty_surface_mouse_button(surface, GHOSTTY_MOUSE_PRESS, GHOSTTY_MOUSE_LEFT, ghosttyMods(from: event.modifierFlags))
     }
@@ -105,6 +109,7 @@ final class GhosttySurfaceView: NSView {
     }
 
     override func rightMouseDown(with event: NSEvent) {
+        window?.makeFirstResponder(self)
         guard let surface else { return }
         _ = ghostty_surface_mouse_button(surface, GHOSTTY_MOUSE_PRESS, GHOSTTY_MOUSE_RIGHT, ghosttyMods(from: event.modifierFlags))
     }
@@ -209,6 +214,12 @@ final class GhosttySurfaceView: NSView {
         window?.title = title.isEmpty ? "Cormac" : title
     }
 
+    func setSurfaceFocus(_ isFocused: Bool) {
+        guard isSurfaceFocused != isFocused, let surface else { return }
+        isSurfaceFocused = isFocused
+        ghostty_surface_set_focus(surface, isFocused)
+    }
+
     func updateSurfaceMetrics() {
         guard let surface, bounds.width > 0, bounds.height > 0 else { return }
 
@@ -253,22 +264,14 @@ final class GhosttySurfaceView: NSView {
     private func createSurface() {
         guard let app = runtime.app else { return }
 
-        var config = ghostty_surface_config_new()
-        config.platform_tag = GHOSTTY_PLATFORM_MACOS
-        config.platform.macos.nsview = Unmanaged.passUnretained(self).toOpaque()
-        config.userdata = Unmanaged.passUnretained(self).toOpaque()
-        config.scale_factor = Double(NSScreen.main?.backingScaleFactor ?? 2)
-        config.context = GHOSTTY_SURFACE_CONTEXT_WINDOW
-
-        workingDirectoryCString.withUnsafeBufferPointer { pointer in
-            config.working_directory = pointer.baseAddress
+        configuration.withCValue(for: self) { config in
             surface = ghostty_surface_new(app, &config)
         }
 
         guard let surface else { return }
 
         updateSurfaceMetrics()
-        ghostty_surface_set_focus(surface, true)
+        ghostty_surface_set_focus(surface, false)
     }
 
     private func syncDisplay() {
