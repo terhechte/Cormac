@@ -15,11 +15,13 @@ enum CormacApp {
 @MainActor
 private final class AppDelegate: NSObject, NSApplicationDelegate {
     private let runtime = GhosttyRuntime.shared
-    private var window: NSWindow?
+    private var windows: [NSWindow] = []
+    private var observers: [NSObjectProtocol] = []
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         configureMenus()
         createWindow()
+        installGhosttyActionObservers()
         NSApp.activate(ignoringOtherApps: true)
     }
 
@@ -27,7 +29,11 @@ private final class AppDelegate: NSObject, NSApplicationDelegate {
         true
     }
 
-    private func createWindow() {
+    func applicationWillTerminate(_ notification: Notification) {
+        observers.forEach(NotificationCenter.default.removeObserver)
+    }
+
+    private func createWindow(configuration: GhosttySurfaceConfiguration = GhosttySurfaceConfiguration()) {
         let rect = NSRect(x: 0, y: 0, width: 1080, height: 720)
         let styleMask: NSWindow.StyleMask = [.titled, .closable, .miniaturizable, .resizable]
         let window = NSWindow(contentRect: rect, styleMask: styleMask, backing: .buffered, defer: false)
@@ -36,7 +42,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate {
         window.center()
 
         if runtime.isReady {
-            let terminalView = GhosttySurfaceView(runtime: runtime)
+            let terminalView = GhosttySurfaceView(runtime: runtime, configuration: configuration)
             terminalView.autoresizingMask = [.width, .height]
             window.contentView = terminalView
             window.initialFirstResponder = terminalView
@@ -50,7 +56,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate {
         }
 
         window.makeKeyAndOrderFront(nil)
-        self.window = window
+        windows.append(window)
     }
 
     private func configureMenus() {
@@ -75,5 +81,84 @@ private final class AppDelegate: NSObject, NSApplicationDelegate {
         editMenuItem.submenu = editMenu
         editMenu.addItem(withTitle: "Copy", action: #selector(GhosttySurfaceView.copy(_:)), keyEquivalent: "c")
         editMenu.addItem(withTitle: "Paste", action: #selector(GhosttySurfaceView.paste(_:)), keyEquivalent: "v")
+    }
+
+    private func installGhosttyActionObservers() {
+        let center = NotificationCenter.default
+
+        observers.append(
+            center.addObserver(
+                forName: .ghosttyNewWindow,
+                object: nil,
+                queue: .main
+            ) { [weak self] notification in
+                let configuration = notification.userInfo?[GhosttyNotificationUserInfoKey.surfaceConfiguration] as? GhosttySurfaceConfiguration
+                MainActor.assumeIsolated {
+                    self?.createWindow(configuration: configuration ?? GhosttySurfaceConfiguration())
+                }
+            }
+        )
+
+        let closeSurfaceHandler: @Sendable (Notification) -> Void = { notification in
+            let surfaceView = notification.object as? GhosttySurfaceView
+            MainActor.assumeIsolated {
+                if let surfaceView {
+                    surfaceView.window?.performClose(nil)
+                } else {
+                    NSApp.keyWindow?.performClose(nil)
+                }
+            }
+        }
+
+        observers.append(
+            center.addObserver(
+                forName: .ghosttyCloseWindow,
+                object: nil,
+                queue: .main,
+                using: closeSurfaceHandler
+            )
+        )
+
+        observers.append(
+            center.addObserver(
+                forName: .ghosttyCloseTab,
+                object: nil,
+                queue: .main,
+                using: closeSurfaceHandler
+            )
+        )
+
+        observers.append(
+            center.addObserver(
+                forName: .ghosttyCloseSurface,
+                object: nil,
+                queue: .main,
+                using: closeSurfaceHandler
+            )
+        )
+
+        let unimplementedActionHandler: @Sendable (Notification) -> Void = { _ in
+            MainActor.assumeIsolated {
+                NSSound.beep()
+            }
+        }
+
+        observers.append(
+            center.addObserver(
+                forName: .ghosttyNewTab,
+                object: nil,
+                queue: .main,
+                using: unimplementedActionHandler
+            )
+        )
+
+        observers.append(
+            center.addObserver(
+                forName: .ghosttyNewSplit,
+                object: nil,
+                queue: .main,
+                using: unimplementedActionHandler
+            )
+        )
     }
 }

@@ -2,6 +2,21 @@
 import Foundation
 import GhosttyKit
 
+extension Notification.Name {
+    static let ghosttyNewWindow = Notification.Name("dev.terhechte.cormac.ghostty.newWindow")
+    static let ghosttyNewTab = Notification.Name("dev.terhechte.cormac.ghostty.newTab")
+    static let ghosttyNewSplit = Notification.Name("dev.terhechte.cormac.ghostty.newSplit")
+    static let ghosttyCloseWindow = Notification.Name("dev.terhechte.cormac.ghostty.closeWindow")
+    static let ghosttyCloseTab = Notification.Name("dev.terhechte.cormac.ghostty.closeTab")
+    static let ghosttyCloseSurface = Notification.Name("dev.terhechte.cormac.ghostty.closeSurface")
+}
+
+enum GhosttyNotificationUserInfoKey {
+    static let surfaceConfiguration = "dev.terhechte.cormac.ghostty.surfaceConfiguration"
+    static let splitDirection = "dev.terhechte.cormac.ghostty.splitDirection"
+    static let processAlive = "dev.terhechte.cormac.ghostty.processAlive"
+}
+
 private func ghosttyWakeupCallback(_ userdata: UnsafeMutableRawPointer?) {
     GhosttyRuntime.wakeup(userdata)
 }
@@ -51,6 +66,93 @@ private func ghosttyCloseSurfaceCallback(_ userdata: UnsafeMutableRawPointer?, _
     GhosttyRuntime.closeSurface(userdata, processAlive: processAlive)
 }
 
+struct GhosttySurfaceConfiguration {
+    var fontSize: Float32?
+    var workingDirectory: String? = FileManager.default.currentDirectoryPath
+    var command: String?
+    var environmentVariables: [String: String] = [:]
+    var initialInput: String?
+    var waitAfterCommand = false
+    var context: ghostty_surface_context_e = GHOSTTY_SURFACE_CONTEXT_WINDOW
+
+    init() {}
+
+    init(from config: ghostty_surface_config_s) {
+        fontSize = config.font_size == 0 ? nil : config.font_size
+        if let workingDirectory = config.working_directory {
+            self.workingDirectory = String(cString: workingDirectory)
+        } else {
+            self.workingDirectory = nil
+        }
+
+        if let command = config.command {
+            self.command = String(cString: command)
+        }
+
+        if let initialInput = config.initial_input {
+            self.initialInput = String(cString: initialInput)
+        }
+
+        waitAfterCommand = config.wait_after_command
+        context = config.context
+
+        if config.env_var_count > 0, let envVars = config.env_vars {
+            for index in 0..<config.env_var_count {
+                let envVar = envVars[index]
+                guard let key = envVar.key.map({ String(cString: $0) }),
+                      let value = envVar.value.map({ String(cString: $0) }) else {
+                    continue
+                }
+
+                environmentVariables[key] = value
+            }
+        }
+    }
+
+    @MainActor
+    func withCValue<T>(for view: GhosttySurfaceView, _ body: (inout ghostty_surface_config_s) throws -> T) rethrows -> T {
+        var config = ghostty_surface_config_new()
+        config.userdata = Unmanaged.passUnretained(view).toOpaque()
+        config.platform_tag = GHOSTTY_PLATFORM_MACOS
+        config.platform = ghostty_platform_u(macos: ghostty_platform_macos_s(
+            nsview: Unmanaged.passUnretained(view).toOpaque()
+        ))
+        config.scale_factor = Double(view.window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2)
+        config.font_size = fontSize ?? 0
+        config.wait_after_command = waitAfterCommand
+        config.context = context
+
+        let workingDirectoryPointer = duplicateCString(workingDirectory)
+        let commandPointer = duplicateCString(command)
+        let initialInputPointer = duplicateCString(initialInput)
+        var envVars = environmentVariables.map { key, value in
+            ghostty_env_var_s(key: strdup(key), value: strdup(value))
+        }
+
+        defer {
+            free(workingDirectoryPointer)
+            free(commandPointer)
+            free(initialInputPointer)
+
+            for envVar in envVars {
+                freeMutableCString(envVar.key)
+                freeMutableCString(envVar.value)
+            }
+        }
+
+        config.working_directory = workingDirectoryPointer.map { UnsafePointer($0) }
+        config.command = commandPointer.map { UnsafePointer($0) }
+        config.initial_input = initialInputPointer.map { UnsafePointer($0) }
+
+        let envVarCount = envVars.count
+        return try envVars.withUnsafeMutableBufferPointer { buffer in
+            config.env_vars = buffer.baseAddress
+            config.env_var_count = envVarCount
+            return try body(&config)
+        }
+    }
+}
+
 @MainActor
 final class GhosttyRuntime {
     static let shared = GhosttyRuntime()
@@ -60,7 +162,8 @@ final class GhosttyRuntime {
     private(set) var app: ghostty_app_t?
     private(set) var config: ghostty_config_t?
     private(set) var lastError: String?
-    private weak var primarySurfaceView: GhosttySurfaceView?
+    private var surfaceViews: [ObjectIdentifier: WeakSurfaceView] = [:]
+    private weak var activeSurfaceView: GhosttySurfaceView?
     private var observers: [NSObjectProtocol] = []
 
     var isReady: Bool {
@@ -87,8 +190,34 @@ final class GhosttyRuntime {
         }
     }
 
-    func attach(surfaceView: GhosttySurfaceView) {
-        primarySurfaceView = surfaceView
+    func register(surfaceView: GhosttySurfaceView) {
+        surfaceViews[ObjectIdentifier(surfaceView)] = WeakSurfaceView(surfaceView)
+        pruneSurfaceViews()
+    }
+
+    func unregister(surfaceView: GhosttySurfaceView) {
+        let identifier = ObjectIdentifier(surfaceView)
+        surfaceViews.removeValue(forKey: identifier)
+
+        if activeSurfaceView === surfaceView {
+            activeSurfaceView = preferredFallbackSurfaceView(excluding: surfaceView)
+        }
+
+        updateSurfaceFocus()
+    }
+
+    func activate(surfaceView: GhosttySurfaceView) {
+        register(surfaceView: surfaceView)
+        activeSurfaceView = surfaceView
+        updateSurfaceFocus()
+    }
+
+    func claimInitialFocusIfNeeded(for surfaceView: GhosttySurfaceView) {
+        guard activeSurfaceView == nil, let window = surfaceView.window else { return }
+        window.makeFirstResponder(surfaceView)
+        if window.firstResponder === surfaceView {
+            activate(surfaceView: surfaceView)
+        }
     }
 
     func tick() {
@@ -140,9 +269,10 @@ final class GhosttyRuntime {
                 object: nil,
                 queue: .main
             ) { [weak self] _ in
-                Task { @MainActor [weak self] in
+                MainActor.assumeIsolated {
                     guard let app = self?.app else { return }
                     ghostty_app_set_focus(app, true)
+                    self?.updateSurfaceFocus()
                 }
             }
         )
@@ -153,9 +283,44 @@ final class GhosttyRuntime {
                 object: nil,
                 queue: .main
             ) { [weak self] _ in
-                Task { @MainActor [weak self] in
+                MainActor.assumeIsolated {
                     guard let app = self?.app else { return }
                     ghostty_app_set_focus(app, false)
+                    self?.updateSurfaceFocus()
+                }
+            }
+        )
+
+        observers.append(
+            center.addObserver(
+                forName: NSWindow.didBecomeKeyNotification,
+                object: nil,
+                queue: .main
+            ) { [weak self] notification in
+                let window = notification.object as? NSWindow
+                MainActor.assumeIsolated {
+                    guard let self,
+                          let window else {
+                        return
+                    }
+
+                    if let surfaceView = window.firstResponder as? GhosttySurfaceView {
+                        self.activeSurfaceView = surfaceView
+                    }
+
+                    self.updateSurfaceFocus()
+                }
+            }
+        )
+
+        observers.append(
+            center.addObserver(
+                forName: NSWindow.didResignKeyNotification,
+                object: nil,
+                queue: .main
+            ) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    self?.updateSurfaceFocus()
                 }
             }
         )
@@ -170,17 +335,27 @@ final class GhosttyRuntime {
         return Unmanaged<GhosttySurfaceView>.fromOpaque(userdata).takeUnretainedValue()
     }
 
+    private func inheritedConfiguration(
+        for surfaceView: GhosttySurfaceView?,
+        context: ghostty_surface_context_e
+    ) -> GhosttySurfaceConfiguration? {
+        guard let surface = surfaceView?.surface else { return nil }
+        return GhosttySurfaceConfiguration(from: ghostty_surface_inherited_config(surface, context))
+    }
+
+    private func resolvedSurfaceView(for target: ghostty_target_s) -> GhosttySurfaceView? {
+        switch target.tag {
+        case GHOSTTY_TARGET_SURFACE:
+            return surfaceView(for: target.target.surface)
+        case GHOSTTY_TARGET_APP:
+            return activeSurfaceView ?? preferredFallbackSurfaceView()
+        default:
+            return activeSurfaceView ?? preferredFallbackSurfaceView()
+        }
+    }
+
     private func handle(action target: ghostty_target_s, action: ghostty_action_s) -> Bool {
-        let resolvedSurfaceView: GhosttySurfaceView? = {
-            switch target.tag {
-            case GHOSTTY_TARGET_SURFACE:
-                return self.surfaceView(for: target.target.surface)
-            case GHOSTTY_TARGET_APP:
-                return primarySurfaceView
-            default:
-                return primarySurfaceView
-            }
-        }()
+        let resolvedSurfaceView = resolvedSurfaceView(for: target)
 
         switch action.tag {
         case GHOSTTY_ACTION_SET_TITLE:
@@ -197,15 +372,71 @@ final class GhosttyRuntime {
             return openURL(action.action.open_url)
 
         case GHOSTTY_ACTION_CLOSE_WINDOW, GHOSTTY_ACTION_CLOSE_TAB:
-            resolvedSurfaceView?.window?.performClose(nil)
+            let name: Notification.Name = action.tag == GHOSTTY_ACTION_CLOSE_WINDOW ? .ghosttyCloseWindow : .ghosttyCloseTab
+            NotificationCenter.default.post(name: name, object: resolvedSurfaceView)
             return true
 
-        case GHOSTTY_ACTION_NEW_WINDOW, GHOSTTY_ACTION_NEW_TAB, GHOSTTY_ACTION_NEW_SPLIT:
-            NSSound.beep()
+        case GHOSTTY_ACTION_NEW_WINDOW:
+            NotificationCenter.default.post(
+                name: .ghosttyNewWindow,
+                object: resolvedSurfaceView,
+                userInfo: inheritedConfiguration(for: resolvedSurfaceView, context: GHOSTTY_SURFACE_CONTEXT_WINDOW).map {
+                    [GhosttyNotificationUserInfoKey.surfaceConfiguration: $0]
+                } ?? [:]
+            )
+            return true
+
+        case GHOSTTY_ACTION_NEW_TAB:
+            NotificationCenter.default.post(
+                name: .ghosttyNewTab,
+                object: resolvedSurfaceView,
+                userInfo: inheritedConfiguration(for: resolvedSurfaceView, context: GHOSTTY_SURFACE_CONTEXT_TAB).map {
+                    [GhosttyNotificationUserInfoKey.surfaceConfiguration: $0]
+                } ?? [:]
+            )
+            return true
+
+        case GHOSTTY_ACTION_NEW_SPLIT:
+            guard target.tag == GHOSTTY_TARGET_SURFACE else { return true }
+            var userInfo: [String: Any] = [
+                GhosttyNotificationUserInfoKey.splitDirection: action.action.new_split
+            ]
+            if let configuration = inheritedConfiguration(for: resolvedSurfaceView, context: GHOSTTY_SURFACE_CONTEXT_SPLIT) {
+                userInfo[GhosttyNotificationUserInfoKey.surfaceConfiguration] = configuration
+            }
+            NotificationCenter.default.post(name: .ghosttyNewSplit, object: resolvedSurfaceView, userInfo: userInfo)
             return true
 
         default:
             return true
+        }
+    }
+
+    private func preferredFallbackSurfaceView(excluding excludedSurfaceView: GhosttySurfaceView? = nil) -> GhosttySurfaceView? {
+        pruneSurfaceViews()
+
+        let surfaceViews = self.surfaceViews.values.compactMap(\.surfaceView)
+
+        if let excludedSurfaceView {
+            return surfaceViews.first { $0 !== excludedSurfaceView }
+        }
+
+        return surfaceViews.first
+    }
+
+    private func updateSurfaceFocus() {
+        pruneSurfaceViews()
+
+        let shouldFocusActiveSurface = NSApp.isActive && (activeSurfaceView?.window?.isKeyWindow ?? true)
+        for surfaceView in surfaceViews.values.compactMap(\.surfaceView) {
+            surfaceView.setSurfaceFocus(shouldFocusActiveSurface && surfaceView === activeSurfaceView)
+        }
+    }
+
+    private func pruneSurfaceViews() {
+        surfaceViews = surfaceViews.filter { $0.value.surfaceView != nil }
+        if let activeSurfaceView, surfaceViews[ObjectIdentifier(activeSurfaceView)] == nil {
+            self.activeSurfaceView = nil
         }
     }
 
@@ -310,12 +541,16 @@ final class GhosttyRuntime {
         pasteboard.setString(stringValue, forType: .string)
     }
 
-    fileprivate nonisolated static func closeSurface(_ userdata: UnsafeMutableRawPointer?, processAlive _: Bool) {
+    fileprivate nonisolated static func closeSurface(_ userdata: UnsafeMutableRawPointer?, processAlive: Bool) {
         guard let userdata else { return }
         let surfaceView = Unmanaged<GhosttySurfaceView>.fromOpaque(userdata).takeUnretainedValue()
 
         DispatchQueue.main.async {
-            surfaceView.window?.performClose(nil)
+            NotificationCenter.default.post(
+                name: .ghosttyCloseSurface,
+                object: surfaceView,
+                userInfo: [GhosttyNotificationUserInfoKey.processAlive: processAlive]
+            )
         }
     }
 
@@ -333,4 +568,22 @@ final class GhosttyRuntime {
             return nil
         }
     }
+}
+
+private final class WeakSurfaceView {
+    weak var surfaceView: GhosttySurfaceView?
+
+    init(_ surfaceView: GhosttySurfaceView) {
+        self.surfaceView = surfaceView
+    }
+}
+
+private func duplicateCString(_ string: String?) -> UnsafeMutablePointer<CChar>? {
+    guard let string else { return nil }
+    return strdup(string)
+}
+
+private func freeMutableCString(_ pointer: UnsafePointer<CChar>?) {
+    guard let pointer else { return }
+    free(UnsafeMutableRawPointer(mutating: pointer))
 }
