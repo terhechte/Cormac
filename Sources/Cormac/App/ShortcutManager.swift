@@ -4,6 +4,7 @@ import Foundation
 enum ShortcutMenuSection {
     case file
     case navigate
+    case split
 }
 
 enum ShortcutCommand: String, CaseIterable {
@@ -27,6 +28,10 @@ enum ShortcutCommand: String, CaseIterable {
     case focusPreviousEntry
     case moveActiveEntryRight
     case moveActiveEntryLeft
+    case splitPaneVertical
+    case splitPaneHorizontal
+    case closeActivePane
+    case focusNextPane
 
     var title: String {
         switch self {
@@ -70,6 +75,14 @@ enum ShortcutCommand: String, CaseIterable {
             return "Move Entry Right"
         case .moveActiveEntryLeft:
             return "Move Entry Left"
+        case .splitPaneVertical:
+            return "Split Pane Vertically"
+        case .splitPaneHorizontal:
+            return "Split Pane Horizontally"
+        case .closeActivePane:
+            return "Close Pane"
+        case .focusNextPane:
+            return "Focus Next Pane"
         }
     }
 
@@ -91,8 +104,13 @@ enum ShortcutCommand: String, CaseIterable {
              .focusNextEntry,
              .focusPreviousEntry,
              .moveActiveEntryRight,
-             .moveActiveEntryLeft:
+             .moveActiveEntryLeft,
+             .focusNextPane:
             return .navigate
+        case .splitPaneVertical,
+             .splitPaneHorizontal,
+             .closeActivePane:
+            return .split
         }
     }
 }
@@ -182,5 +200,9 @@ final class ShortcutManager {
             keyEquivalent: String(NSEvent.SpecialKey.leftArrow.unicodeScalar),
             modifiers: [.command, .control]
         ),
+        .splitPaneVertical: ShortcutBinding(keyEquivalent: "d", modifiers: [.command]),
+        .splitPaneHorizontal: ShortcutBinding(keyEquivalent: "d", modifiers: [.command, .shift]),
+        .closeActivePane: ShortcutBinding(keyEquivalent: "w", modifiers: [.command, .control]),
+        .focusNextPane: ShortcutBinding(keyEquivalent: "\t", modifiers: [.option]),
     ]
 }

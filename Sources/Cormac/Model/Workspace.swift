@@ -7,6 +7,7 @@ struct Workspace: Identifiable, Codable, Sendable {
     var accentColor: WorkspaceAccentColor
     var entries: [WorkspaceEntry]
     var activeEntryID: WorkspaceEntry.ID?
+    var activePaneID: PaneID?
 
     init(
         id: UUID = UUID(),
@@ -14,7 +15,8 @@ struct Workspace: Identifiable, Codable, Sendable {
         rootFolder: URL? = nil,
         accentColor: WorkspaceAccentColor = .preset(0),
         entries: [WorkspaceEntry] = [],
-        activeEntryID: WorkspaceEntry.ID? = nil
+        activeEntryID: WorkspaceEntry.ID? = nil,
+        activePaneID: PaneID? = nil
     ) {
         self.id = id
         self.title = title
@@ -22,6 +24,7 @@ struct Workspace: Identifiable, Codable, Sendable {
         self.accentColor = accentColor
         self.entries = entries
         self.activeEntryID = activeEntryID ?? entries.first?.id
+        self.activePaneID = activePaneID ?? entries.first?.splitTree.firstPaneID
     }
 
     static func empty(

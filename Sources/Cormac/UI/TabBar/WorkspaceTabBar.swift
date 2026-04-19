@@ -14,7 +14,7 @@ final class WorkspaceTabBarView: NSView {
     var onSelectWorkspace: ((Workspace.ID) -> Void)?
     var onCloseWorkspace: ((Workspace.ID) -> Void)?
     var onCreateWorkspace: (() -> Void)?
-    var onRenameWorkspace: ((Workspace.ID, String) -> Void)?
+    var onEditWorkspace: ((Workspace.ID, NSView) -> Void)?
     var onReorderWorkspace: ((Workspace.ID, Int) -> Void)?
 
     private let stackView = NSStackView()
@@ -73,8 +73,9 @@ final class WorkspaceTabBarView: NSView {
             tabView.onClose = { [weak self] in
                 self?.onCloseWorkspace?(item.id)
             }
-            tabView.onRename = { [weak self] newTitle in
-                self?.onRenameWorkspace?(item.id, newTitle)
+            tabView.onEdit = { [weak self, weak tabView] in
+                guard let tabView else { return }
+                self?.onEditWorkspace?(item.id, tabView)
             }
             tabView.onDragMove = { [weak self] translationX in
                 self?.handleDragMove(for: item.id, translationX: translationX)
@@ -117,10 +118,10 @@ final class WorkspaceTabBarView: NSView {
 }
 
 @MainActor
-private final class WorkspaceTabView: NSView, NSTextFieldDelegate {
+private final class WorkspaceTabView: NSView {
     var onSelect: (() -> Void)?
     var onClose: (() -> Void)?
-    var onRename: ((String) -> Void)?
+    var onEdit: (() -> Void)?
     var onDragMove: ((CGFloat) -> Void)?
     var onDragEnd: (() -> Void)?
 
@@ -133,7 +134,6 @@ private final class WorkspaceTabView: NSView, NSTextFieldDelegate {
     private let closeButton = NSButton(title: "×", target: nil, action: nil)
     private let contentStack = NSStackView()
 
-    private var renameField: NSTextField?
     private let item: WorkspaceTabItem
 
     private var dragStartPoint: NSPoint?
@@ -168,9 +168,13 @@ private final class WorkspaceTabView: NSView, NSTextFieldDelegate {
         titleLabel.font = .systemFont(ofSize: 12, weight: .medium)
         titleLabel.isSelectable = false
         titleLabel.lineBreakMode = .byTruncatingTail
+        titleLabel.setContentHuggingPriority(.required, for: .horizontal)
+        titleLabel.setContentCompressionResistancePriority(.defaultHigh, for: .horizontal)
 
         countLabel.font = .systemFont(ofSize: 11, weight: .regular)
         countLabel.textColor = .tertiaryLabelColor
+        countLabel.setContentHuggingPriority(.required, for: .horizontal)
+        countLabel.setContentCompressionResistancePriority(.required, for: .horizontal)
 
         closeButton.bezelStyle = .texturedRounded
         closeButton.isBordered = false
@@ -182,9 +186,11 @@ private final class WorkspaceTabView: NSView, NSTextFieldDelegate {
 
         contentStack.orientation = .horizontal
         contentStack.alignment = .centerY
+        contentStack.distribution = .fill
         contentStack.spacing = 6
         contentStack.translatesAutoresizingMaskIntoConstraints = false
         contentStack.edgeInsets = NSEdgeInsets(top: 2, left: 10, bottom: 2, right: 6)
+        contentStack.setHuggingPriority(.required, for: .horizontal)
 
         contentStack.addArrangedSubview(accentDot)
         contentStack.addArrangedSubview(titleLabel)
@@ -205,6 +211,7 @@ private final class WorkspaceTabView: NSView, NSTextFieldDelegate {
             runningDot.heightAnchor.constraint(equalToConstant: 6),
             closeButton.widthAnchor.constraint(equalToConstant: 18),
             heightAnchor.constraint(equalToConstant: 26),
+            widthAnchor.constraint(lessThanOrEqualToConstant: 200),
         ])
     }
 
@@ -219,17 +226,15 @@ private final class WorkspaceTabView: NSView, NSTextFieldDelegate {
         runningDot.layer?.backgroundColor = item.accentColor.cgColor
         runningDot.isHidden = !item.hasRunningProcess
 
-        let background: NSColor = item.isActive
-            ? NSColor.controlBackgroundColor.withAlphaComponent(0.9)
-            : .clear
-        layer?.backgroundColor = background.cgColor
+        let backgroundAlpha: CGFloat = item.isActive ? 0.38 : 0.14
+        layer?.backgroundColor = item.accentColor.withAlphaComponent(backgroundAlpha).cgColor
     }
 
     // MARK: - Mouse
 
     override func mouseDown(with event: NSEvent) {
         if event.clickCount == 2 {
-            beginInlineRename()
+            onEdit?()
             return
         }
 
@@ -261,75 +266,6 @@ private final class WorkspaceTabView: NSView, NSTextFieldDelegate {
 
     func resetDragTranslation() {
         // Placeholder — future: animate into new slot. For now, stack re-layout after reorder handles it.
-    }
-
-    // MARK: - Rename
-
-    private func beginInlineRename() {
-        guard renameField == nil else { return }
-
-        let field = NSTextField(string: item.title)
-        field.font = .systemFont(ofSize: 12, weight: .medium)
-        field.isBordered = false
-        field.drawsBackground = true
-        field.backgroundColor = .textBackgroundColor
-        field.focusRingType = .none
-        field.translatesAutoresizingMaskIntoConstraints = false
-        field.delegate = self
-        field.target = self
-        field.action = #selector(commitRename)
-
-        titleLabel.isHidden = true
-        countLabel.isHidden = true
-        runningDot.isHidden = true
-        closeButton.isHidden = true
-
-        addSubview(field)
-        NSLayoutConstraint.activate([
-            field.leadingAnchor.constraint(equalTo: titleLabel.leadingAnchor),
-            field.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -6),
-            field.centerYAnchor.constraint(equalTo: centerYAnchor),
-            field.heightAnchor.constraint(equalToConstant: 18),
-        ])
-
-        renameField = field
-        window?.makeFirstResponder(field)
-        field.currentEditor()?.selectAll(nil)
-    }
-
-    @objc private func commitRename() {
-        guard let field = renameField else { return }
-        let newTitle = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
-        finishRename()
-        if !newTitle.isEmpty, newTitle != item.title {
-            onRename?(newTitle)
-        }
-    }
-
-    private func finishRename() {
-        renameField?.removeFromSuperview()
-        renameField = nil
-        titleLabel.isHidden = false
-        countLabel.isHidden = item.entryCount == 0
-        runningDot.isHidden = !item.hasRunningProcess
-        closeButton.isHidden = false
-    }
-
-    func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
-        if selector == #selector(NSResponder.cancelOperation(_:)) {
-            finishRename()
-            return true
-        }
-        if selector == #selector(NSResponder.insertNewline(_:)) {
-            commitRename()
-            return true
-        }
-        return false
-    }
-
-    func controlTextDidEndEditing(_ obj: Notification) {
-        guard renameField != nil else { return }
-        commitRename()
     }
 
     @objc private func handleClose() {
