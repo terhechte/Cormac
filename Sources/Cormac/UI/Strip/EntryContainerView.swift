@@ -6,20 +6,26 @@ import AppKit
 final class EntryContainerView: NSView {
     static let headerHeight: CGFloat = 28
     static let cardInset: CGFloat = 6
+    private static let headerButtonSize = NSSize(width: 18, height: 18)
 
     private let entryID: WorkspaceEntry.ID
     private(set) var content: any WorkspaceEntryContent
     private let cardDecorationView = NSView()
     private let headerLabel = NSTextField(labelWithString: "")
     private let indexLabel = NSTextField(labelWithString: "")
+    private let runningIndicator = NSView()
     private let kindDot = NSView()
     private let headerView = NSView()
     private let contentContainer = NSView()
+    private let splitButton = NSButton(title: "▤", target: nil, action: nil)
+    private let closeButton = NSButton(title: "✕", target: nil, action: nil)
     private let resizeHandle = EntryResizeHandle(frame: .zero)
     private var isActive = false
 
     var onResizeCommit: ((CGFloat) -> Void)?
     var onActivate: (() -> Void)?
+    var onSplitRequest: (() -> Void)?
+    var onCloseRequest: (() -> Void)?
     var entryWidthProvider: () -> CGFloat = { 0 }
     var guideContainerProvider: () -> NSView? = { nil }
 
@@ -65,6 +71,7 @@ final class EntryContainerView: NSView {
     func viewportDidChange() {
         content.viewportDidChange()
         contentContainer.needsDisplay = true
+        refreshHeaderState()
     }
 
     override func hitTest(_ point: NSPoint) -> NSView? {
@@ -107,6 +114,7 @@ final class EntryContainerView: NSView {
 
         content.view.frame = contentContainer.bounds
 
+        refreshHeaderState()
         layoutHeaderSubviews()
 
         resizeHandle.frame = NSRect(
@@ -157,6 +165,15 @@ final class EntryContainerView: NSView {
         indexLabel.isBordered = false
         indexLabel.drawsBackground = false
         headerView.addSubview(indexLabel)
+
+        runningIndicator.wantsLayer = true
+        runningIndicator.layer?.cornerRadius = 3
+        headerView.addSubview(runningIndicator)
+
+        configureHeaderButton(splitButton, action: #selector(splitButtonPressed(_:)))
+        configureHeaderButton(closeButton, action: #selector(closeButtonPressed(_:)))
+        headerView.addSubview(splitButton)
+        headerView.addSubview(closeButton)
     }
 
     private func setupContent() {
@@ -188,6 +205,8 @@ final class EntryContainerView: NSView {
     private func layoutHeaderSubviews() {
         let inset: CGFloat = 10
         let dotSize: CGFloat = 8
+        let buttonSpacing: CGFloat = 6
+        let buttonSize = EntryContainerView.headerButtonSize
 
         kindDot.frame = NSRect(
             x: headerView.bounds.origin.x + inset,
@@ -196,9 +215,31 @@ final class EntryContainerView: NSView {
             height: dotSize
         )
 
+        closeButton.frame = NSRect(
+            x: headerView.bounds.maxX - inset - buttonSize.width,
+            y: (headerView.bounds.height - buttonSize.height) / 2,
+            width: buttonSize.width,
+            height: buttonSize.height
+        )
+
+        splitButton.frame = NSRect(
+            x: closeButton.frame.minX - buttonSpacing - buttonSize.width,
+            y: closeButton.frame.minY,
+            width: buttonSize.width,
+            height: buttonSize.height
+        )
+
+        let runningIndicatorSize: CGFloat = 6
+        runningIndicator.frame = NSRect(
+            x: splitButton.frame.minX - buttonSpacing - runningIndicatorSize,
+            y: (headerView.bounds.height - runningIndicatorSize) / 2,
+            width: runningIndicatorSize,
+            height: runningIndicatorSize
+        )
+
         let indexSize = indexLabel.intrinsicContentSize
         indexLabel.frame = NSRect(
-            x: headerView.bounds.maxX - inset - indexSize.width,
+            x: runningIndicator.frame.minX - 8 - indexSize.width,
             y: (headerView.bounds.height - indexSize.height) / 2,
             width: indexSize.width,
             height: indexSize.height
@@ -222,6 +263,32 @@ final class EntryContainerView: NSView {
         } else {
             cardDecorationView.layer?.borderColor = NSColor.separatorColor.withAlphaComponent(0.4).cgColor
         }
+    }
+
+    private func refreshHeaderState() {
+        let isRunning = content.isProcessAlive
+        runningIndicator.isHidden = !isRunning
+        runningIndicator.layer?.backgroundColor = NSColor.systemGreen.cgColor
+        closeButton.contentTintColor = isRunning ? .systemRed : .tertiaryLabelColor
+    }
+
+    private func configureHeaderButton(_ button: NSButton, action: Selector) {
+        button.target = self
+        button.action = action
+        button.setButtonType(.momentaryPushIn)
+        button.bezelStyle = .texturedRounded
+        button.isBordered = false
+        button.focusRingType = .none
+        button.font = NSFont.systemFont(ofSize: 11, weight: .medium)
+        button.contentTintColor = .secondaryLabelColor
+    }
+
+    @objc private func splitButtonPressed(_ sender: Any?) {
+        onSplitRequest?()
+    }
+
+    @objc private func closeButtonPressed(_ sender: Any?) {
+        onCloseRequest?()
     }
 
     private func color(for kind: EntryKind) -> NSColor {
