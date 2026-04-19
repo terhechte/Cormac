@@ -49,8 +49,8 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate {
         tabBarView.onCreateWorkspace = { [weak self] in
             self?.newWorkspace(nil)
         }
-        tabBarView.onRenameWorkspace = { [weak self] workspaceID, newTitle in
-            self?.renameWorkspace(workspaceID, to: newTitle)
+        tabBarView.onEditWorkspace = { [weak self] workspaceID, anchor in
+            self?.presentWorkspaceEditor(for: workspaceID, anchor: anchor)
         }
         tabBarView.onReorderWorkspace = { [weak self] workspaceID, targetIndex in
             self?.store.moveWorkspace(workspaceID, to: targetIndex)
@@ -140,6 +140,24 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate {
         moveActiveEntry(by: 1)
     }
 
+    @objc func splitActivePaneVertical(_ sender: Any?) {
+        guard let workspace, let entryID = workspace.activeEntryID else { return }
+        splitActivePane(axis: .vertical, in: workspace.id, entryID: entryID)
+    }
+
+    @objc func splitActivePaneHorizontal(_ sender: Any?) {
+        guard let workspace, let entryID = workspace.activeEntryID else { return }
+        splitActivePane(axis: .horizontal, in: workspace.id, entryID: entryID)
+    }
+
+    @objc func closeActivePane(_ sender: Any?) {
+        closeActivePaneIfSplit()
+    }
+
+    @objc func focusNextPane(_ sender: Any?) {
+        focusNextPaneInActiveEntry()
+    }
+
     // MARK: - Workspace operations
 
     private func activateWorkspace(_ workspaceID: Workspace.ID) {
@@ -159,12 +177,17 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate {
         activateWorkspace(store.workspaces[newIndex].id)
     }
 
-    private func renameWorkspace(_ workspaceID: Workspace.ID, to newTitle: String) {
-        let trimmed = newTitle.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return }
-        store.update(workspaceID) { workspace in
-            workspace.title = trimmed
-        }
+    private func presentWorkspaceEditor(for workspaceID: Workspace.ID, anchor: NSView) {
+        guard store.workspace(with: workspaceID) != nil else { return }
+        let controller = WorkspaceEditorPopoverController(
+            workspaceID: workspaceID,
+            store: store,
+            window: window
+        )
+        let popover = NSPopover()
+        popover.contentViewController = controller
+        popover.behavior = .transient
+        popover.show(relativeTo: anchor.bounds, of: anchor, preferredEdge: .maxY)
     }
 
     private func closeWorkspace(_ workspaceID: Workspace.ID) {
@@ -304,18 +327,24 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate {
         }
 
         let paneID = newEntry.splitTree.firstPaneID
-        let content = makeTerminalContent(configuration: configuration)
+        let content = makeTerminalContent(configuration: configuration, workspaceID: workspaceID, paneID: paneID, entryID: newEntry.id)
         setPaneContent(content, paneID: paneID, in: workspaceID)
 
-        let container = makeContainerView(for: newEntry, workspaceID: workspaceID, content: content)
+        let container = makeContainerView(for: newEntry, workspaceID: workspaceID)
         setContainer(container, for: newEntry.id, in: workspaceID)
+        container.setTree(newEntry.splitTree)
         ensureStripView(for: workspaceID).stripContent.addContainer(container, at: insertIndex)
+
+        store.update(workspaceID) { workspace in
+            workspace.activePaneID = paneID
+        }
 
         refreshIndices(in: workspaceID)
         syncWorkspacePresentation(for: workspaceID)
+        refreshRunningIndicator(entryID: newEntry.id, in: workspaceID)
 
         DispatchQueue.main.async { [weak self] in
-            self?.activateEntry(newEntry.id, in: workspaceID, scroll: true)
+            self?.activateEntry(newEntry.id, paneID: paneID, in: workspaceID, scroll: true)
         }
     }
 
@@ -369,7 +398,7 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate {
         syncWorkspacePresentation(for: workspaceID)
 
         if let fallbackEntryID {
-            activateEntry(fallbackEntryID, in: workspaceID, scroll: true)
+            activateEntry(fallbackEntryID, paneID: nil, in: workspaceID, scroll: true)
         } else {
             updateWindowTitleForActiveEntry()
         }
@@ -407,7 +436,7 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate {
             workspace.entries.firstIndex(where: { $0.id == activeEntryID })
         } ?? 0
         let newIndex = (currentIndex + delta + workspace.entries.count) % workspace.entries.count
-        activateEntry(workspace.entries[newIndex].id, in: workspace.id, scroll: true)
+        activateEntry(workspace.entries[newIndex].id, paneID: nil, in: workspace.id, scroll: true)
     }
 
     private func moveActiveEntry(by delta: Int) {
@@ -428,12 +457,12 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate {
 
         stripViews[workspace.id]?.stripContent.moveContainer(from: currentIndex, to: newIndex)
         refreshIndices(in: workspace.id)
-        activateEntry(activeEntryID, in: workspace.id, scroll: true)
+        activateEntry(activeEntryID, paneID: nil, in: workspace.id, scroll: true)
     }
 
     // MARK: - Activation
 
-    private func activateEntry(_ entryID: WorkspaceEntry.ID, in workspaceID: Workspace.ID, scroll: Bool) {
+    private func activateEntry(_ entryID: WorkspaceEntry.ID, paneID desiredPaneID: PaneID?, in workspaceID: Workspace.ID, scroll: Bool) {
         if store.activeWorkspaceID != workspaceID {
             store.setActiveWorkspace(workspaceID)
         }
@@ -443,16 +472,24 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate {
             return
         }
 
-        if store.workspace(with: workspaceID)?.activeEntryID != entryID {
+        let resolvedPaneID: PaneID = {
+            if let desiredPaneID, entry.splitTree.contains(desiredPaneID) { return desiredPaneID }
+            if let currentActive = workspace.activePaneID, entry.splitTree.contains(currentActive) {
+                return currentActive
+            }
+            return entry.splitTree.firstPaneID
+        }()
+
+        if store.workspace(with: workspaceID)?.activeEntryID != entryID || store.workspace(with: workspaceID)?.activePaneID != resolvedPaneID {
             store.update(workspaceID) { workspace in
                 workspace.activeEntryID = entryID
+                workspace.activePaneID = resolvedPaneID
             }
         }
 
         updateContainerActivation(in: workspaceID)
 
-        let paneID = entry.splitTree.firstPaneID
-        if let content = paneContentsByWorkspace[workspaceID]?[paneID] {
+        if let content = paneContentsByWorkspace[workspaceID]?[resolvedPaneID] {
             content.makeFirstResponder()
         }
 
@@ -471,7 +508,7 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate {
             if let container = current as? EntryContainerView,
                let workspaceID = store.activeWorkspaceID {
                 if workspace?.activeEntryID != container.entryIdentifier {
-                    activateEntry(container.entryIdentifier, in: workspaceID, scroll: false)
+                    activateEntry(container.entryIdentifier, paneID: nil, in: workspaceID, scroll: false)
                 } else {
                     updateContainerActivation(in: workspaceID)
                 }
@@ -610,7 +647,7 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate {
            let activeEntryID = workspace.activeEntryID,
            !workspace.entries.isEmpty {
             DispatchQueue.main.async { [weak self] in
-                self?.activateEntry(activeEntryID, in: activeWorkspaceID, scroll: false)
+                self?.activateEntry(activeEntryID, paneID: nil, in: activeWorkspaceID, scroll: false)
             }
         }
     }
@@ -620,50 +657,89 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate {
         let workspaceID = workspace.id
 
         for entry in workspace.entries {
-            let paneID = entry.splitTree.firstPaneID
-            let content: any WorkspaceEntryContent
-            if let existing = paneContentsByWorkspace[workspaceID]?[paneID] {
-                content = existing
-            } else {
-                switch entry.kind {
-                case .terminal:
-                    var configuration = GhosttySurfaceConfiguration()
-                    if let rootFolder = workspace.rootFolder {
-                        configuration.workingDirectory = rootFolder.path
+            for paneID in entry.splitTree.allPaneIDs() {
+                if paneContentsByWorkspace[workspaceID]?[paneID] == nil {
+                    let content: any WorkspaceEntryContent
+                    switch entry.kind {
+                    case .terminal:
+                        var configuration = GhosttySurfaceConfiguration()
+                        if let rootFolder = workspace.rootFolder {
+                            configuration.workingDirectory = rootFolder.path
+                        }
+                        content = makeTerminalContent(configuration: configuration, workspaceID: workspaceID, paneID: paneID, entryID: entry.id)
+                    case .webView, .image, .fileList:
+                        content = PlaceholderContent(title: entry.title, message: "Not implemented yet")
                     }
-                    content = makeTerminalContent(configuration: configuration)
-                case .webView, .image, .fileList:
-                    content = PlaceholderContent(title: entry.title, message: "Not implemented yet")
+                    setPaneContent(content, paneID: paneID, in: workspaceID)
                 }
-                setPaneContent(content, paneID: paneID, in: workspaceID)
             }
 
             if containersByWorkspace[workspaceID]?[entry.id] == nil {
-                let container = makeContainerView(for: entry, workspaceID: workspaceID, content: content)
+                let container = makeContainerView(for: entry, workspaceID: workspaceID)
                 setContainer(container, for: entry.id, in: workspaceID)
+                container.setTree(entry.splitTree)
                 stripViews[workspaceID]?.stripContent.addContainer(container)
+                refreshRunningIndicator(entryID: entry.id, in: workspaceID)
             }
         }
 
         refreshIndices(in: workspaceID)
     }
 
-    private func makeTerminalContent(configuration: GhosttySurfaceConfiguration) -> TerminalContent {
-        TerminalContent(runtime: runtime, configuration: configuration)
+    private func makeTerminalContent(
+        configuration: GhosttySurfaceConfiguration,
+        workspaceID: Workspace.ID,
+        paneID: PaneID,
+        entryID: WorkspaceEntry.ID
+    ) -> TerminalContent {
+        let content = TerminalContent(runtime: runtime, configuration: configuration)
+        content.onTitleChange = { [weak self] newTitle in
+            self?.handlePaneTitleChange(newTitle, entryID: entryID, paneID: paneID, in: workspaceID)
+        }
+        content.onBecomeActive = { [weak self] in
+            self?.activateEntry(entryID, paneID: paneID, in: workspaceID, scroll: false)
+        }
+        return content
+    }
+
+    private func handlePaneTitleChange(_ newTitle: String, entryID: WorkspaceEntry.ID, paneID: PaneID, in workspaceID: Workspace.ID) {
+        guard let workspace = store.workspace(with: workspaceID),
+              let entry = workspace.entry(with: entryID) else { return }
+        let firstPaneID = entry.splitTree.firstPaneID
+        guard paneID == firstPaneID else { return }
+
+        store.update(workspaceID) { workspace in
+            guard let index = workspace.entries.firstIndex(where: { $0.id == entryID }) else { return }
+            guard workspace.entries[index].title != newTitle else { return }
+            workspace.entries[index].title = newTitle
+        }
+        containersByWorkspace[workspaceID]?[entryID]?.updateTitle(newTitle)
+        updateWindowTitleForActiveEntry()
     }
 
     private func makeContainerView(
         for entry: WorkspaceEntry,
-        workspaceID: Workspace.ID,
-        content: any WorkspaceEntryContent
+        workspaceID: Workspace.ID
     ) -> EntryContainerView {
         let container = EntryContainerView(
             entryID: entry.id,
             kind: entry.kind,
-            title: content.title.isEmpty ? entry.title : content.title,
-            index: 0,
-            content: content
+            title: entry.title,
+            index: 0
         )
+        container.paneViewProvider = { [weak self] paneID in
+            self?.paneContentsByWorkspace[workspaceID]?[paneID]?.view
+        }
+        container.onDividerDrag = { [weak self] path, dividerIndex, delta, pairLength in
+            self?.applyDividerDrag(
+                entryID: entry.id,
+                in: workspaceID,
+                path: path,
+                dividerIndex: dividerIndex,
+                delta: delta,
+                pairLength: pairLength
+            )
+        }
 
         container.entryWidthProvider = { [weak self] in
             guard let self,
@@ -681,24 +757,194 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate {
         }
         container.onActivate = { [weak self] in
             self?.activateWorkspace(workspaceID)
-            self?.activateEntry(entry.id, in: workspaceID, scroll: false)
+            self?.activateEntry(entry.id, paneID: nil, in: workspaceID, scroll: false)
         }
-        container.onContentTitleChange = { [weak self] newTitle in
-            self?.store.update(workspaceID) { workspace in
-                guard let index = workspace.entries.firstIndex(where: { $0.id == entry.id }) else { return }
-                guard workspace.entries[index].title != newTitle else { return }
-                workspace.entries[index].title = newTitle
-            }
-            self?.updateWindowTitleForActiveEntry()
-        }
-        container.onSplitRequest = {
-            NSSound.beep()
+        container.onSplitRequest = { [weak self] in
+            self?.splitActivePane(axis: .vertical, in: workspaceID, entryID: entry.id)
         }
         container.onCloseRequest = { [weak self] in
             self?.closeEntry(entry.id, in: workspaceID)
         }
 
         return container
+    }
+
+    private func applyDividerDrag(
+        entryID: WorkspaceEntry.ID,
+        in workspaceID: Workspace.ID,
+        path: [Int],
+        dividerIndex: Int,
+        delta: CGFloat,
+        pairLength: CGFloat
+    ) {
+        guard pairLength > 0 else { return }
+        guard let workspace = store.workspace(with: workspaceID),
+              let entry = workspace.entry(with: entryID) else { return }
+
+        let pair = pairAtPath(in: entry.splitTree, path: path, dividerIndex: dividerIndex)
+        guard let (leftRatio, rightRatio) = pair else { return }
+        let pairTotal = leftRatio + rightRatio
+        let ratioDelta = Double(delta) * pairTotal / Double(pairLength)
+        let newLeftRatio = leftRatio + ratioDelta
+
+        store.update(workspaceID) { workspace in
+            guard let index = workspace.entries.firstIndex(where: { $0.id == entryID }) else { return }
+            workspace.entries[index].splitTree = workspace.entries[index].splitTree.updatingRatio(
+                path: path,
+                dividerIndex: dividerIndex,
+                leftRatio: newLeftRatio
+            )
+        }
+
+        if let newTree = store.workspace(with: workspaceID)?.entry(with: entryID)?.splitTree {
+            containersByWorkspace[workspaceID]?[entryID]?.setTree(newTree)
+        }
+    }
+
+    private func pairAtPath(in tree: SplitTree, path: [Int], dividerIndex: Int) -> (Double, Double)? {
+        var current = tree
+        for index in path {
+            guard case .split(_, let children) = current, index < children.count else { return nil }
+            current = children[index].tree
+        }
+        guard case .split(_, let children) = current,
+              dividerIndex + 1 < children.count else { return nil }
+        return (children[dividerIndex].ratio, children[dividerIndex + 1].ratio)
+    }
+
+    private func refreshRunningIndicator(entryID: WorkspaceEntry.ID, in workspaceID: Workspace.ID) {
+        guard let workspace = store.workspace(with: workspaceID),
+              let entry = workspace.entry(with: entryID) else { return }
+        let running = entry.splitTree.allPaneIDs().contains { paneID in
+            paneContentsByWorkspace[workspaceID]?[paneID]?.isProcessAlive == true
+        }
+        containersByWorkspace[workspaceID]?[entryID]?.setRunningState(anyPaneRunning: running)
+    }
+
+    // MARK: - Splits
+
+    private func splitActivePane(axis: SplitAxis, in workspaceID: Workspace.ID, entryID: WorkspaceEntry.ID) {
+        guard runtime.isReady else { return }
+        guard let workspace = store.workspace(with: workspaceID),
+              let entry = workspace.entry(with: entryID) else { return }
+
+        let targetPaneID: PaneID = {
+            if let activePaneID = workspace.activePaneID, entry.splitTree.contains(activePaneID) {
+                return activePaneID
+            }
+            return entry.splitTree.firstPaneID
+        }()
+
+        let newPaneID = UUID()
+        var configuration = GhosttySurfaceConfiguration()
+        if let rootFolder = workspace.rootFolder {
+            configuration.workingDirectory = rootFolder.path
+        }
+
+        let newContent = makeTerminalContent(
+            configuration: configuration,
+            workspaceID: workspaceID,
+            paneID: newPaneID,
+            entryID: entryID
+        )
+        setPaneContent(newContent, paneID: newPaneID, in: workspaceID)
+
+        store.update(workspaceID) { workspace in
+            guard let index = workspace.entries.firstIndex(where: { $0.id == entryID }) else { return }
+            workspace.entries[index].splitTree = workspace.entries[index].splitTree.splittingPane(
+                targetPaneID,
+                axis: axis,
+                newPaneID: newPaneID
+            )
+            workspace.activePaneID = newPaneID
+            workspace.activeEntryID = entryID
+        }
+
+        if let newTree = store.workspace(with: workspaceID)?.entry(with: entryID)?.splitTree {
+            containersByWorkspace[workspaceID]?[entryID]?.setTree(newTree)
+        }
+        refreshRunningIndicator(entryID: entryID, in: workspaceID)
+
+        DispatchQueue.main.async { [weak self] in
+            self?.activateEntry(entryID, paneID: newPaneID, in: workspaceID, scroll: false)
+        }
+    }
+
+    private func closeActivePaneIfSplit() {
+        guard let workspace,
+              let entryID = workspace.activeEntryID,
+              let entry = workspace.entry(with: entryID) else {
+            return
+        }
+        let paneIDs = entry.splitTree.allPaneIDs()
+        guard paneIDs.count > 1 else { return }
+        guard let paneID = workspace.activePaneID, paneIDs.contains(paneID) else { return }
+
+        let workspaceID = workspace.id
+
+        if paneContentsByWorkspace[workspaceID]?[paneID]?.isProcessAlive == true {
+            confirmClosePane(paneID: paneID, entryID: entryID, in: workspaceID)
+            return
+        }
+        performClosePane(paneID: paneID, entryID: entryID, in: workspaceID)
+    }
+
+    private func confirmClosePane(paneID: PaneID, entryID: WorkspaceEntry.ID, in workspaceID: Workspace.ID) {
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = "Close pane?"
+        alert.informativeText = "This pane still has a running terminal process."
+        alert.addButton(withTitle: "Close Pane")
+        alert.addButton(withTitle: "Cancel")
+
+        if let window {
+            alert.beginSheetModal(for: window) { [weak self] response in
+                guard response == .alertFirstButtonReturn else { return }
+                MainActor.assumeIsolated {
+                    self?.performClosePane(paneID: paneID, entryID: entryID, in: workspaceID)
+                }
+            }
+        } else if alert.runModal() == .alertFirstButtonReturn {
+            performClosePane(paneID: paneID, entryID: entryID, in: workspaceID)
+        }
+    }
+
+    private func performClosePane(paneID: PaneID, entryID: WorkspaceEntry.ID, in workspaceID: Workspace.ID) {
+        removePaneContent(paneID, in: workspaceID)?.willClose()
+
+        var nextActivePane: PaneID?
+        store.update(workspaceID) { workspace in
+            guard let index = workspace.entries.firstIndex(where: { $0.id == entryID }) else { return }
+            let currentTree = workspace.entries[index].splitTree
+            guard let updated = currentTree.removingPane(paneID) else { return }
+            workspace.entries[index].splitTree = updated
+            if workspace.activePaneID == paneID {
+                nextActivePane = updated.firstPaneID
+                workspace.activePaneID = nextActivePane
+            }
+        }
+
+        if let newTree = store.workspace(with: workspaceID)?.entry(with: entryID)?.splitTree {
+            containersByWorkspace[workspaceID]?[entryID]?.setTree(newTree)
+        }
+        refreshRunningIndicator(entryID: entryID, in: workspaceID)
+
+        if let next = nextActivePane {
+            DispatchQueue.main.async { [weak self] in
+                self?.activateEntry(entryID, paneID: next, in: workspaceID, scroll: false)
+            }
+        }
+    }
+
+    private func focusNextPaneInActiveEntry() {
+        guard let workspace,
+              let entryID = workspace.activeEntryID,
+              let entry = workspace.entry(with: entryID) else { return }
+        let panes = entry.splitTree.allPaneIDs()
+        guard panes.count > 1 else { return }
+        let currentPaneID = workspace.activePaneID ?? entry.splitTree.firstPaneID
+        guard let nextPaneID = entry.splitTree.nextPaneID(after: currentPaneID) else { return }
+        activateEntry(entryID, paneID: nextPaneID, in: workspace.id, scroll: false)
     }
 
     private func applyResize(entryID: WorkspaceEntry.ID, in workspaceID: Workspace.ID, delta: CGFloat) {

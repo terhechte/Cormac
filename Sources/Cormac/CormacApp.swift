@@ -173,6 +173,34 @@ private final class AppDelegate: NSObject, NSApplicationDelegate {
         navigateMenu.addItem(.separator())
 
         navigateMenu.addItem(shortcutManager.menuItem(
+            for: .focusNextPane,
+            target: self,
+            action: #selector(handleShortcutMenuItem(_:))
+        ))
+
+        navigateMenu.addItem(.separator())
+
+        navigateMenu.addItem(shortcutManager.menuItem(
+            for: .splitPaneVertical,
+            target: self,
+            action: #selector(handleShortcutMenuItem(_:))
+        ))
+
+        navigateMenu.addItem(shortcutManager.menuItem(
+            for: .splitPaneHorizontal,
+            target: self,
+            action: #selector(handleShortcutMenuItem(_:))
+        ))
+
+        navigateMenu.addItem(shortcutManager.menuItem(
+            for: .closeActivePane,
+            target: self,
+            action: #selector(handleShortcutMenuItem(_:))
+        ))
+
+        navigateMenu.addItem(.separator())
+
+        navigateMenu.addItem(shortcutManager.menuItem(
             for: .activateNextWorkspace,
             target: self,
             action: #selector(handleShortcutMenuItem(_:))
@@ -268,6 +296,14 @@ private final class AppDelegate: NSObject, NSApplicationDelegate {
             activeController()?.moveActiveEntryRight(nil)
         case .moveActiveEntryLeft:
             activeController()?.moveActiveEntryLeft(nil)
+        case .splitPaneVertical:
+            activeController()?.splitActivePaneVertical(nil)
+        case .splitPaneHorizontal:
+            activeController()?.splitActivePaneHorizontal(nil)
+        case .closeActivePane:
+            activeController()?.closeActivePane(nil)
+        case .focusNextPane:
+            activeController()?.focusNextPane(nil)
         }
     }
 
@@ -369,9 +405,9 @@ private final class AppDelegate: NSObject, NSApplicationDelegate {
                 forName: .ghosttyNewSplit,
                 object: nil,
                 queue: .main
-            ) { _ in
+            ) { [weak self] _ in
                 MainActor.assumeIsolated {
-                    NSSound.beep()
+                    self?.activeController()?.splitActivePaneVertical(nil)
                 }
             }
         )

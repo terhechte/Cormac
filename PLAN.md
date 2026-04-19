@@ -19,7 +19,7 @@ Living plan for turning Cormac into a multi-workspace, scrollable-tiling termina
 | 0     | Scaffold (no UX change)         | ✅ Done        |
 | 1     | Scrollable entry strip          | 🟡 In progress |
 | 2     | Workspace tabs                  | 🟡 In progress |
-| 3     | Vertical splits inside an entry | ⬜ Not started |
+| 3     | Vertical splits inside an entry | 🟡 In progress |
 | 4     | Non-terminal entry types        | ⬜ Not started |
 | 5     | Quick terminal (⌘`)             | ⬜ Not started |
 | 6     | Command palette (⌘K)            | ⬜ Not started |
@@ -136,17 +136,17 @@ Add the horizontal Niri-style stack. Still one workspace per window.
 
 ## Phase 3 — Vertical splits inside an entry
 
-**Status:** ⬜ Not started
+**Status:** 🟡 In progress
 
-- [ ] Replace single content area in `EntryContainerView` with `SplitTreeView` that recursively renders `SplitTree`.
-- [ ] Initial axis: vertical (top/bottom) only, matching wireframe 04. Model supports horizontal too.
-- [ ] `SplitDividerView`: draggable; updates the split ratio; ratios persist in the model.
-- [ ] Commands:
-  - [ ] Split active pane vertically — `⌘D`
-  - [ ] Split active pane horizontally — `⌘⇧D` _(wire command; land implementation in this phase or defer — decide in session)_
-  - [ ] Close active pane — `⌘⇧W` (collapses split tree if last)
-  - [ ] Focus next pane in split — `⌥⇥`
-- [ ] Confirm focus model: a pane becoming first responder updates both `Workspace.activeEntryID` and `GhosttyRuntime.activeSurfaceView`. Multiple panes in the same entry share a runtime — already supported.
+- [x] Replace single content area in `EntryContainerView` with `SplitTreeView` that recursively renders `SplitTree`.
+- [x] Initial axis: vertical (top/bottom) only, matching wireframe 04. Model supports horizontal too. _(Both axes implemented — see decision below.)_
+- [x] `SplitDividerView`: draggable; updates the split ratio; ratios persist in the model.
+- [x] Commands:
+  - [x] Split active pane vertically — `⌘D`
+  - [x] Split active pane horizontally — `⌘⇧D`
+  - [x] Close active pane — `⌃⌘W` _(plan originally said `⌘⇧W`, but that's already bound to close-workspace; rebound to `⌃⌘W`)_
+  - [x] Focus next pane in split — `⌥⇥`
+- [x] Confirm focus model: a pane becoming first responder updates both `Workspace.activeEntryID` / `activePaneID` and `GhosttyRuntime.activeSurfaceView`. Multiple panes in the same entry share a runtime — already supported.
 
 **Exit criteria:** Split a terminal into app + tests (wireframe 04); divider drags; focus moves cleanly; close pane collapses split.
 
@@ -245,6 +245,7 @@ Add the horizontal Niri-style stack. Still one workspace per window.
 
 _Record load-bearing choices here. Format: date · decision · why. Newest on top._
 
+- **2026-04-19 · Phase 3 close-pane binding is `⌃⌘W`, not `⌘⇧W`.** The plan's original wish list collided: Phase 2 already uses `⌘⇧W` for close-workspace, and that's the more useful top-level action. Close-pane lives on `⌃⌘W`; all other Phase 3 bindings match the plan. _Why:_ avoid re-binding an already-live shortcut and avoid silently changing what `⌘⇧W` does in workspaces that happen to have a split — ambiguity there would be much worse than an unfamiliar chord for the new action.
 - **2026-04-19 · Phase 1 shortcuts live in a dedicated `ShortcutManager`.** Shortcut definitions are centralized as mutable command bindings instead of being hardcoded into `CormacApp.swift` menus. Menus and keyboard dispatch both resolve through the same registry. _Why:_ Future settings UI can edit bindings without having to rewrite menu construction and event handling in separate places.\_
 - **2026-04-19 · Phase 2 workspace tabs currently use an in-window top bar fallback instead of a true titlebar accessory.** The app now has one window managing multiple workspaces, visible workspace tabs, empty-state workspaces, and workspace navigation shortcuts, but `NSTitlebarAccessoryViewController` did not render reliably in this shell. _Why:_ A visible, testable workspace switcher is more valuable right now than blocking Phase 2 on AppKit titlebar behavior; the accessory-specific polish can come back later without undoing the underlying workspace architecture.\_
 - **2026-04-18 · Entry width = fixed per-entry, user-resizable via drag, commit-on-release.** Each entry stores its own width (default 640pt, min 320pt). Drag the right edge of a card to draw a guide line; width + all cards to the right shift only on mouse-up. No live resize while dragging (keeps terminal reflow cheap). _Why:_ Matches Niri's scrollable-tile feel the user referenced; avoids mid-drag reflow of terminal grids.
@@ -256,7 +257,7 @@ _Record load-bearing choices here. Format: date · decision · why. Newest on to
 _Things to resolve before the relevant phase._
 
 - ~~**Phase 1 — Entry width model.**~~ Resolved 2026-04-18 — see Decisions.
-- **Phase 3 — Horizontal splits.** Wireframes show vertical only; ship horizontal in Phase 3 or defer to polish?
+- ~~**Phase 3 — Horizontal splits.**~~ Resolved 2026-04-19 — both axes shipped in Phase 3; `⌘D` = vertical (top/bottom) per wireframe 04, `⌘⇧D` = horizontal (left/right).
 - **Phase 4 — File list behaviour.** Double-click folder = open as terminal here, or open as new file-list entry, or both (modifier)?
 - **Phase 4 — WebView trust model.** Allow arbitrary URLs, or gate with a per-workspace allowlist? Matters for pasted links from an untrusted terminal.
 - **Phase 7 — Scrollback source.** Ghostty public API vs. PTY tap vs. periodic reads. Outcome of the Phase 7 spike.
@@ -273,4 +274,5 @@ _One bullet per working session. Date · what landed · where to pick up._
 - _2026-04-19 · **Phase 1 continued.** Stabilized the horizontal strip container: fixed scroll-to-entry clamping, removed the broken clip-view shift-on-resize path, stopped abusing `EntryContainerView`'s root layer frame, refreshed visible terminal surfaces on horizontal clip-view changes, and routed horizontal trackpad delta into the outer strip by default with `⌥` as the fallback to send X scrolling into Ghostty. Added header controls/status (`▤`, `✕`, running indicator) plus confirm-before-close for live terminal entries. Next: finish the remaining Phase 1 command bindings, especially `⌃⇥` / `⌃⇧⇥` for next/previous entry, then verify the full Phase 1 exit criteria and mark the phase done._
 - _2026-04-19 · **Phase 1 shortcuts centralized.** Added `App/ShortcutManager.swift` as the single registry for strip commands (`⌘T`, `⌘⇧T`, `⌘W`, `⌃⇥`, `⌃⇧⇥`, `⌃⌘←`, `⌃⌘→`). Menus and keyboard dispatch now both route through the same shortcut manager, so a future settings UI can redefine bindings in one place. Smoke-tested via computer-use: app launched, second terminal created, and the new focus-cycle bindings were handled through the shared shortcut path. Next: verify the broader Phase 1 exit criteria and decide whether Phase 1 is complete or whether any remaining polish belongs in Phase 9 instead._
 - _2026-04-19 · **Phase 2 started.** Refactored the window flow so one `WorkspaceWindowController` now owns a `WorkspaceStore` with multiple workspaces instead of one workspace per OS window. Added workspace metadata (`accentColor` via a Codable wrapper), empty-state workspaces with `New Terminal` / `Open Folder…`, workspace commands in `ShortcutManager` (`⌘N`, `⌘⇧W`, `⌘1…9`, `⌘⌥←/→`), and a visible top workspace bar with close/plus controls. Smoke-tested via computer-use: created a second workspace, switched with `⌘1`, `⌘2`, and `⌘⌥←`, and verified the empty-state / terminal workspace swap inside the same window. Next: finish the actual titlebar accessory version of the workspace bar, then add rename/reorder._
+- _2026-04-19 · **Phase 3 wired up.** Added `Model/SplitTree` helpers (`splittingPane`, `removingPane`, `updatingRatio`, `nextPaneID(after:)`), `UI/Splits/SplitTreeView.swift` + `SplitDividerView.swift` (recursive renderer that reuses pane views across relayouts so terminal state survives divider drags), and wired the tree into `EntryContainerView` via a `paneViewProvider`. `WorkspaceWindowController` now tracks `activePaneID` on `Workspace`, supports `splitActivePane(axis:)` / `closeActivePaneIfSplit` / `focusNextPaneInActiveEntry` with per-pane confirm-close, and routes divider drags into model-ratio updates. New shortcuts in `ShortcutManager`: `⌘D` split vertical, `⌘⇧D` split horizontal, `⌃⌘W` close pane, `⌥⇥` focus next pane. Menu items added under Navigate. Build passes. Not yet smoke-tested in the UI — next: manual verification of split/collapse/divider drag + decide whether to promote Phase 3 to ✅ after that test. Pending Phase 2 polish (titlebar accessory, clone-repo card) still deferred._
 - _2026-04-19 · **Phase 2 rename / reorder / recents.** Rewrote `UI/TabBar/WorkspaceTabBar.swift` with custom `WorkspaceTabView` cells that handle single-click select, double-click inline rename (NSTextField + Return/Esc delegate), and mouse-drag reorder. Added `WorkspaceStore.moveWorkspace(_:to:)` and `renameWorkspace(_:to:)` in `WorkspaceWindowController` so the tab bar routes through the store. Introduced `App/RecentFolders.swift` (UserDefaults-backed, capped at 8) and extended `WorkspaceEmptyStateView` with a Recent folders list; the controller now records folder URLs whenever a workspace is rooted (via `Open Folder…` or a recent click) and refreshes the list across all empty-state views. Remaining Phase 2 polish: titlebar accessory version of the workspace bar, and the clone-repo empty-state card. Next: decide whether to declare Phase 2 ✅ (rollovers to Phase 9 polish) or invest in the titlebar accessory before moving to Phase 3 (vertical splits)._

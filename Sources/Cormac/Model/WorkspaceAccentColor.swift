@@ -27,7 +27,7 @@ struct WorkspaceAccentColor: Codable, Sendable, Equatable {
         palette[index % palette.count]
     }
 
-    private static let palette: [WorkspaceAccentColor] = [
+    static let palette: [WorkspaceAccentColor] = [
         WorkspaceAccentColor(red: 0.16, green: 0.70, blue: 0.52),
         WorkspaceAccentColor(red: 0.18, green: 0.54, blue: 0.94),
         WorkspaceAccentColor(red: 0.94, green: 0.52, blue: 0.18),

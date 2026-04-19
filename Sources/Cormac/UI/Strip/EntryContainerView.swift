@@ -9,7 +9,6 @@ final class EntryContainerView: NSView {
     private static let headerButtonSize = NSSize(width: 18, height: 18)
 
     private let entryID: WorkspaceEntry.ID
-    private(set) var content: any WorkspaceEntryContent
     private let cardDecorationView = NSView()
     private let headerLabel = NSTextField(labelWithString: "")
     private let indexLabel = NSTextField(labelWithString: "")
@@ -17,10 +16,12 @@ final class EntryContainerView: NSView {
     private let kindDot = NSView()
     private let headerView = NSView()
     private let contentContainer = NSView()
+    private let splitTreeView = SplitTreeView()
     private let splitButton = NSButton(title: "▤", target: nil, action: nil)
     private let closeButton = NSButton(title: "✕", target: nil, action: nil)
     private let resizeHandle = EntryResizeHandle(frame: .zero)
     private var isActive = false
+    private var isAnyPaneRunning = false
 
     var onResizeCommit: ((CGFloat) -> Void)?
     var onActivate: (() -> Void)?
@@ -29,10 +30,15 @@ final class EntryContainerView: NSView {
     var onContentTitleChange: ((String) -> Void)?
     var entryWidthProvider: () -> CGFloat = { 0 }
     var guideContainerProvider: () -> NSView? = { nil }
+    var paneViewProvider: ((PaneID) -> NSView?)? {
+        didSet { splitTreeView.paneViewProvider = paneViewProvider }
+    }
+    var onDividerDrag: ((_ path: [Int], _ dividerIndex: Int, _ delta: CGFloat, _ pairLength: CGFloat) -> Void)? {
+        didSet { splitTreeView.onDividerDrag = onDividerDrag }
+    }
 
-    init(entryID: WorkspaceEntry.ID, kind: EntryKind, title: String, index: Int, content: any WorkspaceEntryContent) {
+    init(entryID: WorkspaceEntry.ID, kind: EntryKind, title: String, index: Int) {
         self.entryID = entryID
-        self.content = content
         super.init(frame: .zero)
 
         setupCardDecoration()
@@ -40,14 +46,6 @@ final class EntryContainerView: NSView {
         setupContent()
         setupResizeHandle()
         applyActiveStyling()
-
-        content.onTitleChange = { [weak self] newTitle in
-            self?.headerLabel.stringValue = newTitle
-            self?.onContentTitleChange?(newTitle)
-        }
-        content.onBecomeActive = { [weak self] in
-            self?.onActivate?()
-        }
     }
 
     required init?(coder: NSCoder) {
@@ -70,18 +68,26 @@ final class EntryContainerView: NSView {
         applyActiveStyling()
     }
 
+    func setTree(_ tree: SplitTree) {
+        splitTreeView.setTree(tree)
+    }
+
+    func setRunningState(anyPaneRunning: Bool) {
+        isAnyPaneRunning = anyPaneRunning
+        refreshHeaderState()
+    }
+
     func viewportDidChange() {
-        content.viewportDidChange()
         contentContainer.needsDisplay = true
+        splitTreeView.needsLayout = true
         refreshHeaderState()
     }
 
     override func hitTest(_ point: NSPoint) -> NSView? {
-        // Ensure clicks in the header still focus the content.
+        // Ensure clicks in the header still focus the entry.
         let hit = super.hitTest(point)
         if hit === self || hit === headerView || hit === headerLabel || hit === indexLabel || hit === kindDot {
             onActivate?()
-            content.makeFirstResponder()
         }
         return hit
     }
@@ -114,7 +120,7 @@ final class EntryContainerView: NSView {
             height: cardWithoutHandle.height - EntryContainerView.headerHeight
         )
 
-        content.view.frame = contentContainer.bounds
+        splitTreeView.frame = contentContainer.bounds
 
         refreshHeaderState()
         layoutHeaderSubviews()
@@ -185,10 +191,9 @@ final class EntryContainerView: NSView {
         contentContainer.layer?.masksToBounds = true
         addSubview(contentContainer)
 
-        let view = content.view
-        view.autoresizingMask = [.width, .height]
-        view.frame = contentContainer.bounds
-        contentContainer.addSubview(view)
+        splitTreeView.autoresizingMask = [.width, .height]
+        splitTreeView.frame = contentContainer.bounds
+        contentContainer.addSubview(splitTreeView)
     }
 
     private func setupResizeHandle() {
@@ -268,10 +273,9 @@ final class EntryContainerView: NSView {
     }
 
     private func refreshHeaderState() {
-        let isRunning = content.isProcessAlive
-        runningIndicator.isHidden = !isRunning
+        runningIndicator.isHidden = !isAnyPaneRunning
         runningIndicator.layer?.backgroundColor = NSColor.systemGreen.cgColor
-        closeButton.contentTintColor = isRunning ? .systemRed : .tertiaryLabelColor
+        closeButton.contentTintColor = isAnyPaneRunning ? .systemRed : .tertiaryLabelColor
     }
 
     private func configureHeaderButton(_ button: NSButton, action: Selector) {
