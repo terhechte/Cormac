@@ -1,0 +1,305 @@
+import AppKit
+
+@MainActor
+final class FileListContent: NSObject, WorkspaceEntryContent {
+    struct FileRow {
+        let url: URL
+        let name: String
+        let isDirectory: Bool
+        let size: Int64?
+        let modificationDate: Date?
+    }
+
+    let rootURL: URL
+    private let containerView = NSView()
+    private let toolbar = NSView()
+    private let pathLabel = NSTextField(labelWithString: "")
+    private let upButton = NSButton(title: "↑", target: nil, action: nil)
+    private let openHereButton = NSButton(title: "Terminal Here", target: nil, action: nil)
+    private let scrollView = NSScrollView()
+    private let tableView = NSTableView()
+
+    private var currentURL: URL
+    private var rows: [FileRow] = []
+
+    private(set) var title: String
+    var onTitleChange: ((String) -> Void)?
+    var onBecomeActive: (() -> Void)?
+    var onOpenTerminalHere: ((URL) -> Void)?
+
+    init(url: URL) {
+        self.rootURL = url
+        self.currentURL = url
+        self.title = url.lastPathComponent.isEmpty ? url.path : url.lastPathComponent
+        super.init()
+        setupViews()
+        reload()
+    }
+
+    private func setupViews() {
+        containerView.wantsLayer = true
+        containerView.autoresizingMask = [.width, .height]
+
+        toolbar.translatesAutoresizingMaskIntoConstraints = false
+        toolbar.wantsLayer = true
+        toolbar.layer?.backgroundColor = NSColor.windowBackgroundColor.withAlphaComponent(0.6).cgColor
+
+        upButton.bezelStyle = .texturedRounded
+        upButton.isBordered = false
+        upButton.font = .systemFont(ofSize: 12, weight: .medium)
+        upButton.contentTintColor = .secondaryLabelColor
+        upButton.target = self
+        upButton.action = #selector(goUp)
+
+        openHereButton.bezelStyle = .texturedRounded
+        openHereButton.isBordered = false
+        openHereButton.font = .systemFont(ofSize: 11, weight: .medium)
+        openHereButton.contentTintColor = .secondaryLabelColor
+        openHereButton.target = self
+        openHereButton.action = #selector(openTerminalHere)
+
+        pathLabel.font = .systemFont(ofSize: 12, weight: .medium)
+        pathLabel.textColor = .secondaryLabelColor
+        pathLabel.lineBreakMode = .byTruncatingMiddle
+        pathLabel.stringValue = currentURL.path
+
+        let spacer = NSView()
+        spacer.translatesAutoresizingMaskIntoConstraints = false
+        spacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
+
+        let toolStack = NSStackView(views: [upButton, pathLabel, spacer, openHereButton])
+        toolStack.orientation = .horizontal
+        toolStack.spacing = 8
+        toolStack.alignment = .centerY
+        toolStack.distribution = .fill
+        toolStack.translatesAutoresizingMaskIntoConstraints = false
+        toolbar.addSubview(toolStack)
+
+        tableView.usesAlternatingRowBackgroundColors = true
+        tableView.rowHeight = 20
+        tableView.allowsColumnResizing = true
+        tableView.style = .inset
+        tableView.target = self
+        tableView.doubleAction = #selector(rowDoubleClicked)
+        tableView.dataSource = self
+        tableView.delegate = self
+
+        let nameColumn = NSTableColumn(identifier: .init("name"))
+        nameColumn.title = "Name"
+        nameColumn.width = 260
+        nameColumn.minWidth = 120
+        nameColumn.sortDescriptorPrototype = NSSortDescriptor(key: "name", ascending: true)
+        tableView.addTableColumn(nameColumn)
+
+        let sizeColumn = NSTableColumn(identifier: .init("size"))
+        sizeColumn.title = "Size"
+        sizeColumn.width = 80
+        sizeColumn.minWidth = 60
+        sizeColumn.sortDescriptorPrototype = NSSortDescriptor(key: "size", ascending: false)
+        tableView.addTableColumn(sizeColumn)
+
+        let dateColumn = NSTableColumn(identifier: .init("date"))
+        dateColumn.title = "Modified"
+        dateColumn.width = 150
+        dateColumn.minWidth = 100
+        dateColumn.sortDescriptorPrototype = NSSortDescriptor(key: "date", ascending: false)
+        tableView.addTableColumn(dateColumn)
+
+        tableView.sortDescriptors = [NSSortDescriptor(key: "name", ascending: true)]
+
+        scrollView.documentView = tableView
+        scrollView.hasVerticalScroller = true
+        scrollView.translatesAutoresizingMaskIntoConstraints = false
+
+        containerView.addSubview(toolbar)
+        containerView.addSubview(scrollView)
+
+        NSLayoutConstraint.activate([
+            toolbar.leadingAnchor.constraint(equalTo: containerView.leadingAnchor),
+            toolbar.trailingAnchor.constraint(equalTo: containerView.trailingAnchor),
+            toolbar.topAnchor.constraint(equalTo: containerView.topAnchor),
+            toolbar.heightAnchor.constraint(equalToConstant: 30),
+
+            toolStack.leadingAnchor.constraint(equalTo: toolbar.leadingAnchor, constant: 10),
+            toolStack.trailingAnchor.constraint(equalTo: toolbar.trailingAnchor, constant: -8),
+            toolStack.centerYAnchor.constraint(equalTo: toolbar.centerYAnchor),
+
+            scrollView.leadingAnchor.constraint(equalTo: containerView.leadingAnchor),
+            scrollView.trailingAnchor.constraint(equalTo: containerView.trailingAnchor),
+            scrollView.topAnchor.constraint(equalTo: toolbar.bottomAnchor),
+            scrollView.bottomAnchor.constraint(equalTo: containerView.bottomAnchor),
+        ])
+    }
+
+    private func reload() {
+        let keys: [URLResourceKey] = [.isDirectoryKey, .fileSizeKey, .contentModificationDateKey]
+        let contents = (try? FileManager.default.contentsOfDirectory(
+            at: currentURL,
+            includingPropertiesForKeys: keys,
+            options: [.skipsHiddenFiles]
+        )) ?? []
+
+        rows = contents.map { url in
+            let values = try? url.resourceValues(forKeys: Set(keys))
+            return FileRow(
+                url: url,
+                name: url.lastPathComponent,
+                isDirectory: values?.isDirectory ?? false,
+                size: values?.fileSize.map(Int64.init),
+                modificationDate: values?.contentModificationDate
+            )
+        }
+        applySort()
+        tableView.reloadData()
+        pathLabel.stringValue = currentURL.path
+
+        let newTitle = currentURL.lastPathComponent.isEmpty ? currentURL.path : currentURL.lastPathComponent
+        if newTitle != title {
+            title = newTitle
+            onTitleChange?(newTitle)
+        }
+    }
+
+    private func applySort() {
+        guard let descriptor = tableView.sortDescriptors.first else { return }
+        let ascending = descriptor.ascending
+        switch descriptor.key {
+        case "name":
+            rows.sort { a, b in
+                let order = a.name.localizedCaseInsensitiveCompare(b.name)
+                return ascending ? order == .orderedAscending : order == .orderedDescending
+            }
+        case "size":
+            rows.sort { a, b in
+                let lhs = a.size ?? 0
+                let rhs = b.size ?? 0
+                return ascending ? lhs < rhs : lhs > rhs
+            }
+        case "date":
+            rows.sort { a, b in
+                let lhs = a.modificationDate ?? .distantPast
+                let rhs = b.modificationDate ?? .distantPast
+                return ascending ? lhs < rhs : lhs > rhs
+            }
+        default:
+            break
+        }
+        // Always keep directories above files for name sort
+        if descriptor.key == "name" {
+            rows.sort { a, b in
+                if a.isDirectory != b.isDirectory {
+                    return a.isDirectory
+                }
+                return false
+            }
+        }
+    }
+
+    @objc private func goUp() {
+        let parent = currentURL.deletingLastPathComponent()
+        guard parent.path != currentURL.path else { return }
+        currentURL = parent
+        reload()
+    }
+
+    @objc private func openTerminalHere() {
+        onOpenTerminalHere?(currentURL)
+    }
+
+    @objc private func rowDoubleClicked() {
+        let row = tableView.clickedRow
+        guard rows.indices.contains(row) else { return }
+        let entry = rows[row]
+        if entry.isDirectory {
+            currentURL = entry.url
+            reload()
+        } else {
+            NSWorkspace.shared.open(entry.url)
+        }
+    }
+
+    private func cell(for identifier: String) -> NSTableCellView {
+        if let reused = tableView.makeView(withIdentifier: .init(identifier), owner: nil) as? NSTableCellView {
+            return reused
+        }
+        let cell = NSTableCellView()
+        cell.identifier = NSUserInterfaceItemIdentifier(identifier)
+        let text = NSTextField(labelWithString: "")
+        text.translatesAutoresizingMaskIntoConstraints = false
+        text.font = .systemFont(ofSize: 12)
+        text.lineBreakMode = .byTruncatingTail
+        cell.addSubview(text)
+        cell.textField = text
+        NSLayoutConstraint.activate([
+            text.leadingAnchor.constraint(equalTo: cell.leadingAnchor, constant: 4),
+            text.trailingAnchor.constraint(equalTo: cell.trailingAnchor, constant: -4),
+            text.centerYAnchor.constraint(equalTo: cell.centerYAnchor),
+        ])
+        return cell
+    }
+
+    private static let byteFormatter: ByteCountFormatter = {
+        let formatter = ByteCountFormatter()
+        formatter.countStyle = .file
+        return formatter
+    }()
+
+    private static let dateFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.dateStyle = .short
+        formatter.timeStyle = .short
+        return formatter
+    }()
+
+    // MARK: - WorkspaceEntryContent
+
+    var view: NSView { containerView }
+
+    var isProcessAlive: Bool { false }
+
+    func makeFirstResponder() {
+        tableView.window?.makeFirstResponder(tableView)
+    }
+
+    func willClose() {}
+}
+
+extension FileListContent: NSTableViewDataSource {
+    func numberOfRows(in tableView: NSTableView) -> Int {
+        rows.count
+    }
+
+    func tableView(_ tableView: NSTableView, sortDescriptorsDidChange oldDescriptors: [NSSortDescriptor]) {
+        applySort()
+        tableView.reloadData()
+    }
+}
+
+extension FileListContent: NSTableViewDelegate {
+    func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
+        guard rows.indices.contains(row), let id = tableColumn?.identifier.rawValue else {
+            return nil
+        }
+        let entry = rows[row]
+        let cellView = cell(for: id + "Cell")
+
+        switch id {
+        case "name":
+            cellView.textField?.stringValue = (entry.isDirectory ? "📁 " : "") + entry.name
+            cellView.textField?.alignment = .left
+        case "size":
+            cellView.textField?.stringValue = entry.isDirectory ? "—" : Self.byteFormatter.string(fromByteCount: entry.size ?? 0)
+            cellView.textField?.alignment = .right
+        case "date":
+            if let date = entry.modificationDate {
+                cellView.textField?.stringValue = Self.dateFormatter.string(from: date)
+            } else {
+                cellView.textField?.stringValue = "—"
+            }
+            cellView.textField?.alignment = .left
+        default:
+            cellView.textField?.stringValue = ""
+        }
+        return cellView
+    }
+}

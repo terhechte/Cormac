@@ -2,3 +2,8 @@
 - Use mini model to generate a summary of current executing task
 - AI to generate terminal commands (e.g. ffmpeg command)
 - card types: git diff view, browser, file browser, image / pdf view
+- all card types (except terminal) should allow "ESC" for vim bindings (to enter normal mode), or a different shortcut, maybe the one to use in terminal in vim. to be more compatible
+- have a sidebar using ACP to run a claude or codex with UI
+- another card type could be AI which uses ACP to provide a nicer experience
+- "Window" card type which shows the underlying desktop / window. sounds stupid but sometimes I need data from an underlying window
+- create a separte project that allows parsing claude, codex, opencode conversations to make this data searchable

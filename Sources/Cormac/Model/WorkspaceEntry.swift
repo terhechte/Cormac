@@ -55,6 +55,22 @@ struct WorkspaceEntry: Identifiable, Codable, Sendable {
             splitTree: .leaf(UUID())
         )
     }
+
+    static func image(url: URL) -> WorkspaceEntry {
+        WorkspaceEntry(
+            title: url.lastPathComponent,
+            kind: .image(url),
+            splitTree: .leaf(UUID())
+        )
+    }
+
+    static func fileList(url: URL) -> WorkspaceEntry {
+        WorkspaceEntry(
+            title: url.lastPathComponent.isEmpty ? url.path : url.lastPathComponent,
+            kind: .fileList(url),
+            splitTree: .leaf(UUID())
+        )
+    }
 }
 
 private extension Comparable {

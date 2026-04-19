@@ -119,6 +119,14 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate {
         insertNewWebViewEntry(url: nil)
     }
 
+    @objc func openImageEntry(_ sender: Any?) {
+        promptForImageFile()
+    }
+
+    @objc func openFileListEntry(_ sender: Any?) {
+        promptForFileListFolder()
+    }
+
     @objc func newEntryAtEnd(_ sender: Any?) {
         insertNewTerminalEntry(position: .atEnd)
     }
@@ -346,6 +354,137 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate {
             if focusAddressBar {
                 (self?.paneContentsByWorkspace[workspaceID]?[paneID] as? WebViewContent)?.focusAddressBar()
             }
+        }
+    }
+
+    func insertNewImageEntry(url: URL, position: InsertPosition = .afterActive) {
+        guard let workspace else { return }
+        let workspaceID = workspace.id
+        let newEntry = WorkspaceEntry.image(url: url)
+
+        let insertIndex: Int
+        switch position {
+        case .afterActive:
+            if let activeEntryID = workspace.activeEntryID,
+               let index = workspace.entries.firstIndex(where: { $0.id == activeEntryID }) {
+                insertIndex = index + 1
+            } else {
+                insertIndex = workspace.entries.count
+            }
+        case .atEnd:
+            insertIndex = workspace.entries.count
+        }
+
+        store.update(workspaceID) { workspace in
+            workspace.entries.insert(newEntry, at: insertIndex)
+            workspace.activeEntryID = newEntry.id
+        }
+
+        let paneID = newEntry.splitTree.firstPaneID
+        let content = makeImageContent(url: url, workspaceID: workspaceID, entryID: newEntry.id)
+        setPaneContent(content, paneID: paneID, in: workspaceID)
+
+        let container = makeContainerView(for: newEntry, workspaceID: workspaceID)
+        setContainer(container, for: newEntry.id, in: workspaceID)
+        container.setTree(newEntry.splitTree)
+        ensureStripView(for: workspaceID).stripContent.addContainer(container, at: insertIndex)
+
+        store.update(workspaceID) { workspace in
+            workspace.activePaneID = paneID
+        }
+
+        refreshIndices(in: workspaceID)
+        syncWorkspacePresentation(for: workspaceID)
+
+        DispatchQueue.main.async { [weak self] in
+            self?.activateEntry(newEntry.id, paneID: paneID, in: workspaceID, scroll: true)
+        }
+    }
+
+    func insertNewFileListEntry(url: URL, position: InsertPosition = .afterActive) {
+        guard let workspace else { return }
+        let workspaceID = workspace.id
+        let newEntry = WorkspaceEntry.fileList(url: url)
+
+        let insertIndex: Int
+        switch position {
+        case .afterActive:
+            if let activeEntryID = workspace.activeEntryID,
+               let index = workspace.entries.firstIndex(where: { $0.id == activeEntryID }) {
+                insertIndex = index + 1
+            } else {
+                insertIndex = workspace.entries.count
+            }
+        case .atEnd:
+            insertIndex = workspace.entries.count
+        }
+
+        store.update(workspaceID) { workspace in
+            workspace.entries.insert(newEntry, at: insertIndex)
+            workspace.activeEntryID = newEntry.id
+        }
+
+        let paneID = newEntry.splitTree.firstPaneID
+        let content = makeFileListContent(url: url, workspaceID: workspaceID, entryID: newEntry.id)
+        setPaneContent(content, paneID: paneID, in: workspaceID)
+
+        let container = makeContainerView(for: newEntry, workspaceID: workspaceID)
+        setContainer(container, for: newEntry.id, in: workspaceID)
+        container.setTree(newEntry.splitTree)
+        ensureStripView(for: workspaceID).stripContent.addContainer(container, at: insertIndex)
+
+        store.update(workspaceID) { workspace in
+            workspace.activePaneID = paneID
+        }
+
+        refreshIndices(in: workspaceID)
+        syncWorkspacePresentation(for: workspaceID)
+
+        DispatchQueue.main.async { [weak self] in
+            self?.activateEntry(newEntry.id, paneID: paneID, in: workspaceID, scroll: true)
+        }
+    }
+
+    private func promptForFileListFolder() {
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.allowsMultipleSelection = false
+        panel.prompt = "Open"
+
+        let completion: (NSApplication.ModalResponse) -> Void = { [weak self] response in
+            guard response == .OK, let url = panel.url else { return }
+            MainActor.assumeIsolated {
+                self?.insertNewFileListEntry(url: url)
+            }
+        }
+
+        if let window {
+            panel.beginSheetModal(for: window, completionHandler: completion)
+        } else {
+            completion(panel.runModal())
+        }
+    }
+
+    private func promptForImageFile() {
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = false
+        panel.canChooseFiles = true
+        panel.allowsMultipleSelection = false
+        panel.prompt = "Open"
+        panel.allowedContentTypes = [.image, .pdf]
+
+        let completion: (NSApplication.ModalResponse) -> Void = { [weak self] response in
+            guard response == .OK, let url = panel.url else { return }
+            MainActor.assumeIsolated {
+                self?.insertNewImageEntry(url: url)
+            }
+        }
+
+        if let window {
+            panel.beginSheetModal(for: window, completionHandler: completion)
+        } else {
+            completion(panel.runModal())
         }
     }
 
@@ -721,8 +860,10 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate {
                         content = makeTerminalContent(configuration: configuration, workspaceID: workspaceID, paneID: paneID, entryID: entry.id)
                     case .webView(let url):
                         content = makeWebViewContent(url: url, title: entry.title, workspaceID: workspaceID, entryID: entry.id)
-                    case .image, .fileList:
-                        content = PlaceholderContent(title: entry.title, message: "Not implemented yet")
+                    case .image(let url):
+                        content = makeImageContent(url: url, workspaceID: workspaceID, entryID: entry.id)
+                    case .fileList(let url):
+                        content = makeFileListContent(url: url, workspaceID: workspaceID, entryID: entry.id)
                     }
                     setPaneContent(content, paneID: paneID, in: workspaceID)
                 }
@@ -769,6 +910,35 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate {
         }
         content.onBecomeActive = { [weak self] in
             self?.activateEntry(entryID, paneID: nil, in: workspaceID, scroll: false)
+        }
+        return content
+    }
+
+    private func makeImageContent(
+        url: URL,
+        workspaceID: Workspace.ID,
+        entryID: WorkspaceEntry.ID
+    ) -> ImageContent {
+        let content = ImageContent(url: url)
+        content.onTitleChange = { [weak self] newTitle in
+            self?.handleEntryTitleChange(newTitle, entryID: entryID, in: workspaceID)
+        }
+        return content
+    }
+
+    private func makeFileListContent(
+        url: URL,
+        workspaceID: Workspace.ID,
+        entryID: WorkspaceEntry.ID
+    ) -> FileListContent {
+        let content = FileListContent(url: url)
+        content.onTitleChange = { [weak self] newTitle in
+            self?.handleEntryTitleChange(newTitle, entryID: entryID, in: workspaceID)
+        }
+        content.onOpenTerminalHere = { [weak self] folder in
+            var configuration = GhosttySurfaceConfiguration()
+            configuration.workingDirectory = folder.path
+            self?.insertNewTerminalEntry(position: .afterActive, inheritedConfiguration: configuration)
         }
         return content
     }

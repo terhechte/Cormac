@@ -124,6 +124,18 @@ private final class AppDelegate: NSObject, NSApplicationDelegate {
             action: #selector(handleShortcutMenuItem(_:))
         ))
 
+        fileMenu.addItem(shortcutManager.menuItem(
+            for: .openImageEntry,
+            target: self,
+            action: #selector(handleShortcutMenuItem(_:))
+        ))
+
+        fileMenu.addItem(shortcutManager.menuItem(
+            for: .openFileListEntry,
+            target: self,
+            action: #selector(handleShortcutMenuItem(_:))
+        ))
+
         fileMenu.addItem(.separator())
 
         fileMenu.addItem(shortcutManager.menuItem(
@@ -312,6 +324,10 @@ private final class AppDelegate: NSObject, NSApplicationDelegate {
             activeController()?.focusNextPane(nil)
         case .openWebViewEntry:
             activeController()?.openWebViewEntry(nil)
+        case .openImageEntry:
+            activeController()?.openImageEntry(nil)
+        case .openFileListEntry:
+            activeController()?.openFileListEntry(nil)
         }
     }
 
