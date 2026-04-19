@@ -9,6 +9,10 @@ final class GhosttySurfaceView: NSView {
     private var isSurfaceFocused = false
     nonisolated(unsafe) private(set) var surface: ghostty_surface_t?
 
+    var onTitleChange: ((String) -> Void)?
+    var onBecomeActive: (() -> Void)?
+    private(set) var currentTitle: String = "Terminal"
+
     init(runtime: GhosttyRuntime, configuration: GhosttySurfaceConfiguration = GhosttySurfaceConfiguration()) {
         self.runtime = runtime
         self.configuration = configuration
@@ -48,6 +52,7 @@ final class GhosttySurfaceView: NSView {
         let accepted = super.becomeFirstResponder()
         if accepted {
             runtime.activate(surfaceView: self)
+            onBecomeActive?()
         }
         return accepted
     }
@@ -68,7 +73,6 @@ final class GhosttySurfaceView: NSView {
 
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
-            self.window?.title = "Cormac"
             self.runtime.claimInitialFocusIfNeeded(for: self)
         }
     }
@@ -81,6 +85,14 @@ final class GhosttySurfaceView: NSView {
     override func layout() {
         super.layout()
         updateSurfaceMetrics()
+    }
+
+    override func setFrameSize(_ newSize: NSSize) {
+        let sizeChanged = newSize != frame.size
+        super.setFrameSize(newSize)
+        if sizeChanged {
+            updateSurfaceMetrics()
+        }
     }
 
     override func updateTrackingAreas() {
@@ -211,7 +223,9 @@ final class GhosttySurfaceView: NSView {
     }
 
     func updateTitle(_ title: String) {
-        window?.title = title.isEmpty ? "Cormac" : title
+        let resolved = title.isEmpty ? "Terminal" : title
+        currentTitle = resolved
+        onTitleChange?(resolved)
     }
 
     func setSurfaceFocus(_ isFocused: Bool) {
@@ -242,6 +256,13 @@ final class GhosttySurfaceView: NSView {
         )
         ghostty_surface_refresh(surface)
         syncDisplay()
+    }
+
+    func refreshAfterViewportChange() {
+        guard let surface else { return }
+        ghostty_surface_refresh(surface)
+        needsDisplay = true
+        layer?.setNeedsDisplay()
     }
 
     private func installScreenObserver() {

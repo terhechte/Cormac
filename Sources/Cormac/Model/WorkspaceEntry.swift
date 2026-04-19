@@ -1,0 +1,48 @@
+import Foundation
+
+enum EntryKind: Codable, Sendable, Equatable {
+    case terminal
+    case webView(URL)
+    case image(URL)
+    case fileList(URL)
+}
+
+struct WorkspaceEntry: Identifiable, Codable, Sendable {
+    static let defaultWidth: Double = 640
+    static let minimumWidth: Double = 320
+    static let maximumWidth: Double = 1600
+
+    let id: UUID
+    var title: String
+    var kind: EntryKind
+    var splitTree: SplitTree
+    var width: Double
+
+    init(
+        id: UUID = UUID(),
+        title: String,
+        kind: EntryKind,
+        splitTree: SplitTree,
+        width: Double = WorkspaceEntry.defaultWidth
+    ) {
+        self.id = id
+        self.title = title
+        self.kind = kind
+        self.splitTree = splitTree
+        self.width = width.clamped(to: WorkspaceEntry.minimumWidth...WorkspaceEntry.maximumWidth)
+    }
+
+    static func terminal(title: String = "Terminal") -> WorkspaceEntry {
+        WorkspaceEntry(
+            title: title,
+            kind: .terminal,
+            splitTree: .leaf(UUID())
+        )
+    }
+}
+
+private extension Comparable {
+    func clamped(to limits: ClosedRange<Self>) -> Self {
+        min(max(self, limits.lowerBound), limits.upperBound)
+    }
+}

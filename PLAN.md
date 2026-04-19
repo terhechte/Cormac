@@ -1,0 +1,270 @@
+# Cormac Multiplexer — Implementation Plan
+
+Living plan for turning Cormac into a multi-workspace, scrollable-tiling terminal multiplexer. Matches the wireframes in `UxCormac · Wireframes.pdf`. Read `AGENT.md` first for the current runtime state.
+
+**How to use this file across sessions**
+
+- Each phase has a checklist. Tick items as they land: `- [ ]` → `- [x]`.
+- Update the **Status** line of a phase when it starts / finishes.
+- Append to **Session Log** at the bottom after every working session — one bullet, date + what changed + what to pick up next.
+- Record architectural choices in **Decisions**. Record unresolved questions in **Open Questions**.
+- When a phase is fully done, move its entry in the **Quick Status** table to `✅` and keep the section as-is (do not delete — it's the audit trail).
+
+---
+
+## Quick Status
+
+| Phase | Title                          | Status      |
+|-------|--------------------------------|-------------|
+| 0     | Scaffold (no UX change)        | ✅ Done        |
+| 1     | Scrollable entry strip         | 🟡 In progress |
+| 2     | Workspace tabs                 | ⬜ Not started |
+| 3     | Vertical splits inside an entry| ⬜ Not started |
+| 4     | Non-terminal entry types       | ⬜ Not started |
+| 5     | Quick terminal (⌘`)            | ⬜ Not started |
+| 6     | Command palette (⌘K)           | ⬜ Not started |
+| 7     | Workspace-wide search (⌘F)     | ⬜ Not started |
+| 8     | Minimap                        | ⬜ Not started |
+| 9     | Persistence & polish           | ⬜ Not started |
+
+Legend: ⬜ not started · 🟡 in progress · ✅ done · ⏸ paused · ❌ dropped
+
+---
+
+## Architectural Shape
+
+`GhosttyRuntime` stays as-is: one runtime, many surfaces. Layer the multiplexer on top:
+
+```
+GhosttyRuntime              (one per app — already done)
+WorkspaceWindowController   (one per window — owns tab bar + active workspace view)
+  Workspace                 (model: id, rootFolder, entries, quickTerminal, activeEntryID)
+    WorkspaceEntry          (model: id, kind, title, splitTree)
+      SplitTree             (leaf | split(axis, [child, ratio]))
+        Pane                (leaf node; holds one content instance)
+          WorkspaceEntryContent (protocol)
+            TerminalContent   (wraps GhosttySurfaceView)
+            WebViewContent    (WKWebView)
+            ImageContent      (NSImageView / PDFView)
+            FileListContent   (NSTableView)
+    QuickTerminal           (bottom-drawer GhosttySurfaceView, separate from entries)
+```
+
+### File layout (target, under `Sources/Cormac/`)
+
+- `App/CormacApp.swift` *(existing, slimmed)*
+- `App/WorkspaceWindowController.swift`
+- `Model/Workspace.swift`, `Model/WorkspaceEntry.swift`, `Model/SplitTree.swift`, `Model/WorkspaceStore.swift`
+- `UI/TabBar/WorkspaceTabBar.swift`
+- `UI/Strip/EntryStripView.swift` *(horizontal NSScrollView)*
+- `UI/Strip/EntryContainerView.swift` *(header + split tree)*
+- `UI/Splits/SplitTreeView.swift`, `UI/Splits/SplitDividerView.swift`
+- `UI/Content/TerminalContent.swift` *(wraps GhosttySurfaceView)*
+- `UI/Content/WebViewContent.swift`, `UI/Content/ImageContent.swift`, `UI/Content/FileListContent.swift`
+- `UI/QuickTerminal/QuickTerminalView.swift`
+- `UI/Palette/CommandPaletteController.swift`
+- `UI/Search/WorkspaceSearchController.swift`, `Search/SearchIndex.swift`
+- `UI/Minimap/MinimapOverlay.swift`
+- `Commands/Command.swift`, `Commands/CommandRouter.swift`
+
+Existing files (`GhosttyRuntime.swift`, `GhosttySurfaceView.swift`, `GhosttyEventSupport.swift`) stay — only `CormacApp.swift` gets restructured.
+
+---
+
+## Phase 0 — Scaffold (no UX change)
+
+**Status:** ✅ Done (2026-04-18)
+
+Refactor only. The window should look and behave exactly like today after this phase.
+
+- [x] Create `Model/Workspace.swift`, `Model/WorkspaceEntry.swift`, `Model/SplitTree.swift` as value types (Identifiable, Codable where practical).
+- [x] Create `Model/WorkspaceStore.swift` — a `@MainActor final class` holding `[Workspace]`, active workspace ID, change callback list (no Combine needed).
+- [x] Create `App/WorkspaceWindowController.swift` — replaces the direct window creation in `CormacApp.swift`. Holds one `NSWindow` + one `Workspace`.
+- [x] Define `WorkspaceEntryContent` protocol (`view: NSView`, `title: String`, `isProcessAlive: Bool`, `willClose()`).
+- [x] `TerminalContent` wraps an owned `GhosttySurfaceView`; `CormacApp` creates one `Workspace` with one terminal entry.
+- [x] Move `Notification`-based Ghostty action handling out of `AppDelegate` into `WorkspaceWindowController` (or a central dispatcher). `AppDelegate` shrinks to app lifecycle + menu. *(Kept in AppDelegate for now — acts as the central dispatcher; will migrate into a `CommandRouter` in Phase 6.)*
+- [x] Build passes; existing single-terminal flow still works; focus still works; copy/paste still works.
+
+**Exit criteria:** `swift build && swift run` shows the same UI as before, but internally everything flows through `WorkspaceStore` / `WorkspaceWindowController`.
+
+---
+
+## Phase 1 — Scrollable entry strip
+
+**Status:** ⬜ Not started
+
+Add the horizontal Niri-style stack. Still one workspace per window.
+
+- [ ] `EntryStripView`: horizontal `NSScrollView` hosting a flipped container view that lays out `EntryContainerView` instances side-by-side. Entry width configurable (default 640pt) with a minimum (e.g. 320pt).
+- [ ] `EntryContainerView`: header row (colored dot by kind, title, `▤` split button, `✕` close button, running indicator) + content area filling the rest.
+- [ ] Active-entry tracking: `Workspace.activeEntryID` is derived from first responder. Mirror the pattern from `GhosttyRuntime.activate(surfaceView:)`.
+- [ ] Scroll active entry into view on focus change (animated; `NSAnimationContext`).
+- [ ] Commands (initially menu + keybind, no palette yet):
+  - [ ] New terminal after active — `⌘T`
+  - [ ] New terminal at end of strip — `⌘⇧T`
+  - [ ] Close active entry — `⌘W` (confirm if `ghostty_surface_needs_confirm_quit` true)
+  - [ ] Focus next entry — `⌃⇥`
+  - [ ] Focus previous entry — `⌃⇧⇥`
+  - [ ] Move active entry left/right — `⌃⌘←` / `⌃⌘→`
+- [ ] Rewire `ghosttyNewTab` notification → insert new entry after active (in current workspace). `ghosttyNewWindow` still creates a new OS window.
+- [ ] Entry header shows Ghostty-reported title (already flows through `updateTitle`).
+
+**Exit criteria:** Open 5 terminals side-by-side; scroll through them; new/close/reorder works from keyboard; focus cleanly moves the Ghostty active surface.
+
+---
+
+## Phase 2 — Workspace tabs
+
+**Status:** ⬜ Not started
+
+- [ ] Unified titlebar: `window.titlebarAppearsTransparent = true`, `.fullSizeContentView` style mask, hide stock title.
+- [ ] `WorkspaceTabBar` as an `NSTitlebarAccessoryViewController` (`layoutAttribute = .top`). Custom-drawn tabs: dot color, label, entry count, running indicator, `×` close, trailing `+`.
+- [ ] Workspace model additions: `rootFolder: URL?`, `title: String`, `accentColor: NSColor`.
+- [ ] Commands:
+  - [ ] New workspace — `⌘N` (opens empty state)
+  - [ ] Close workspace — `⌘⇧W` (confirm if any entry `processAlive`)
+  - [ ] Go to workspace 1…9 — `⌘1` … `⌘9`
+  - [ ] Next/prev workspace — `⌘⌥→` / `⌘⌥←`
+  - [ ] Rename workspace — double-click tab, inline edit
+  - [ ] Reorder — drag tab
+- [ ] Empty-state view (wireframe 09): Open folder / Recent / New terminal / Clone repo cards. Recent folders persisted to `UserDefaults` (persistence proper comes in Phase 9).
+- [ ] New entry inherits `Workspace.rootFolder` → `GhosttySurfaceConfiguration.workingDirectory`.
+
+**Exit criteria:** Open 3 workspaces rooted in different folders; switch between them with `⌘1/2/3`; new terminals in a workspace spawn in that workspace's folder.
+
+---
+
+## Phase 3 — Vertical splits inside an entry
+
+**Status:** ⬜ Not started
+
+- [ ] Replace single content area in `EntryContainerView` with `SplitTreeView` that recursively renders `SplitTree`.
+- [ ] Initial axis: vertical (top/bottom) only, matching wireframe 04. Model supports horizontal too.
+- [ ] `SplitDividerView`: draggable; updates the split ratio; ratios persist in the model.
+- [ ] Commands:
+  - [ ] Split active pane vertically — `⌘D`
+  - [ ] Split active pane horizontally — `⌘⇧D` *(wire command; land implementation in this phase or defer — decide in session)*
+  - [ ] Close active pane — `⌘⇧W` (collapses split tree if last)
+  - [ ] Focus next pane in split — `⌥⇥`
+- [ ] Confirm focus model: a pane becoming first responder updates both `Workspace.activeEntryID` and `GhosttyRuntime.activeSurfaceView`. Multiple panes in the same entry share a runtime — already supported.
+
+**Exit criteria:** Split a terminal into app + tests (wireframe 04); divider drags; focus moves cleanly; close pane collapses split.
+
+---
+
+## Phase 4 — Non-terminal entry types
+
+**Status:** ⬜ Not started
+
+- [ ] Introduce `EntryKind`: `.terminal`, `.webView(URL)`, `.image(URL)`, `.fileList(URL)`.
+- [ ] `WebViewContent`: `WKWebView` + nav chrome (back / forward / reload / copy-URL). Resolves `file://` against workspace root.
+- [ ] `ImageContent`: `NSImageView` for raster, `PDFView` for PDFs. Zoom shortcuts `⌘+` / `⌘-` / `⌘0`.
+- [ ] `FileListContent`: `NSTableView` with name / size / mtime columns. Double-click: folder → spawn terminal here, file → reveal in Finder or open with default app. Sort by name / date toggle.
+- [ ] All three conform to `WorkspaceEntryContent` — split tree + strip stay agnostic.
+- [ ] Commands:
+  - [ ] Open URL as webview — `⌘⇧L` (prompt sheet)
+  - [ ] Open folder as file list — `⌘⇧F`
+  - [ ] Open file as image/pdf — `⌘⇧I`
+- [ ] Entry header dot color per kind (terminal green, webview blue, image purple, files teal — placeholders, revisit in polish).
+
+**Exit criteria:** Mixed workspace: terminal + webview + file list side-by-side (wireframes 04/05). Splits can host any kind.
+
+---
+
+## Phase 5 — Quick terminal (⌘`)
+
+**Status:** ⬜ Not started
+
+- [ ] Per-workspace `QuickTerminal`: lazily created `GhosttySurfaceView` pinned to bottom of workspace view as a collapsible pane.
+- [ ] Toggle with `⌘\`` — animates height (default 180pt, min 80pt, resizable via drag handle).
+- [ ] Persist open/closed + last height per workspace.
+- [ ] Shares `Workspace.rootFolder`. Focus returns to previous entry when closed.
+- [ ] Recreate surface if `processAlive == false` on next open.
+
+**Exit criteria:** Wireframe 06 — terminal list visible above, quick bar open below; `⌘\`` toggles; state remembered when switching workspaces.
+
+---
+
+## Phase 6 — Command palette (⌘K)
+
+**Status:** ⬜ Not started
+
+- [ ] `CommandRouter`: single registry for all commands (id, title, keybind, sections, handler). Menu items + key bindings + palette entries all derive from this.
+- [ ] `CommandPaletteController`: borderless `NSPanel` overlay on key window, translucent material, centered. `Esc` dismisses.
+- [ ] Fuzzy-match input against: Actions, Go to terminal (entries in active workspace), Open as entry.
+- [ ] Selecting a result runs the command against the currently active workspace/entry.
+
+**Exit criteria:** Wireframe 08 — `⌘K` opens palette, "split" fuzzy-matches vertical/horizontal/unsplit, "Go to terminal" lists entries with `⌃1`/`⌃2` hints.
+
+---
+
+## Phase 7 — Workspace-wide search (⌘F)
+
+**Status:** ⬜ Not started
+
+- [ ] Spike (1 hour) before implementation: verify how to mirror Ghostty terminal scrollback for search. Options: Ghostty text-change callback (if public), periodic `ghostty_surface_read_text`-style pulls, or maintain our own output mirror via PTY tap. Record decision in **Decisions**.
+- [ ] `SearchIndex` per workspace. Append-only ring buffer of lines per terminal entry; full text for webviews; filenames for file lists; image/PDF filenames only.
+- [ ] Overlay UI (wireframe 07): query field, filter chips (all / terminal / webview / files / since), grouped results with entry name, index, snippet. Arrow keys + `Return`.
+- [ ] Jump: selecting a result focuses the entry and scrolls to the line (terminal) or matching element (webview / file list).
+- [ ] Keep indexer behind a protocol — allows swapping in ranked search later.
+
+**Exit criteria:** `⌘F` in a workspace searches across all entries; typing "indexer" shows terminal hits, webview hits, and file hits (wireframe 07).
+
+---
+
+## Phase 8 — Minimap
+
+**Status:** ⬜ Not started
+
+- [ ] Floating strip along the top (wireframe 03): one tile per entry, shrunken preview with colored bar by kind, label, running process indicator.
+- [ ] Summoned on hover near the top of the window or `⌘.`.
+- [ ] Click → scroll & focus that entry.
+- [ ] Implementation: `NSView` overlay with per-entry `CALayer` snapshots, refreshed at 2–4 Hz to stay cheap.
+
+**Exit criteria:** Hover hot-zone or press `⌘.`; minimap appears; click a tile; that entry comes into view and takes focus.
+
+---
+
+## Phase 9 — Persistence & polish
+
+**Status:** ⬜ Not started
+
+- [ ] Codable snapshot of `WorkspaceStore` → `~/Library/Application Support/Cormac/state.json`.
+  - Save: workspaces, root folders, entries (kind + URL/command + split tree shape + ratios), tab order, active IDs, quick-terminal state.
+  - Do **not** save terminal scrollback.
+- [ ] Restore on launch. Terminals relaunch in original folder + command.
+- [ ] Recent folders list (empty state + `⌘R` quick opener).
+- [ ] Settings pane: entry default width, keybinds, theme pass-through to Ghostty config.
+- [ ] Crash-safe writes (atomic temp + rename).
+
+**Exit criteria:** Quit with 3 workspaces and 7 entries open; relaunch; same layout reappears with terminals restarted in correct folders.
+
+---
+
+## Decisions
+
+_Record load-bearing choices here. Format: date · decision · why. Newest on top._
+
+- **2026-04-18 · Entry width = fixed per-entry, user-resizable via drag, commit-on-release.** Each entry stores its own width (default 640pt, min 320pt). Drag the right edge of a card to draw a guide line; width + all cards to the right shift only on mouse-up. No live resize while dragging (keeps terminal reflow cheap). _Why:_ Matches Niri's scrollable-tile feel the user referenced; avoids mid-drag reflow of terminal grids.
+
+---
+
+## Open Questions
+
+_Things to resolve before the relevant phase._
+
+- ~~**Phase 1 — Entry width model.**~~ Resolved 2026-04-18 — see Decisions.
+- **Phase 3 — Horizontal splits.** Wireframes show vertical only; ship horizontal in Phase 3 or defer to polish?
+- **Phase 4 — File list behaviour.** Double-click folder = open as terminal here, or open as new file-list entry, or both (modifier)?
+- **Phase 4 — WebView trust model.** Allow arbitrary URLs, or gate with a per-workspace allowlist? Matters for pasted links from an untrusted terminal.
+- **Phase 7 — Scrollback source.** Ghostty public API vs. PTY tap vs. periodic reads. Outcome of the Phase 7 spike.
+- **Phase 9 — Command-restart policy.** When restoring a terminal that had `npm run dev` running, do we auto-relaunch, or drop the user in a shell at that folder? Proposal: dropdown per-entry with per-workspace default.
+
+---
+
+## Session Log
+
+_One bullet per working session. Date · what landed · where to pick up._
+
+- _2026-04-18 · PLAN.md created. No code changes. Next: start Phase 0 scaffold, beginning with `Model/Workspace.swift` + `Model/WorkspaceEntry.swift` + `Model/SplitTree.swift`._
+- _2026-04-18 · **Phase 0 complete.** Added `Model/{Workspace,WorkspaceEntry,SplitTree,WorkspaceStore}.swift`, `UI/Content/{WorkspaceEntryContent,TerminalContent}.swift`, `App/WorkspaceWindowController.swift`; slimmed `CormacApp.swift` to bootstrap + `AppDelegate` that creates one `Workspace.withOneTerminal()` and presents it via the controller. Ghostty notification handlers still live in `AppDelegate` (ok for now — they're the central dispatcher until Phase 6's `CommandRouter`). `SplitTree` uses `leaf(PaneID)` + `split(axis, [Child])`; Phase 0 only uses `.leaf`. Non-terminal kinds route to a private `PlaceholderContent` so the switch is exhaustive. Smoke-tested via computer-use: window opens, fish starts, `echo phase-0-ok && uname` prints, `exit` closes window and terminates app. Next: start Phase 1 — begin with `UI/Strip/EntryStripView.swift` + `EntryContainerView.swift` and wire `⌘T` to insert a new entry after active._
