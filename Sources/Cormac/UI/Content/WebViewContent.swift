@@ -12,17 +12,17 @@ final class WebViewContent: NSObject, WorkspaceEntryContent, WKNavigationDelegat
     private let reloadButton = NSButton(title: "⟳", target: nil, action: nil)
 
     private(set) var title: String
-    private var currentURL: URL
+    private var currentURL: URL?
 
     var onTitleChange: ((String) -> Void)?
     var onBecomeActive: (() -> Void)?
 
     private var titleObservation: NSKeyValueObservation?
 
-    init(initialURL: URL, title: String = "Web") {
+    init(initialURL: URL?, title: String = "Web") {
         let configuration = WKWebViewConfiguration()
         self.webView = WKWebView(frame: .zero, configuration: configuration)
-        self.title = title.isEmpty ? initialURL.host ?? "Web" : title
+        self.title = title.isEmpty ? (initialURL?.host ?? "Web") : title
         self.currentURL = initialURL
         super.init()
 
@@ -36,7 +36,9 @@ final class WebViewContent: NSObject, WorkspaceEntryContent, WKNavigationDelegat
             }
         }
 
-        load(initialURL)
+        if let initialURL {
+            load(initialURL)
+        }
     }
 
     deinit {
@@ -71,7 +73,8 @@ final class WebViewContent: NSObject, WorkspaceEntryContent, WKNavigationDelegat
         urlField.target = self
         urlField.action = #selector(commitURL)
         urlField.translatesAutoresizingMaskIntoConstraints = false
-        urlField.stringValue = currentURL.absoluteString
+        urlField.placeholderString = "Enter a URL"
+        urlField.stringValue = currentURL?.absoluteString ?? ""
 
         let navStack = NSStackView(views: [backButton, forwardButton, reloadButton, urlField])
         navStack.orientation = .horizontal
@@ -114,6 +117,12 @@ final class WebViewContent: NSObject, WorkspaceEntryContent, WKNavigationDelegat
 
     func makeFirstResponder() {
         webView.window?.makeFirstResponder(webView)
+    }
+
+    func focusAddressBar() {
+        guard let window = urlField.window ?? view.window else { return }
+        window.makeFirstResponder(urlField)
+        urlField.currentEditor()?.selectAll(nil)
     }
 
     func willClose() {
