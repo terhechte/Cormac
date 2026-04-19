@@ -26,6 +26,7 @@ final class EntryContainerView: NSView {
     var onActivate: (() -> Void)?
     var onSplitRequest: (() -> Void)?
     var onCloseRequest: (() -> Void)?
+    var onContentTitleChange: ((String) -> Void)?
     var entryWidthProvider: () -> CGFloat = { 0 }
     var guideContainerProvider: () -> NSView? = { nil }
 
@@ -42,6 +43,7 @@ final class EntryContainerView: NSView {
 
         content.onTitleChange = { [weak self] newTitle in
             self?.headerLabel.stringValue = newTitle
+            self?.onContentTitleChange?(newTitle)
         }
         content.onBecomeActive = { [weak self] in
             self?.onActivate?()

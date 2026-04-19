@@ -18,7 +18,7 @@ Living plan for turning Cormac into a multi-workspace, scrollable-tiling termina
 |-------|--------------------------------|-------------|
 | 0     | Scaffold (no UX change)        | ✅ Done        |
 | 1     | Scrollable entry strip         | 🟡 In progress |
-| 2     | Workspace tabs                 | ⬜ Not started |
+| 2     | Workspace tabs                 | 🟡 In progress |
 | 3     | Vertical splits inside an entry| ⬜ Not started |
 | 4     | Non-terminal entry types       | ⬜ Not started |
 | 5     | Quick terminal (⌘`)            | ⬜ Not started |
@@ -115,20 +115,20 @@ Add the horizontal Niri-style stack. Still one workspace per window.
 
 ## Phase 2 — Workspace tabs
 
-**Status:** ⬜ Not started
+**Status:** 🟡 In progress
 
-- [ ] Unified titlebar: `window.titlebarAppearsTransparent = true`, `.fullSizeContentView` style mask, hide stock title.
-- [ ] `WorkspaceTabBar` as an `NSTitlebarAccessoryViewController` (`layoutAttribute = .top`). Custom-drawn tabs: dot color, label, entry count, running indicator, `×` close, trailing `+`.
-- [ ] Workspace model additions: `rootFolder: URL?`, `title: String`, `accentColor: NSColor`.
+- [ ] Unified titlebar: `window.titlebarAppearsTransparent = true`, `.fullSizeContentView` style mask, hide stock title. *(Transparent/full-size titlebar is on; visible tabs currently use an in-window top bar fallback rather than a true titlebar accessory.)*
+- [ ] `WorkspaceTabBar` as an `NSTitlebarAccessoryViewController` (`layoutAttribute = .top`). Custom-drawn tabs: dot color, label, entry count, running indicator, `×` close, trailing `+`. *(Current fallback is a visible top bar inside the window content with workspace label/count, close, and `+`.)*
+- [x] Workspace model additions: `rootFolder: URL?`, `title: String`, `accentColor: NSColor`. *(Implemented as `WorkspaceAccentColor`, a Codable wrapper that produces `NSColor`.)*
 - [ ] Commands:
-  - [ ] New workspace — `⌘N` (opens empty state)
-  - [ ] Close workspace — `⌘⇧W` (confirm if any entry `processAlive`)
-  - [ ] Go to workspace 1…9 — `⌘1` … `⌘9`
-  - [ ] Next/prev workspace — `⌘⌥→` / `⌘⌥←`
+  - [x] New workspace — `⌘N` (opens empty state)
+  - [x] Close workspace — `⌘⇧W` (confirm if any entry `processAlive`)
+  - [x] Go to workspace 1…9 — `⌘1` … `⌘9`
+  - [x] Next/prev workspace — `⌘⌥→` / `⌘⌥←`
   - [ ] Rename workspace — double-click tab, inline edit
   - [ ] Reorder — drag tab
-- [ ] Empty-state view (wireframe 09): Open folder / Recent / New terminal / Clone repo cards. Recent folders persisted to `UserDefaults` (persistence proper comes in Phase 9).
-- [ ] New entry inherits `Workspace.rootFolder` → `GhosttySurfaceConfiguration.workingDirectory`.
+- [ ] Empty-state view (wireframe 09): Open folder / Recent / New terminal / Clone repo cards. Recent folders persisted to `UserDefaults` (persistence proper comes in Phase 9). *(Basic empty state landed with `Open Folder…` + `New Terminal`; recent folders and clone cards still missing.)*
+- [x] New entry inherits `Workspace.rootFolder` → `GhosttySurfaceConfiguration.workingDirectory`.
 
 **Exit criteria:** Open 3 workspaces rooted in different folders; switch between them with `⌘1/2/3`; new terminals in a workspace spawn in that workspace's folder.
 
@@ -246,6 +246,7 @@ Add the horizontal Niri-style stack. Still one workspace per window.
 _Record load-bearing choices here. Format: date · decision · why. Newest on top._
 
 - **2026-04-19 · Phase 1 shortcuts live in a dedicated `ShortcutManager`.** Shortcut definitions are centralized as mutable command bindings instead of being hardcoded into `CormacApp.swift` menus. Menus and keyboard dispatch both resolve through the same registry. _Why:_ Future settings UI can edit bindings without having to rewrite menu construction and event handling in separate places._
+- **2026-04-19 · Phase 2 workspace tabs currently use an in-window top bar fallback instead of a true titlebar accessory.** The app now has one window managing multiple workspaces, visible workspace tabs, empty-state workspaces, and workspace navigation shortcuts, but `NSTitlebarAccessoryViewController` did not render reliably in this shell. _Why:_ A visible, testable workspace switcher is more valuable right now than blocking Phase 2 on AppKit titlebar behavior; the accessory-specific polish can come back later without undoing the underlying workspace architecture._
 - **2026-04-18 · Entry width = fixed per-entry, user-resizable via drag, commit-on-release.** Each entry stores its own width (default 640pt, min 320pt). Drag the right edge of a card to draw a guide line; width + all cards to the right shift only on mouse-up. No live resize while dragging (keeps terminal reflow cheap). _Why:_ Matches Niri's scrollable-tile feel the user referenced; avoids mid-drag reflow of terminal grids.
 
 ---
@@ -271,3 +272,4 @@ _One bullet per working session. Date · what landed · where to pick up._
 - _2026-04-18 · **Phase 0 complete.** Added `Model/{Workspace,WorkspaceEntry,SplitTree,WorkspaceStore}.swift`, `UI/Content/{WorkspaceEntryContent,TerminalContent}.swift`, `App/WorkspaceWindowController.swift`; slimmed `CormacApp.swift` to bootstrap + `AppDelegate` that creates one `Workspace.withOneTerminal()` and presents it via the controller. Ghostty notification handlers still live in `AppDelegate` (ok for now — they're the central dispatcher until Phase 6's `CommandRouter`). `SplitTree` uses `leaf(PaneID)` + `split(axis, [Child])`; Phase 0 only uses `.leaf`. Non-terminal kinds route to a private `PlaceholderContent` so the switch is exhaustive. Smoke-tested via computer-use: window opens, fish starts, `echo phase-0-ok && uname` prints, `exit` closes window and terminates app. Next: start Phase 1 — begin with `UI/Strip/EntryStripView.swift` + `EntryContainerView.swift` and wire `⌘T` to insert a new entry after active._
 - _2026-04-19 · **Phase 1 continued.** Stabilized the horizontal strip container: fixed scroll-to-entry clamping, removed the broken clip-view shift-on-resize path, stopped abusing `EntryContainerView`'s root layer frame, refreshed visible terminal surfaces on horizontal clip-view changes, and routed horizontal trackpad delta into the outer strip by default with `⌥` as the fallback to send X scrolling into Ghostty. Added header controls/status (`▤`, `✕`, running indicator) plus confirm-before-close for live terminal entries. Next: finish the remaining Phase 1 command bindings, especially `⌃⇥` / `⌃⇧⇥` for next/previous entry, then verify the full Phase 1 exit criteria and mark the phase done._
 - _2026-04-19 · **Phase 1 shortcuts centralized.** Added `App/ShortcutManager.swift` as the single registry for strip commands (`⌘T`, `⌘⇧T`, `⌘W`, `⌃⇥`, `⌃⇧⇥`, `⌃⌘←`, `⌃⌘→`). Menus and keyboard dispatch now both route through the same shortcut manager, so a future settings UI can redefine bindings in one place. Smoke-tested via computer-use: app launched, second terminal created, and the new focus-cycle bindings were handled through the shared shortcut path. Next: verify the broader Phase 1 exit criteria and decide whether Phase 1 is complete or whether any remaining polish belongs in Phase 9 instead._
+- _2026-04-19 · **Phase 2 started.** Refactored the window flow so one `WorkspaceWindowController` now owns a `WorkspaceStore` with multiple workspaces instead of one workspace per OS window. Added workspace metadata (`accentColor` via a Codable wrapper), empty-state workspaces with `New Terminal` / `Open Folder…`, workspace commands in `ShortcutManager` (`⌘N`, `⌘⇧W`, `⌘1…9`, `⌘⌥←/→`), and a visible top workspace bar with close/plus controls. Smoke-tested via computer-use: created a second workspace, switched with `⌘1`, `⌘2`, and `⌘⌥←`, and verified the empty-state / terminal workspace swap inside the same window. Next: finish the actual titlebar accessory version of the workspace bar, then add rename/reorder._

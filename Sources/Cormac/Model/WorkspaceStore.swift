@@ -29,6 +29,10 @@ final class WorkspaceStore {
         return workspaces.first(where: { $0.id == activeWorkspaceID }) ?? workspaces.first
     }
 
+    func workspace(with id: Workspace.ID) -> Workspace? {
+        workspaces.first(where: { $0.id == id })
+    }
+
     @discardableResult
     func addWorkspace(_ workspace: Workspace, activate: Bool = true) -> Workspace {
         workspaces.append(workspace)
