@@ -5,23 +5,34 @@ import Foundation
 final class WorkspaceWindowController: NSWindowController, NSWindowDelegate {
     private let runtime: GhosttyRuntime
     private let store: WorkspaceStore
-    private let workspaceID: Workspace.ID
 
-    private let stripView = EntryStripView(frame: .zero)
-    private var paneContents: [PaneID: any WorkspaceEntryContent] = [:]
-    private var containers: [WorkspaceEntry.ID: EntryContainerView] = [:]
+    private let rootContentView = NSView()
+    private let workspaceViewport = NSView()
+    private let tabBarView = WorkspaceTabBarView()
 
-    init(runtime: GhosttyRuntime, store: WorkspaceStore, workspaceID: Workspace.ID) {
+    private var storeObserverToken: WorkspaceStore.ChangeToken?
+    private var displayedWorkspaceID: Workspace.ID?
+
+    private var hostViews: [Workspace.ID: WorkspaceContentHostView] = [:]
+    private var stripViews: [Workspace.ID: EntryStripView] = [:]
+    private var emptyStateViews: [Workspace.ID: WorkspaceEmptyStateView] = [:]
+    private var paneContentsByWorkspace: [Workspace.ID: [PaneID: any WorkspaceEntryContent]] = [:]
+    private var containersByWorkspace: [Workspace.ID: [WorkspaceEntry.ID: EntryContainerView]] = [:]
+
+    init(runtime: GhosttyRuntime, store: WorkspaceStore) {
         self.runtime = runtime
         self.store = store
-        self.workspaceID = workspaceID
 
         let rect = NSRect(x: 0, y: 0, width: 1280, height: 800)
-        let styleMask: NSWindow.StyleMask = [.titled, .closable, .miniaturizable, .resizable]
+        let styleMask: NSWindow.StyleMask = [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView]
         let window = WorkspaceWindow(contentRect: rect, styleMask: styleMask, backing: .buffered, defer: false)
         window.title = "Cormac"
         window.isReleasedWhenClosed = false
         window.center()
+        window.titleVisibility = .hidden
+        window.titlebarAppearsTransparent = true
+        window.isMovableByWindowBackground = true
+        window.toolbarStyle = .unifiedCompact
 
         super.init(window: window)
         window.delegate = self
@@ -29,9 +40,22 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate {
             self?.handleFirstResponderChange(responder)
         }
 
+        tabBarView.onSelectWorkspace = { [weak self] workspaceID in
+            self?.activateWorkspace(workspaceID)
+        }
+        tabBarView.onCloseWorkspace = { [weak self] workspaceID in
+            self?.closeWorkspace(workspaceID)
+        }
+        tabBarView.onCreateWorkspace = { [weak self] in
+            self?.newWorkspace(nil)
+        }
+
+        storeObserverToken = store.addObserver { [weak self] _ in
+            self?.handleStoreChanged()
+        }
+
         installContentView()
-        rebuildEntries()
-        updateWindowTitleForActiveEntry()
+        handleStoreChanged()
     }
 
     required init?(coder: NSCoder) {
@@ -41,7 +65,7 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate {
     // MARK: - Public
 
     var workspace: Workspace? {
-        store.workspaces.first(where: { $0.id == workspaceID })
+        store.activeWorkspace
     }
 
     func showWindow() {
@@ -53,7 +77,33 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate {
         workspace?.activeEntryID ?? workspace?.entries.first?.id
     }
 
-    // MARK: - Command API (called from menu items / AppDelegate)
+    func activateWorkspace(at index: Int) {
+        guard store.workspaces.indices.contains(index) else { return }
+        activateWorkspace(store.workspaces[index].id)
+    }
+
+    // MARK: - Command API
+
+    @objc func newWorkspace(_ sender: Any?) {
+        let newWorkspace = Workspace.empty(
+            title: nextWorkspaceTitle(),
+            accentColor: .preset(store.workspaces.count)
+        )
+        store.addWorkspace(newWorkspace, activate: true)
+    }
+
+    @objc func closeActiveWorkspace(_ sender: Any?) {
+        guard let workspace else { return }
+        closeWorkspace(workspace.id)
+    }
+
+    @objc func nextWorkspace(_ sender: Any?) {
+        moveWorkspaceFocus(by: 1)
+    }
+
+    @objc func previousWorkspace(_ sender: Any?) {
+        moveWorkspaceFocus(by: -1)
+    }
 
     @objc func newEntryAfterActive(_ sender: Any?) {
         insertNewTerminalEntry(position: .afterActive)
@@ -64,8 +114,8 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate {
     }
 
     @objc func closeActiveEntry(_ sender: Any?) {
-        guard let id = activeEntryID() else { return }
-        closeEntry(id)
+        guard let workspaceID = workspace?.id, let entryID = activeEntryID() else { return }
+        closeEntry(entryID, in: workspaceID)
     }
 
     @objc func focusNextEntry(_ sender: Any?) {
@@ -84,6 +134,109 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate {
         moveActiveEntry(by: 1)
     }
 
+    // MARK: - Workspace operations
+
+    private func activateWorkspace(_ workspaceID: Workspace.ID) {
+        guard store.activeWorkspaceID != workspaceID else {
+            showActiveWorkspaceIfNeeded()
+            return
+        }
+        store.setActiveWorkspace(workspaceID)
+    }
+
+    private func moveWorkspaceFocus(by delta: Int) {
+        guard !store.workspaces.isEmpty else { return }
+        let currentIndex = store.activeWorkspaceID.flatMap { id in
+            store.workspaces.firstIndex(where: { $0.id == id })
+        } ?? 0
+        let newIndex = (currentIndex + delta + store.workspaces.count) % store.workspaces.count
+        activateWorkspace(store.workspaces[newIndex].id)
+    }
+
+    private func closeWorkspace(_ workspaceID: Workspace.ID) {
+        guard let workspace = store.workspace(with: workspaceID) else { return }
+        if workspaceHasRunningProcess(workspaceID) {
+            confirmCloseWorkspace(workspace)
+            return
+        }
+        performCloseWorkspace(workspaceID)
+    }
+
+    private func performCloseWorkspace(_ workspaceID: Workspace.ID) {
+        let workspaces = store.workspaces
+        let fallbackWorkspaceID: Workspace.ID? = {
+            guard let removedIndex = workspaces.firstIndex(where: { $0.id == workspaceID }) else {
+                return workspaces.first?.id
+            }
+            let remaining = workspaces.enumerated().filter { $0.element.id != workspaceID }
+            guard !remaining.isEmpty else { return nil }
+            return remaining[min(removedIndex, remaining.count - 1)].element.id
+        }()
+
+        destroyWorkspaceState(workspaceID)
+        store.removeWorkspace(workspaceID)
+
+        if let fallbackWorkspaceID,
+           store.workspaces.contains(where: { $0.id == fallbackWorkspaceID }) {
+            store.setActiveWorkspace(fallbackWorkspaceID)
+        }
+
+        if store.workspaces.isEmpty {
+            window?.performClose(nil)
+        }
+    }
+
+    private func confirmCloseWorkspace(_ workspace: Workspace) {
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = "Close workspace?"
+        alert.informativeText = "This workspace still has running terminal processes. Closing it may terminate those processes."
+        alert.addButton(withTitle: "Close Workspace")
+        alert.addButton(withTitle: "Cancel")
+
+        if let window {
+            alert.beginSheetModal(for: window) { [weak self] response in
+                guard response == .alertFirstButtonReturn else { return }
+                MainActor.assumeIsolated {
+                    self?.performCloseWorkspace(workspace.id)
+                }
+            }
+        } else if alert.runModal() == .alertFirstButtonReturn {
+            performCloseWorkspace(workspace.id)
+        }
+    }
+
+    private func openFolderForActiveWorkspace() {
+        guard let workspaceID = workspace?.id else { return }
+
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.allowsMultipleSelection = false
+        panel.canCreateDirectories = false
+        panel.prompt = "Choose Folder"
+
+        let completion: (NSApplication.ModalResponse) -> Void = { [weak self] response in
+            guard response == .OK, let url = panel.url else { return }
+            MainActor.assumeIsolated {
+                self?.store.update(workspaceID) { workspace in
+                    workspace.rootFolder = url
+                    workspace.title = url.lastPathComponent.isEmpty ? workspace.title : url.lastPathComponent
+                }
+
+                if self?.store.workspace(with: workspaceID)?.entries.isEmpty == true {
+                    self?.insertNewTerminalEntry(position: .atEnd)
+                }
+            }
+        }
+
+        if let window {
+            panel.beginSheetModal(for: window, completionHandler: completion)
+        } else {
+            completion(panel.runModal())
+        }
+    }
+
     // MARK: - Entry operations
 
     enum InsertPosition {
@@ -95,18 +248,19 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate {
         guard let workspace else { return }
         guard runtime.isReady else { return }
 
+        let workspaceID = workspace.id
         var configuration = inheritedConfiguration ?? GhosttySurfaceConfiguration()
-        if inheritedConfiguration == nil, let root = workspace.rootFolder {
-            configuration.workingDirectory = root.path
+        if inheritedConfiguration == nil, let rootFolder = workspace.rootFolder {
+            configuration.workingDirectory = rootFolder.path
         }
 
         let newEntry = WorkspaceEntry.terminal()
         let insertIndex: Int
         switch position {
         case .afterActive:
-            if let activeID = workspace.activeEntryID,
-               let idx = workspace.entries.firstIndex(where: { $0.id == activeID }) {
-                insertIndex = idx + 1
+            if let activeEntryID = workspace.activeEntryID,
+               let index = workspace.entries.firstIndex(where: { $0.id == activeEntryID }) {
+                insertIndex = index + 1
             } else {
                 insertIndex = workspace.entries.count
             }
@@ -114,79 +268,88 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate {
             insertIndex = workspace.entries.count
         }
 
-        store.update(workspaceID) { ws in
-            ws.entries.insert(newEntry, at: insertIndex)
-            ws.activeEntryID = newEntry.id
+        store.update(workspaceID) { workspace in
+            workspace.entries.insert(newEntry, at: insertIndex)
+            workspace.activeEntryID = newEntry.id
         }
 
         let paneID = newEntry.splitTree.firstPaneID
         let content = makeTerminalContent(configuration: configuration)
-        paneContents[paneID] = content
+        setPaneContent(content, paneID: paneID, in: workspaceID)
 
-        let container = makeContainerView(for: newEntry, content: content)
-        containers[newEntry.id] = container
-        stripView.stripContent.addContainer(container, at: insertIndex)
-        refreshIndices()
+        let container = makeContainerView(for: newEntry, workspaceID: workspaceID, content: content)
+        setContainer(container, for: newEntry.id, in: workspaceID)
+        ensureStripView(for: workspaceID).stripContent.addContainer(container, at: insertIndex)
+
+        refreshIndices(in: workspaceID)
+        syncWorkspacePresentation(for: workspaceID)
 
         DispatchQueue.main.async { [weak self] in
-            self?.activateEntry(newEntry.id, scroll: true)
+            self?.activateEntry(newEntry.id, in: workspaceID, scroll: true)
         }
     }
 
-    func closeEntry(_ entryID: WorkspaceEntry.ID) {
-        guard let workspace, let entry = workspace.entry(with: entryID) else { return }
-        let paneIDs = entry.splitTree.allPaneIDs()
-        let shouldConfirmClose = paneIDs.contains { paneID in
-            paneContents[paneID]?.isProcessAlive == true
-        }
-
-        if shouldConfirmClose {
-            confirmCloseEntry(entryID)
+    func closeEntry(_ entryID: WorkspaceEntry.ID, in workspaceID: Workspace.ID) {
+        guard let workspace = store.workspace(with: workspaceID),
+              let entry = workspace.entry(with: entryID) else {
             return
         }
 
-        performCloseEntry(entryID, entry: entry)
+        let paneIDs = entry.splitTree.allPaneIDs()
+        let shouldConfirmClose = paneIDs.contains { paneID in
+            paneContentsByWorkspace[workspaceID]?[paneID]?.isProcessAlive == true
+        }
+
+        if shouldConfirmClose {
+            confirmCloseEntry(entryID, in: workspaceID)
+            return
+        }
+
+        performCloseEntry(entryID, in: workspaceID, entry: entry)
     }
 
-    private func performCloseEntry(_ entryID: WorkspaceEntry.ID, entry: WorkspaceEntry) {
+    private func performCloseEntry(_ entryID: WorkspaceEntry.ID, in workspaceID: Workspace.ID, entry: WorkspaceEntry) {
         let paneIDs = entry.splitTree.allPaneIDs()
-
         for paneID in paneIDs {
-            if let content = paneContents.removeValue(forKey: paneID) {
-                content.willClose()
-            }
+            removePaneContent(paneID, in: workspaceID)?.willClose()
         }
 
-        if let container = containers.removeValue(forKey: entryID) {
-            stripView.stripContent.removeContainer(container)
+        if let container = removeContainer(for: entryID, in: workspaceID) {
+            stripViews[workspaceID]?.stripContent.removeContainer(container)
         }
 
-        var fallbackID: WorkspaceEntry.ID?
-        store.update(workspaceID) { ws in
-            let removedIndex = ws.entries.firstIndex(where: { $0.id == entryID })
-            ws.entries.removeAll(where: { $0.id == entryID })
-            if ws.activeEntryID == entryID {
-                if let removedIndex, !ws.entries.isEmpty {
-                    let nextIndex = min(removedIndex, ws.entries.count - 1)
-                    ws.activeEntryID = ws.entries[nextIndex].id
+        var fallbackEntryID: WorkspaceEntry.ID?
+        store.update(workspaceID) { workspace in
+            let removedIndex = workspace.entries.firstIndex(where: { $0.id == entryID })
+            workspace.entries.removeAll(where: { $0.id == entryID })
+
+            if workspace.activeEntryID == entryID {
+                if let removedIndex, !workspace.entries.isEmpty {
+                    let nextIndex = min(removedIndex, workspace.entries.count - 1)
+                    workspace.activeEntryID = workspace.entries[nextIndex].id
                 } else {
-                    ws.activeEntryID = ws.entries.first?.id
+                    workspace.activeEntryID = workspace.entries.first?.id
                 }
             }
-            fallbackID = ws.activeEntryID
+
+            fallbackEntryID = workspace.activeEntryID
         }
 
-        refreshIndices()
+        refreshIndices(in: workspaceID)
+        syncWorkspacePresentation(for: workspaceID)
 
-        if let fallbackID {
-            activateEntry(fallbackID, scroll: true)
+        if let fallbackEntryID {
+            activateEntry(fallbackEntryID, in: workspaceID, scroll: true)
         } else {
-            window?.performClose(nil)
+            updateWindowTitleForActiveEntry()
         }
     }
 
-    private func confirmCloseEntry(_ entryID: WorkspaceEntry.ID) {
-        guard let workspace, let entry = workspace.entry(with: entryID) else { return }
+    private func confirmCloseEntry(_ entryID: WorkspaceEntry.ID, in workspaceID: Workspace.ID) {
+        guard let workspace = store.workspace(with: workspaceID),
+              let entry = workspace.entry(with: entryID) else {
+            return
+        }
 
         let alert = NSAlert()
         alert.alertStyle = .warning
@@ -199,60 +362,72 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate {
             alert.beginSheetModal(for: window) { [weak self] response in
                 guard response == .alertFirstButtonReturn else { return }
                 MainActor.assumeIsolated {
-                    self?.performCloseEntry(entryID, entry: entry)
+                    self?.performCloseEntry(entryID, in: workspaceID, entry: entry)
                 }
             }
         } else if alert.runModal() == .alertFirstButtonReturn {
-            performCloseEntry(entryID, entry: entry)
+            performCloseEntry(entryID, in: workspaceID, entry: entry)
         }
     }
 
     private func moveFocus(by delta: Int) {
         guard let workspace, !workspace.entries.isEmpty else { return }
-        let currentIndex = workspace.activeEntryID.flatMap { id in
-            workspace.entries.firstIndex(where: { $0.id == id })
+
+        let currentIndex = workspace.activeEntryID.flatMap { activeEntryID in
+            workspace.entries.firstIndex(where: { $0.id == activeEntryID })
         } ?? 0
         let newIndex = (currentIndex + delta + workspace.entries.count) % workspace.entries.count
-        let target = workspace.entries[newIndex].id
-        activateEntry(target, scroll: true)
+        activateEntry(workspace.entries[newIndex].id, in: workspace.id, scroll: true)
     }
 
     private func moveActiveEntry(by delta: Int) {
-        guard let workspace, workspace.entries.count > 1, let activeID = workspace.activeEntryID else { return }
-        guard let currentIndex = workspace.entries.firstIndex(where: { $0.id == activeID }) else { return }
+        guard let workspace,
+              workspace.entries.count > 1,
+              let activeEntryID = workspace.activeEntryID,
+              let currentIndex = workspace.entries.firstIndex(where: { $0.id == activeEntryID }) else {
+            return
+        }
+
         let newIndex = min(max(0, currentIndex + delta), workspace.entries.count - 1)
         guard newIndex != currentIndex else { return }
 
-        store.update(workspaceID) { ws in
-            let moved = ws.entries.remove(at: currentIndex)
-            ws.entries.insert(moved, at: newIndex)
+        store.update(workspace.id) { workspace in
+            let movedEntry = workspace.entries.remove(at: currentIndex)
+            workspace.entries.insert(movedEntry, at: newIndex)
         }
 
-        stripView.stripContent.moveContainer(from: currentIndex, to: newIndex)
-        refreshIndices()
-        activateEntry(activeID, scroll: true)
+        stripViews[workspace.id]?.stripContent.moveContainer(from: currentIndex, to: newIndex)
+        refreshIndices(in: workspace.id)
+        activateEntry(activeEntryID, in: workspace.id, scroll: true)
     }
 
     // MARK: - Activation
 
-    private func activateEntry(_ id: WorkspaceEntry.ID, scroll: Bool) {
-        guard let workspace = workspace, let entry = workspace.entry(with: id) else { return }
-
-        store.update(workspaceID) { ws in
-            ws.activeEntryID = id
+    private func activateEntry(_ entryID: WorkspaceEntry.ID, in workspaceID: Workspace.ID, scroll: Bool) {
+        if store.activeWorkspaceID != workspaceID {
+            store.setActiveWorkspace(workspaceID)
         }
 
-        for (entryID, container) in containers {
-            container.setActive(entryID == id)
+        guard let workspace = store.workspace(with: workspaceID),
+              let entry = workspace.entry(with: entryID) else {
+            return
         }
+
+        if store.workspace(with: workspaceID)?.activeEntryID != entryID {
+            store.update(workspaceID) { workspace in
+                workspace.activeEntryID = entryID
+            }
+        }
+
+        updateContainerActivation(in: workspaceID)
 
         let paneID = entry.splitTree.firstPaneID
-        if let content = paneContents[paneID] {
+        if let content = paneContentsByWorkspace[workspaceID]?[paneID] {
             content.makeFirstResponder()
         }
 
         if scroll {
-            stripView.scrollEntryIntoView(id, animated: true)
+            stripViews[workspaceID]?.scrollEntryIntoView(entryID, animated: true)
         }
 
         updateWindowTitleForActiveEntry()
@@ -260,16 +435,15 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate {
 
     private func handleFirstResponderChange(_ responder: NSResponder?) {
         guard let responder else { return }
+
         var view: NSView? = (responder as? NSView) ?? (responder as? NSWindow)?.contentView
         while let current = view {
-            if let container = current as? EntryContainerView {
+            if let container = current as? EntryContainerView,
+               let workspaceID = store.activeWorkspaceID {
                 if workspace?.activeEntryID != container.entryIdentifier {
-                    activateEntry(container.entryIdentifier, scroll: false)
+                    activateEntry(container.entryIdentifier, in: workspaceID, scroll: false)
                 } else {
-                    // Still make sure UI highlight reflects current responder.
-                    for (entryID, c) in containers {
-                        c.setActive(entryID == container.entryIdentifier)
-                    }
+                    updateContainerActivation(in: workspaceID)
                 }
                 return
             }
@@ -277,23 +451,11 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate {
         }
     }
 
-    private func refreshIndices() {
-        guard let workspace else { return }
-        for (index, entry) in workspace.entries.enumerated() {
-            containers[entry.id]?.updateIndex(index)
+    private func updateContainerActivation(in workspaceID: Workspace.ID) {
+        let activeEntryID = store.workspace(with: workspaceID)?.activeEntryID
+        for (entryID, container) in containersByWorkspace[workspaceID] ?? [:] {
+            container.setActive(entryID == activeEntryID)
         }
-        stripView.stripContent.relayout()
-    }
-
-    private func updateWindowTitleForActiveEntry() {
-        guard let workspace else { return }
-        let title: String
-        if let active = workspace.activeEntry(), !active.title.isEmpty {
-            title = "\(workspace.title) · \(active.title)"
-        } else {
-            title = workspace.title
-        }
-        window?.title = title
     }
 
     // MARK: - Setup
@@ -306,58 +468,160 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate {
             return
         }
 
-        stripView.stripContent.entryWidthLookup = { [weak self] id in
-            guard let self, let workspace = self.workspace, let entry = workspace.entry(with: id) else {
-                return WorkspaceEntry.defaultWidth
-            }
-            return CGFloat(entry.width)
-        }
-        stripView.autoresizingMask = [.width, .height]
-        stripView.frame = window.contentLayoutRect
-        window.contentView = stripView
+        rootContentView.autoresizingMask = [.width, .height]
+        rootContentView.frame = window.frame
+        rootContentView.wantsLayer = true
+        rootContentView.layer?.backgroundColor = NSColor(calibratedWhite: 0.07, alpha: 1.0).cgColor
+        window.contentView = rootContentView
+
+        tabBarView.translatesAutoresizingMaskIntoConstraints = false
+        rootContentView.addSubview(tabBarView)
+
+        workspaceViewport.translatesAutoresizingMaskIntoConstraints = false
+        workspaceViewport.wantsLayer = true
+        workspaceViewport.layer?.backgroundColor = NSColor(calibratedWhite: 0.07, alpha: 1.0).cgColor
+        rootContentView.addSubview(workspaceViewport)
+
+        let constraints = [
+            tabBarView.leadingAnchor.constraint(equalTo: rootContentView.leadingAnchor, constant: 72),
+            tabBarView.trailingAnchor.constraint(equalTo: rootContentView.trailingAnchor, constant: -12),
+            tabBarView.topAnchor.constraint(equalTo: rootContentView.topAnchor, constant: 4),
+            tabBarView.heightAnchor.constraint(equalToConstant: 34),
+            workspaceViewport.leadingAnchor.constraint(equalTo: rootContentView.leadingAnchor),
+            workspaceViewport.trailingAnchor.constraint(equalTo: rootContentView.trailingAnchor),
+            workspaceViewport.bottomAnchor.constraint(equalTo: rootContentView.bottomAnchor),
+            workspaceViewport.topAnchor.constraint(equalTo: tabBarView.bottomAnchor, constant: 6),
+        ]
+        NSLayoutConstraint.activate(constraints)
     }
 
-    private func rebuildEntries() {
-        guard runtime.isReady, let workspace else { return }
+    private func handleStoreChanged() {
+        pruneRemovedWorkspaceState()
+
+        for workspace in store.workspaces {
+            ensureWorkspaceInfrastructure(for: workspace)
+            syncWorkspacePresentation(for: workspace.id)
+        }
+
+        updateTabBar()
+        showActiveWorkspaceIfNeeded()
+        updateWindowTitleForActiveEntry()
+    }
+
+    private func ensureWorkspaceInfrastructure(for workspace: Workspace) {
+        if hostViews[workspace.id] == nil {
+            let hostView = WorkspaceContentHostView(frame: workspaceViewport.bounds)
+            hostView.autoresizingMask = [.width, .height]
+            hostViews[workspace.id] = hostView
+        }
+
+        if emptyStateViews[workspace.id] == nil {
+            let emptyStateView = WorkspaceEmptyStateView(frame: workspaceViewport.bounds)
+            emptyStateView.autoresizingMask = [.width, .height]
+            emptyStateView.onNewTerminal = { [weak self] in
+                self?.activateWorkspace(workspace.id)
+                self?.insertNewTerminalEntry(position: .atEnd)
+            }
+            emptyStateView.onOpenFolder = { [weak self] in
+                self?.activateWorkspace(workspace.id)
+                self?.openFolderForActiveWorkspace()
+            }
+            emptyStateViews[workspace.id] = emptyStateView
+        }
+
+        if stripViews[workspace.id] == nil {
+            _ = ensureStripView(for: workspace.id)
+            rebuildEntries(for: workspace)
+        }
+    }
+
+    private func syncWorkspacePresentation(for workspaceID: Workspace.ID) {
+        guard let workspace = store.workspace(with: workspaceID),
+              let hostView = hostViews[workspaceID] else {
+            return
+        }
+
+        if workspace.entries.isEmpty {
+            if let emptyStateView = emptyStateViews[workspaceID] {
+                hostView.display(emptyStateView)
+            }
+        } else if let stripView = stripViews[workspaceID] {
+            hostView.display(stripView)
+            refreshIndices(in: workspaceID)
+            updateContainerActivation(in: workspaceID)
+        }
+    }
+
+    private func showActiveWorkspaceIfNeeded() {
+        guard let activeWorkspaceID = store.activeWorkspaceID,
+              let hostView = hostViews[activeWorkspaceID] else {
+            displayedWorkspaceID = nil
+            workspaceViewport.subviews.forEach { $0.removeFromSuperview() }
+            return
+        }
+
+        let didSwitchWorkspace = displayedWorkspaceID != activeWorkspaceID || workspaceViewport.subviews.first !== hostView
+        if didSwitchWorkspace {
+            workspaceViewport.subviews.forEach { $0.removeFromSuperview() }
+            workspaceViewport.addSubview(hostView)
+            hostView.frame = workspaceViewport.bounds
+            displayedWorkspaceID = activeWorkspaceID
+        }
+
+        updateContainerActivation(in: activeWorkspaceID)
+
+        if didSwitchWorkspace,
+           let workspace = store.workspace(with: activeWorkspaceID),
+           let activeEntryID = workspace.activeEntryID,
+           !workspace.entries.isEmpty {
+            DispatchQueue.main.async { [weak self] in
+                self?.activateEntry(activeEntryID, in: activeWorkspaceID, scroll: false)
+            }
+        }
+    }
+
+    private func rebuildEntries(for workspace: Workspace) {
+        guard runtime.isReady else { return }
+        let workspaceID = workspace.id
 
         for entry in workspace.entries {
             let paneID = entry.splitTree.firstPaneID
             let content: any WorkspaceEntryContent
-            if let existing = paneContents[paneID] {
+            if let existing = paneContentsByWorkspace[workspaceID]?[paneID] {
                 content = existing
             } else {
                 switch entry.kind {
                 case .terminal:
                     var configuration = GhosttySurfaceConfiguration()
-                    if let root = workspace.rootFolder {
-                        configuration.workingDirectory = root.path
+                    if let rootFolder = workspace.rootFolder {
+                        configuration.workingDirectory = rootFolder.path
                     }
                     content = makeTerminalContent(configuration: configuration)
                 case .webView, .image, .fileList:
                     content = PlaceholderContent(title: entry.title, message: "Not implemented yet")
                 }
-                paneContents[paneID] = content
+                setPaneContent(content, paneID: paneID, in: workspaceID)
             }
 
-            let container = makeContainerView(for: entry, content: content)
-            containers[entry.id] = container
-            stripView.stripContent.addContainer(container)
-        }
-
-        refreshIndices()
-
-        if let active = workspace.activeEntryID {
-            DispatchQueue.main.async { [weak self] in
-                self?.activateEntry(active, scroll: false)
+            if containersByWorkspace[workspaceID]?[entry.id] == nil {
+                let container = makeContainerView(for: entry, workspaceID: workspaceID, content: content)
+                setContainer(container, for: entry.id, in: workspaceID)
+                stripViews[workspaceID]?.stripContent.addContainer(container)
             }
         }
+
+        refreshIndices(in: workspaceID)
     }
 
     private func makeTerminalContent(configuration: GhosttySurfaceConfiguration) -> TerminalContent {
         TerminalContent(runtime: runtime, configuration: configuration)
     }
 
-    private func makeContainerView(for entry: WorkspaceEntry, content: any WorkspaceEntryContent) -> EntryContainerView {
+    private func makeContainerView(
+        for entry: WorkspaceEntry,
+        workspaceID: Workspace.ID,
+        content: any WorkspaceEntryContent
+    ) -> EntryContainerView {
         let container = EntryContainerView(
             entryID: entry.id,
             kind: entry.kind,
@@ -367,34 +631,47 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate {
         )
 
         container.entryWidthProvider = { [weak self] in
-            guard let self, let ws = self.workspace, let entry = ws.entry(with: entry.id) else {
+            guard let self,
+                  let workspace = self.store.workspace(with: workspaceID),
+                  let entry = workspace.entry(with: entry.id) else {
                 return WorkspaceEntry.defaultWidth
             }
             return CGFloat(entry.width)
         }
         container.guideContainerProvider = { [weak self] in
-            self?.stripView.stripContent
+            self?.stripViews[workspaceID]?.stripContent
         }
         container.onResizeCommit = { [weak self] delta in
-            self?.applyResize(entryID: entry.id, delta: CGFloat(delta))
+            self?.applyResize(entryID: entry.id, in: workspaceID, delta: CGFloat(delta))
         }
         container.onActivate = { [weak self] in
-            self?.activateEntry(entry.id, scroll: false)
+            self?.activateWorkspace(workspaceID)
+            self?.activateEntry(entry.id, in: workspaceID, scroll: false)
+        }
+        container.onContentTitleChange = { [weak self] newTitle in
+            self?.store.update(workspaceID) { workspace in
+                guard let index = workspace.entries.firstIndex(where: { $0.id == entry.id }) else { return }
+                guard workspace.entries[index].title != newTitle else { return }
+                workspace.entries[index].title = newTitle
+            }
+            self?.updateWindowTitleForActiveEntry()
         }
         container.onSplitRequest = {
             NSSound.beep()
         }
         container.onCloseRequest = { [weak self] in
-            self?.closeEntry(entry.id)
+            self?.closeEntry(entry.id, in: workspaceID)
         }
 
         return container
     }
 
-    private func applyResize(entryID: WorkspaceEntry.ID, delta: CGFloat) {
+    private func applyResize(entryID: WorkspaceEntry.ID, in workspaceID: Workspace.ID, delta: CGFloat) {
         guard abs(delta) > 0.5 else { return }
-        guard let beforeWorkspace = workspace,
-              let index = beforeWorkspace.entries.firstIndex(where: { $0.id == entryID }) else { return }
+        guard let beforeWorkspace = store.workspace(with: workspaceID),
+              let index = beforeWorkspace.entries.firstIndex(where: { $0.id == entryID }) else {
+            return
+        }
 
         let beforeWidth = CGFloat(beforeWorkspace.entries[index].width)
         let afterWidth = max(WorkspaceEntry.minimumWidth, min(WorkspaceEntry.maximumWidth, beforeWidth + delta))
@@ -403,24 +680,25 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate {
         debugLogResizeState(
             phase: "before",
             workspace: beforeWorkspace,
+            workspaceID: workspaceID,
             entryID: entryID,
             requestedDelta: delta,
             appliedDelta: appliedDelta,
             preserveFollowingEntries: false
         )
 
-        store.update(workspaceID) { ws in
-            guard let index = ws.entries.firstIndex(where: { $0.id == entryID }) else { return }
-            let newWidth = Double(CGFloat(ws.entries[index].width) + delta)
-            let clamped = max(WorkspaceEntry.minimumWidth, min(WorkspaceEntry.maximumWidth, newWidth))
-            ws.entries[index].width = clamped
+        store.update(workspaceID) { workspace in
+            guard let index = workspace.entries.firstIndex(where: { $0.id == entryID }) else { return }
+            let newWidth = Double(CGFloat(workspace.entries[index].width) + delta)
+            workspace.entries[index].width = max(WorkspaceEntry.minimumWidth, min(WorkspaceEntry.maximumWidth, newWidth))
         }
-        stripView.stripContent.relayout()
+        stripViews[workspaceID]?.stripContent.relayout()
 
-        if let afterRelayoutWorkspace = workspace {
+        if let afterRelayoutWorkspace = store.workspace(with: workspaceID) {
             debugLogResizeState(
                 phase: "after relayout",
                 workspace: afterRelayoutWorkspace,
+                workspaceID: workspaceID,
                 entryID: entryID,
                 requestedDelta: delta,
                 appliedDelta: appliedDelta,
@@ -428,22 +706,52 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate {
             )
         }
 
-        if let activeID = workspace?.activeEntryID,
-           activeID == entryID,
+        if let activeEntryID = store.workspace(with: workspaceID)?.activeEntryID,
+           activeEntryID == entryID,
            index == beforeWorkspace.entries.count - 1 {
-            stripView.scrollEntryIntoView(activeID, animated: false)
+            stripViews[workspaceID]?.scrollEntryIntoView(activeEntryID, animated: false)
         }
 
-        if let finalWorkspace = workspace {
+        if let finalWorkspace = store.workspace(with: workspaceID) {
             debugLogResizeState(
                 phase: "after viewport",
                 workspace: finalWorkspace,
+                workspaceID: workspaceID,
                 entryID: entryID,
                 requestedDelta: delta,
                 appliedDelta: appliedDelta,
                 preserveFollowingEntries: false
             )
         }
+    }
+
+    private func updateTabBar() {
+        let items = store.workspaces.map { workspace in
+            WorkspaceTabItem(
+                id: workspace.id,
+                title: workspace.title,
+                entryCount: workspace.entries.count,
+                accentColor: workspace.accentColor.nsColor,
+                hasRunningProcess: workspaceHasRunningProcess(workspace.id),
+                isActive: workspace.id == store.activeWorkspaceID
+            )
+        }
+        tabBarView.updateTabs(items)
+    }
+
+    private func updateWindowTitleForActiveEntry() {
+        guard let workspace else {
+            window?.title = "Cormac"
+            return
+        }
+
+        let title: String
+        if let activeEntry = workspace.activeEntry(), !activeEntry.title.isEmpty {
+            title = "\(workspace.title) · \(activeEntry.title)"
+        } else {
+            title = workspace.title
+        }
+        window?.title = title
     }
 
     private func installErrorView(in window: NSWindow, message: String) {
@@ -455,41 +763,140 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate {
         window.contentView = label
     }
 
+    private func refreshIndices(in workspaceID: Workspace.ID) {
+        guard let workspace = store.workspace(with: workspaceID) else { return }
+        for (index, entry) in workspace.entries.enumerated() {
+            containersByWorkspace[workspaceID]?[entry.id]?.updateIndex(index)
+        }
+        stripViews[workspaceID]?.stripContent.relayout()
+    }
+
+    private func workspaceHasRunningProcess(_ workspaceID: Workspace.ID) -> Bool {
+        (paneContentsByWorkspace[workspaceID] ?? [:]).values.contains { $0.isProcessAlive }
+    }
+
+    private func nextWorkspaceTitle() -> String {
+        "Workspace \(store.workspaces.count + 1)"
+    }
+
+    private func pruneRemovedWorkspaceState() {
+        let activeIDs = Set(store.workspaces.map(\.id))
+        let cachedIDs = Set(hostViews.keys)
+        for workspaceID in cachedIDs.subtracting(activeIDs) {
+            destroyWorkspaceState(workspaceID)
+        }
+    }
+
+    private func destroyWorkspaceState(_ workspaceID: Workspace.ID) {
+        if let paneContents = paneContentsByWorkspace.removeValue(forKey: workspaceID) {
+            for content in paneContents.values {
+                content.willClose()
+            }
+        }
+
+        containersByWorkspace.removeValue(forKey: workspaceID)
+        stripViews.removeValue(forKey: workspaceID)?.removeFromSuperview()
+        emptyStateViews.removeValue(forKey: workspaceID)?.removeFromSuperview()
+        hostViews.removeValue(forKey: workspaceID)?.removeFromSuperview()
+
+        if displayedWorkspaceID == workspaceID {
+            displayedWorkspaceID = nil
+        }
+    }
+
+    private func ensureStripView(for workspaceID: Workspace.ID) -> EntryStripView {
+        if let stripView = stripViews[workspaceID] {
+            return stripView
+        }
+
+        let stripView = EntryStripView(frame: rootContentView.bounds)
+        stripView.frame = workspaceViewport.bounds
+        stripView.autoresizingMask = [.width, .height]
+        stripView.stripContent.entryWidthLookup = { [weak self] entryID in
+            guard let self,
+                  let workspace = self.store.workspace(with: workspaceID),
+                  let entry = workspace.entry(with: entryID) else {
+                return WorkspaceEntry.defaultWidth
+            }
+            return CGFloat(entry.width)
+        }
+        stripViews[workspaceID] = stripView
+        return stripView
+    }
+
+    private func setPaneContent(_ content: any WorkspaceEntryContent, paneID: PaneID, in workspaceID: Workspace.ID) {
+        var paneContents = paneContentsByWorkspace[workspaceID] ?? [:]
+        paneContents[paneID] = content
+        paneContentsByWorkspace[workspaceID] = paneContents
+    }
+
+    private func removePaneContent(_ paneID: PaneID, in workspaceID: Workspace.ID) -> (any WorkspaceEntryContent)? {
+        var paneContents = paneContentsByWorkspace[workspaceID] ?? [:]
+        let removed = paneContents.removeValue(forKey: paneID)
+        paneContentsByWorkspace[workspaceID] = paneContents
+        return removed
+    }
+
+    private func setContainer(_ container: EntryContainerView, for entryID: WorkspaceEntry.ID, in workspaceID: Workspace.ID) {
+        var containers = containersByWorkspace[workspaceID] ?? [:]
+        containers[entryID] = container
+        containersByWorkspace[workspaceID] = containers
+    }
+
+    private func removeContainer(for entryID: WorkspaceEntry.ID, in workspaceID: Workspace.ID) -> EntryContainerView? {
+        var containers = containersByWorkspace[workspaceID] ?? [:]
+        let removed = containers.removeValue(forKey: entryID)
+        containersByWorkspace[workspaceID] = containers
+        return removed
+    }
+
     // MARK: - NSWindowDelegate
 
     func windowWillClose(_ notification: Notification) {
-        for content in paneContents.values {
-            content.willClose()
+        if let storeObserverToken {
+            store.removeObserver(storeObserverToken)
+            self.storeObserverToken = nil
         }
-        paneContents.removeAll()
-        containers.removeAll()
+
+        for paneContents in paneContentsByWorkspace.values {
+            for content in paneContents.values {
+                content.willClose()
+            }
+        }
+
+        paneContentsByWorkspace.removeAll()
+        containersByWorkspace.removeAll()
+        hostViews.removeAll()
+        stripViews.removeAll()
+        emptyStateViews.removeAll()
     }
 
     private func debugLogResizeState(
         phase: String,
         workspace: Workspace,
+        workspaceID: Workspace.ID,
         entryID: WorkspaceEntry.ID,
         requestedDelta: CGFloat,
         appliedDelta: CGFloat,
         preserveFollowingEntries: Bool
     ) {
 #if DEBUG
-        let visible = stripView.scrollView.contentView.documentVisibleRect
-        let contentFrame = stripView.stripContent.frame
+        let visibleRect = stripViews[workspaceID]?.scrollView.contentView.documentVisibleRect ?? .zero
+        let contentFrame = stripViews[workspaceID]?.stripContent.frame ?? .zero
         let widths = workspace.entries.map { entry in
             "\(shortID(entry.id)):\(format(entry.width))"
         }.joined(separator: ", ")
         let frames = workspace.entries.map { entry in
-            let frame = containers[entry.id]?.frame ?? .zero
+            let frame = containersByWorkspace[workspaceID]?[entry.id]?.frame ?? .zero
             return "\(shortID(entry.id)):\(format(frame))"
         }.joined(separator: ", ")
-        let targetFrame = containers[entryID]?.frame ?? .zero
+        let targetFrame = containersByWorkspace[workspaceID]?[entryID]?.frame ?? .zero
 
         print(
-            "[EntryResize] phase=\(phase) target=\(shortID(entryID)) " +
+            "[EntryResize] phase=\(phase) workspace=\(shortID(workspaceID)) target=\(shortID(entryID)) " +
             "requestedDelta=\(format(requestedDelta)) appliedDelta=\(format(appliedDelta)) " +
             "preserveFollowing=\(preserveFollowingEntries) " +
-            "visibleRect=\(format(visible)) contentFrame=\(format(contentFrame)) " +
+            "visibleRect=\(format(visibleRect)) contentFrame=\(format(contentFrame)) " +
             "targetFrame=\(format(targetFrame)) widths=[\(widths)] frames=[\(frames)]"
         )
 #endif
@@ -507,8 +914,26 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate {
         "{x:\(format(rect.origin.x)), y:\(format(rect.origin.y)), w:\(format(rect.size.width)), h:\(format(rect.size.height))}"
     }
 
-    private func shortID(_ id: WorkspaceEntry.ID) -> String {
+    private func shortID(_ id: UUID) -> String {
         String(id.uuidString.prefix(6))
+    }
+}
+
+@MainActor
+private final class WorkspaceContentHostView: NSView {
+    private weak var displayedView: NSView?
+
+    func display(_ view: NSView) {
+        guard displayedView !== view else {
+            view.frame = bounds
+            return
+        }
+
+        displayedView?.removeFromSuperview()
+        addSubview(view)
+        view.frame = bounds
+        view.autoresizingMask = [.width, .height]
+        displayedView = view
     }
 }
 
@@ -519,14 +944,22 @@ private final class PlaceholderContent: WorkspaceEntryContent {
     var onBecomeActive: (() -> Void)?
 
     init(title: String, message: String) {
-        self.label = NSTextField(labelWithString: "\(title) — \(message)")
-        self.label.alignment = .center
-        self.label.textColor = .secondaryLabelColor
+        label = NSTextField(labelWithString: message)
+        label.alignment = .center
+        label.textColor = .secondaryLabelColor
+        label.frame = NSRect(x: 0, y: 0, width: 100, height: 40)
+        self.title = title
     }
 
+    private(set) var title: String
+
     var view: NSView { label }
-    var title: String { label.stringValue }
+
     var isProcessAlive: Bool { false }
-    func makeFirstResponder() {}
+
+    func makeFirstResponder() {
+        label.window?.makeFirstResponder(label)
+    }
+
     func willClose() {}
 }

@@ -4,6 +4,7 @@ struct Workspace: Identifiable, Codable, Sendable {
     let id: UUID
     var title: String
     var rootFolder: URL?
+    var accentColor: WorkspaceAccentColor
     var entries: [WorkspaceEntry]
     var activeEntryID: WorkspaceEntry.ID?
 
@@ -11,25 +12,36 @@ struct Workspace: Identifiable, Codable, Sendable {
         id: UUID = UUID(),
         title: String = "Workspace",
         rootFolder: URL? = nil,
+        accentColor: WorkspaceAccentColor = .preset(0),
         entries: [WorkspaceEntry] = [],
         activeEntryID: WorkspaceEntry.ID? = nil
     ) {
         self.id = id
         self.title = title
         self.rootFolder = rootFolder
+        self.accentColor = accentColor
         self.entries = entries
         self.activeEntryID = activeEntryID ?? entries.first?.id
     }
 
-    static func empty(title: String = "Workspace", rootFolder: URL? = nil) -> Workspace {
-        Workspace(title: title, rootFolder: rootFolder, entries: [])
+    static func empty(
+        title: String = "Workspace",
+        rootFolder: URL? = nil,
+        accentColor: WorkspaceAccentColor = .preset(0)
+    ) -> Workspace {
+        Workspace(title: title, rootFolder: rootFolder, accentColor: accentColor, entries: [])
     }
 
-    static func withOneTerminal(title: String = "Workspace", rootFolder: URL? = nil) -> Workspace {
+    static func withOneTerminal(
+        title: String = "Workspace",
+        rootFolder: URL? = nil,
+        accentColor: WorkspaceAccentColor = .preset(0)
+    ) -> Workspace {
         let entry = WorkspaceEntry.terminal()
         return Workspace(
             title: title,
             rootFolder: rootFolder,
+            accentColor: accentColor,
             entries: [entry],
             activeEntryID: entry.id
         )

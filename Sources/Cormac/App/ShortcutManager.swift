@@ -7,9 +7,22 @@ enum ShortcutMenuSection {
 }
 
 enum ShortcutCommand: String, CaseIterable {
+    case newWorkspace
     case newEntryAfterActive
     case newEntryAtEnd
+    case closeActiveWorkspace
     case closeActiveEntry
+    case activateNextWorkspace
+    case activatePreviousWorkspace
+    case activateWorkspace1
+    case activateWorkspace2
+    case activateWorkspace3
+    case activateWorkspace4
+    case activateWorkspace5
+    case activateWorkspace6
+    case activateWorkspace7
+    case activateWorkspace8
+    case activateWorkspace9
     case focusNextEntry
     case focusPreviousEntry
     case moveActiveEntryRight
@@ -17,12 +30,38 @@ enum ShortcutCommand: String, CaseIterable {
 
     var title: String {
         switch self {
+        case .newWorkspace:
+            return "New Workspace"
         case .newEntryAfterActive:
             return "New Terminal"
         case .newEntryAtEnd:
             return "New Terminal at End"
+        case .closeActiveWorkspace:
+            return "Close Workspace"
         case .closeActiveEntry:
             return "Close Entry"
+        case .activateNextWorkspace:
+            return "Next Workspace"
+        case .activatePreviousWorkspace:
+            return "Previous Workspace"
+        case .activateWorkspace1:
+            return "Go to Workspace 1"
+        case .activateWorkspace2:
+            return "Go to Workspace 2"
+        case .activateWorkspace3:
+            return "Go to Workspace 3"
+        case .activateWorkspace4:
+            return "Go to Workspace 4"
+        case .activateWorkspace5:
+            return "Go to Workspace 5"
+        case .activateWorkspace6:
+            return "Go to Workspace 6"
+        case .activateWorkspace7:
+            return "Go to Workspace 7"
+        case .activateWorkspace8:
+            return "Go to Workspace 8"
+        case .activateWorkspace9:
+            return "Go to Workspace 9"
         case .focusNextEntry:
             return "Focus Next Entry"
         case .focusPreviousEntry:
@@ -36,9 +75,23 @@ enum ShortcutCommand: String, CaseIterable {
 
     var menuSection: ShortcutMenuSection {
         switch self {
-        case .newEntryAfterActive, .newEntryAtEnd, .closeActiveEntry:
+        case .newWorkspace, .newEntryAfterActive, .newEntryAtEnd, .closeActiveWorkspace, .closeActiveEntry:
             return .file
-        case .focusNextEntry, .focusPreviousEntry, .moveActiveEntryRight, .moveActiveEntryLeft:
+        case .activateNextWorkspace,
+             .activatePreviousWorkspace,
+             .activateWorkspace1,
+             .activateWorkspace2,
+             .activateWorkspace3,
+             .activateWorkspace4,
+             .activateWorkspace5,
+             .activateWorkspace6,
+             .activateWorkspace7,
+             .activateWorkspace8,
+             .activateWorkspace9,
+             .focusNextEntry,
+             .focusPreviousEntry,
+             .moveActiveEntryRight,
+             .moveActiveEntryLeft:
             return .navigate
         }
     }
@@ -97,9 +150,28 @@ final class ShortcutManager {
     }
 
     private static let defaultBindings: [ShortcutCommand: ShortcutBinding] = [
+        .newWorkspace: ShortcutBinding(keyEquivalent: "n", modifiers: [.command]),
         .newEntryAfterActive: ShortcutBinding(keyEquivalent: "t", modifiers: [.command]),
         .newEntryAtEnd: ShortcutBinding(keyEquivalent: "t", modifiers: [.command, .shift]),
+        .closeActiveWorkspace: ShortcutBinding(keyEquivalent: "w", modifiers: [.command, .shift]),
         .closeActiveEntry: ShortcutBinding(keyEquivalent: "w", modifiers: [.command]),
+        .activateNextWorkspace: ShortcutBinding(
+            keyEquivalent: String(NSEvent.SpecialKey.rightArrow.unicodeScalar),
+            modifiers: [.command, .option]
+        ),
+        .activatePreviousWorkspace: ShortcutBinding(
+            keyEquivalent: String(NSEvent.SpecialKey.leftArrow.unicodeScalar),
+            modifiers: [.command, .option]
+        ),
+        .activateWorkspace1: ShortcutBinding(keyEquivalent: "1", modifiers: [.command]),
+        .activateWorkspace2: ShortcutBinding(keyEquivalent: "2", modifiers: [.command]),
+        .activateWorkspace3: ShortcutBinding(keyEquivalent: "3", modifiers: [.command]),
+        .activateWorkspace4: ShortcutBinding(keyEquivalent: "4", modifiers: [.command]),
+        .activateWorkspace5: ShortcutBinding(keyEquivalent: "5", modifiers: [.command]),
+        .activateWorkspace6: ShortcutBinding(keyEquivalent: "6", modifiers: [.command]),
+        .activateWorkspace7: ShortcutBinding(keyEquivalent: "7", modifiers: [.command]),
+        .activateWorkspace8: ShortcutBinding(keyEquivalent: "8", modifiers: [.command]),
+        .activateWorkspace9: ShortcutBinding(keyEquivalent: "9", modifiers: [.command]),
         .focusNextEntry: ShortcutBinding(keyEquivalent: "\t", modifiers: [.control]),
         .focusPreviousEntry: ShortcutBinding(keyEquivalent: "\t", modifiers: [.control, .shift]),
         .moveActiveEntryRight: ShortcutBinding(

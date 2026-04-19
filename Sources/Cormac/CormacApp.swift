@@ -15,9 +15,8 @@ enum CormacApp {
 @MainActor
 private final class AppDelegate: NSObject, NSApplicationDelegate {
     private let runtime = GhosttyRuntime.shared
-    private let store = WorkspaceStore()
     private let shortcutManager = ShortcutManager()
-    private var controllers: [Workspace.ID: WorkspaceWindowController] = [:]
+    private var controllers: [ObjectIdentifier: WorkspaceWindowController] = [:]
     private var observers: [NSObjectProtocol] = []
     private var eventMonitor: Any?
 
@@ -42,21 +41,22 @@ private final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func openInitialWindow(configuration: GhosttySurfaceConfiguration = GhosttySurfaceConfiguration()) {
         let workspace = Workspace.withOneTerminal(
-            rootFolder: configuration.workingDirectory.map { URL(fileURLWithPath: $0) }
+            rootFolder: configuration.workingDirectory.map { URL(fileURLWithPath: $0) },
+            accentColor: .preset(0)
         )
-        store.addWorkspace(workspace)
-        presentController(for: workspace)
+        let store = WorkspaceStore(workspaces: [workspace], activeWorkspaceID: workspace.id)
+        presentController(for: store)
     }
 
-    private func presentController(for workspace: Workspace) {
+    private func presentController(for store: WorkspaceStore) {
         let controller = WorkspaceWindowController(
             runtime: runtime,
-            store: store,
-            workspaceID: workspace.id
+            store: store
         )
-        controllers[workspace.id] = controller
 
         if let window = controller.window {
+            let key = ObjectIdentifier(window)
+            controllers[key] = controller
             observers.append(
                 NotificationCenter.default.addObserver(
                     forName: NSWindow.willCloseNotification,
@@ -64,8 +64,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate {
                     queue: .main
                 ) { [weak self] _ in
                     MainActor.assumeIsolated {
-                        self?.controllers.removeValue(forKey: workspace.id)
-                        self?.store.removeWorkspace(workspace.id)
+                        _ = self?.controllers.removeValue(forKey: key)
                     }
                 }
             )
@@ -75,7 +74,8 @@ private final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func activeController() -> WorkspaceWindowController? {
-        if let key = NSApp.keyWindow, let controller = key.windowController as? WorkspaceWindowController {
+        if let keyWindow = NSApp.keyWindow,
+           let controller = controllers[ObjectIdentifier(keyWindow)] {
             return controller
         }
         return controllers.values.first
@@ -99,6 +99,14 @@ private final class AppDelegate: NSObject, NSApplicationDelegate {
         fileMenuItem.submenu = fileMenu
 
         fileMenu.addItem(shortcutManager.menuItem(
+            for: .newWorkspace,
+            target: self,
+            action: #selector(handleShortcutMenuItem(_:))
+        ))
+
+        fileMenu.addItem(.separator())
+
+        fileMenu.addItem(shortcutManager.menuItem(
             for: .newEntryAfterActive,
             target: self,
             action: #selector(handleShortcutMenuItem(_:))
@@ -114,6 +122,12 @@ private final class AppDelegate: NSObject, NSApplicationDelegate {
 
         fileMenu.addItem(shortcutManager.menuItem(
             for: .closeActiveEntry,
+            target: self,
+            action: #selector(handleShortcutMenuItem(_:))
+        ))
+
+        fileMenu.addItem(shortcutManager.menuItem(
+            for: .closeActiveWorkspace,
             target: self,
             action: #selector(handleShortcutMenuItem(_:))
         ))
@@ -155,6 +169,40 @@ private final class AppDelegate: NSObject, NSApplicationDelegate {
             target: self,
             action: #selector(handleShortcutMenuItem(_:))
         ))
+
+        navigateMenu.addItem(.separator())
+
+        navigateMenu.addItem(shortcutManager.menuItem(
+            for: .activateNextWorkspace,
+            target: self,
+            action: #selector(handleShortcutMenuItem(_:))
+        ))
+
+        navigateMenu.addItem(shortcutManager.menuItem(
+            for: .activatePreviousWorkspace,
+            target: self,
+            action: #selector(handleShortcutMenuItem(_:))
+        ))
+
+        navigateMenu.addItem(.separator())
+
+        for command in [
+            ShortcutCommand.activateWorkspace1,
+            .activateWorkspace2,
+            .activateWorkspace3,
+            .activateWorkspace4,
+            .activateWorkspace5,
+            .activateWorkspace6,
+            .activateWorkspace7,
+            .activateWorkspace8,
+            .activateWorkspace9,
+        ] {
+            navigateMenu.addItem(shortcutManager.menuItem(
+                for: command,
+                target: self,
+                action: #selector(handleShortcutMenuItem(_:))
+            ))
+        }
     }
 
     private func installShortcutMonitor() {
@@ -180,12 +228,38 @@ private final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func performShortcut(_ command: ShortcutCommand) {
         switch command {
+        case .newWorkspace:
+            activeController()?.newWorkspace(nil)
         case .newEntryAfterActive:
             activeController()?.newEntryAfterActive(nil)
         case .newEntryAtEnd:
             activeController()?.newEntryAtEnd(nil)
+        case .closeActiveWorkspace:
+            activeController()?.closeActiveWorkspace(nil)
         case .closeActiveEntry:
             activeController()?.closeActiveEntry(nil)
+        case .activateNextWorkspace:
+            activeController()?.nextWorkspace(nil)
+        case .activatePreviousWorkspace:
+            activeController()?.previousWorkspace(nil)
+        case .activateWorkspace1:
+            activeController()?.activateWorkspace(at: 0)
+        case .activateWorkspace2:
+            activeController()?.activateWorkspace(at: 1)
+        case .activateWorkspace3:
+            activeController()?.activateWorkspace(at: 2)
+        case .activateWorkspace4:
+            activeController()?.activateWorkspace(at: 3)
+        case .activateWorkspace5:
+            activeController()?.activateWorkspace(at: 4)
+        case .activateWorkspace6:
+            activeController()?.activateWorkspace(at: 5)
+        case .activateWorkspace7:
+            activeController()?.activateWorkspace(at: 6)
+        case .activateWorkspace8:
+            activeController()?.activateWorkspace(at: 7)
+        case .activateWorkspace9:
+            activeController()?.activateWorkspace(at: 8)
         case .focusNextEntry:
             activeController()?.focusNextEntry(nil)
         case .focusPreviousEntry:
@@ -231,7 +305,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate {
             }
         )
 
-        let closeSurfaceHandler: @Sendable (Notification) -> Void = { [weak self] notification in
+        let closeSurfaceHandler: @Sendable (Notification) -> Void = { notification in
             let surfaceView = notification.object as? GhosttySurfaceView
             MainActor.assumeIsolated {
                 guard let surfaceView else {
@@ -243,7 +317,10 @@ private final class AppDelegate: NSObject, NSApplicationDelegate {
                 var view: NSView? = surfaceView
                 while let current = view {
                     if let container = current as? EntryContainerView {
-                        self?.activeController()?.closeEntry(container.entryIdentifier)
+                        let controller = surfaceView.window?.windowController as? WorkspaceWindowController
+                        if let workspaceID = controller?.workspace?.id {
+                            controller?.closeEntry(container.entryIdentifier, in: workspaceID)
+                        }
                         return
                     }
                     view = current.superview
