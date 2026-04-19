@@ -57,6 +57,15 @@ final class WorkspaceStore {
         notify()
     }
 
+    func moveWorkspace(_ id: Workspace.ID, to targetIndex: Int) {
+        guard let fromIndex = workspaces.firstIndex(where: { $0.id == id }) else { return }
+        let clampedTarget = max(0, min(workspaces.count - 1, targetIndex))
+        guard fromIndex != clampedTarget else { return }
+        let workspace = workspaces.remove(at: fromIndex)
+        workspaces.insert(workspace, at: clampedTarget)
+        notify()
+    }
+
     func update(_ id: Workspace.ID, _ transform: (inout Workspace) -> Void) {
         guard let index = workspaces.firstIndex(where: { $0.id == id }) else { return }
         transform(&workspaces[index])

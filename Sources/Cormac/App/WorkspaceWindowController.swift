@@ -49,6 +49,12 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate {
         tabBarView.onCreateWorkspace = { [weak self] in
             self?.newWorkspace(nil)
         }
+        tabBarView.onRenameWorkspace = { [weak self] workspaceID, newTitle in
+            self?.renameWorkspace(workspaceID, to: newTitle)
+        }
+        tabBarView.onReorderWorkspace = { [weak self] workspaceID, targetIndex in
+            self?.store.moveWorkspace(workspaceID, to: targetIndex)
+        }
 
         storeObserverToken = store.addObserver { [weak self] _ in
             self?.handleStoreChanged()
@@ -153,6 +159,14 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate {
         activateWorkspace(store.workspaces[newIndex].id)
     }
 
+    private func renameWorkspace(_ workspaceID: Workspace.ID, to newTitle: String) {
+        let trimmed = newTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        store.update(workspaceID) { workspace in
+            workspace.title = trimmed
+        }
+    }
+
     private func closeWorkspace(_ workspaceID: Workspace.ID) {
         guard let workspace = store.workspace(with: workspaceID) else { return }
         if workspaceHasRunningProcess(workspaceID) {
@@ -207,7 +221,7 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate {
     }
 
     private func openFolderForActiveWorkspace() {
-        guard let workspaceID = workspace?.id else { return }
+        guard workspace?.id != nil else { return }
 
         let panel = NSOpenPanel()
         panel.canChooseDirectories = true
@@ -219,14 +233,7 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate {
         let completion: (NSApplication.ModalResponse) -> Void = { [weak self] response in
             guard response == .OK, let url = panel.url else { return }
             MainActor.assumeIsolated {
-                self?.store.update(workspaceID) { workspace in
-                    workspace.rootFolder = url
-                    workspace.title = url.lastPathComponent.isEmpty ? workspace.title : url.lastPathComponent
-                }
-
-                if self?.store.workspace(with: workspaceID)?.entries.isEmpty == true {
-                    self?.insertNewTerminalEntry(position: .atEnd)
-                }
+                self?.rootActiveWorkspace(at: url)
             }
         }
 
@@ -234,6 +241,29 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate {
             panel.beginSheetModal(for: window, completionHandler: completion)
         } else {
             completion(panel.runModal())
+        }
+    }
+
+    private func rootActiveWorkspace(at url: URL) {
+        guard let workspaceID = workspace?.id else { return }
+        RecentFolders.shared.record(url)
+
+        store.update(workspaceID) { workspace in
+            workspace.rootFolder = url
+            workspace.title = url.lastPathComponent.isEmpty ? workspace.title : url.lastPathComponent
+        }
+
+        refreshRecentFolders()
+
+        if store.workspace(with: workspaceID)?.entries.isEmpty == true {
+            insertNewTerminalEntry(position: .atEnd)
+        }
+    }
+
+    private func refreshRecentFolders() {
+        let urls = RecentFolders.shared.urls
+        for emptyStateView in emptyStateViews.values {
+            emptyStateView.updateRecents(urls)
         }
     }
 
@@ -526,8 +556,13 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate {
                 self?.activateWorkspace(workspace.id)
                 self?.openFolderForActiveWorkspace()
             }
+            emptyStateView.onOpenRecentFolder = { [weak self] url in
+                self?.activateWorkspace(workspace.id)
+                self?.rootActiveWorkspace(at: url)
+            }
             emptyStateViews[workspace.id] = emptyStateView
         }
+        emptyStateViews[workspace.id]?.updateRecents(RecentFolders.shared.urls)
 
         if stripViews[workspace.id] == nil {
             _ = ensureStripView(for: workspace.id)

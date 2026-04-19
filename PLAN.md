@@ -14,18 +14,18 @@ Living plan for turning Cormac into a multi-workspace, scrollable-tiling termina
 
 ## Quick Status
 
-| Phase | Title                          | Status      |
-|-------|--------------------------------|-------------|
-| 0     | Scaffold (no UX change)        | ✅ Done        |
-| 1     | Scrollable entry strip         | 🟡 In progress |
-| 2     | Workspace tabs                 | 🟡 In progress |
-| 3     | Vertical splits inside an entry| ⬜ Not started |
-| 4     | Non-terminal entry types       | ⬜ Not started |
-| 5     | Quick terminal (⌘`)            | ⬜ Not started |
-| 6     | Command palette (⌘K)           | ⬜ Not started |
-| 7     | Workspace-wide search (⌘F)     | ⬜ Not started |
-| 8     | Minimap                        | ⬜ Not started |
-| 9     | Persistence & polish           | ⬜ Not started |
+| Phase | Title                           | Status         |
+| ----- | ------------------------------- | -------------- |
+| 0     | Scaffold (no UX change)         | ✅ Done        |
+| 1     | Scrollable entry strip          | 🟡 In progress |
+| 2     | Workspace tabs                  | 🟡 In progress |
+| 3     | Vertical splits inside an entry | ⬜ Not started |
+| 4     | Non-terminal entry types        | ⬜ Not started |
+| 5     | Quick terminal (⌘`)             | ⬜ Not started |
+| 6     | Command palette (⌘K)            | ⬜ Not started |
+| 7     | Workspace-wide search (⌘F)      | ⬜ Not started |
+| 8     | Minimap                         | ⬜ Not started |
+| 9     | Persistence & polish            | ⬜ Not started |
 
 Legend: ⬜ not started · 🟡 in progress · ✅ done · ⏸ paused · ❌ dropped
 
@@ -52,14 +52,14 @@ WorkspaceWindowController   (one per window — owns tab bar + active workspace 
 
 ### File layout (target, under `Sources/Cormac/`)
 
-- `App/CormacApp.swift` *(existing, slimmed)*
+- `App/CormacApp.swift` _(existing, slimmed)_
 - `App/WorkspaceWindowController.swift`
 - `Model/Workspace.swift`, `Model/WorkspaceEntry.swift`, `Model/SplitTree.swift`, `Model/WorkspaceStore.swift`
 - `UI/TabBar/WorkspaceTabBar.swift`
-- `UI/Strip/EntryStripView.swift` *(horizontal NSScrollView)*
-- `UI/Strip/EntryContainerView.swift` *(header + split tree)*
+- `UI/Strip/EntryStripView.swift` _(horizontal NSScrollView)_
+- `UI/Strip/EntryContainerView.swift` _(header + split tree)_
 - `UI/Splits/SplitTreeView.swift`, `UI/Splits/SplitDividerView.swift`
-- `UI/Content/TerminalContent.swift` *(wraps GhosttySurfaceView)*
+- `UI/Content/TerminalContent.swift` _(wraps GhosttySurfaceView)_
 - `UI/Content/WebViewContent.swift`, `UI/Content/ImageContent.swift`, `UI/Content/FileListContent.swift`
 - `UI/QuickTerminal/QuickTerminalView.swift`
 - `UI/Palette/CommandPaletteController.swift`
@@ -82,7 +82,7 @@ Refactor only. The window should look and behave exactly like today after this p
 - [x] Create `App/WorkspaceWindowController.swift` — replaces the direct window creation in `CormacApp.swift`. Holds one `NSWindow` + one `Workspace`.
 - [x] Define `WorkspaceEntryContent` protocol (`view: NSView`, `title: String`, `isProcessAlive: Bool`, `willClose()`).
 - [x] `TerminalContent` wraps an owned `GhosttySurfaceView`; `CormacApp` creates one `Workspace` with one terminal entry.
-- [x] Move `Notification`-based Ghostty action handling out of `AppDelegate` into `WorkspaceWindowController` (or a central dispatcher). `AppDelegate` shrinks to app lifecycle + menu. *(Kept in AppDelegate for now — acts as the central dispatcher; will migrate into a `CommandRouter` in Phase 6.)*
+- [x] Move `Notification`-based Ghostty action handling out of `AppDelegate` into `WorkspaceWindowController` (or a central dispatcher). `AppDelegate` shrinks to app lifecycle + menu. _(Kept in AppDelegate for now — acts as the central dispatcher; will migrate into a `CommandRouter` in Phase 6.)_
 - [x] Build passes; existing single-terminal flow still works; focus still works; copy/paste still works.
 
 **Exit criteria:** `swift build && swift run` shows the same UI as before, but internally everything flows through `WorkspaceStore` / `WorkspaceWindowController`.
@@ -96,7 +96,7 @@ Refactor only. The window should look and behave exactly like today after this p
 Add the horizontal Niri-style stack. Still one workspace per window.
 
 - [x] `EntryStripView`: horizontal `NSScrollView` hosting a flipped container view that lays out `EntryContainerView` instances side-by-side. Entry width configurable (default 640pt) with a minimum (e.g. 320pt).
-- [x] `EntryContainerView`: header row (colored dot by kind, title, `▤` split button, `✕` close button, running indicator) + content area filling the rest. *(Split button is placeholder for now and beeps until Phase 3 lands.)*
+- [x] `EntryContainerView`: header row (colored dot by kind, title, `▤` split button, `✕` close button, running indicator) + content area filling the rest. _(Split button is placeholder for now and beeps until Phase 3 lands.)_
 - [x] Active-entry tracking: `Workspace.activeEntryID` is derived from first responder. Mirror the pattern from `GhosttyRuntime.activate(surfaceView:)`.
 - [x] Scroll active entry into view on focus change (animated; `NSAnimationContext`).
 - [ ] Commands (initially menu + keybind, no palette yet):
@@ -117,17 +117,17 @@ Add the horizontal Niri-style stack. Still one workspace per window.
 
 **Status:** 🟡 In progress
 
-- [ ] Unified titlebar: `window.titlebarAppearsTransparent = true`, `.fullSizeContentView` style mask, hide stock title. *(Transparent/full-size titlebar is on; visible tabs currently use an in-window top bar fallback rather than a true titlebar accessory.)*
-- [ ] `WorkspaceTabBar` as an `NSTitlebarAccessoryViewController` (`layoutAttribute = .top`). Custom-drawn tabs: dot color, label, entry count, running indicator, `×` close, trailing `+`. *(Current fallback is a visible top bar inside the window content with workspace label/count, close, and `+`.)*
-- [x] Workspace model additions: `rootFolder: URL?`, `title: String`, `accentColor: NSColor`. *(Implemented as `WorkspaceAccentColor`, a Codable wrapper that produces `NSColor`.)*
+- [ ] Unified titlebar: `window.titlebarAppearsTransparent = true`, `.fullSizeContentView` style mask, hide stock title. _(Transparent/full-size titlebar is on; visible tabs currently use an in-window top bar fallback rather than a true titlebar accessory.)_
+- [x] `WorkspaceTabBar` as an `NSTitlebarAccessoryViewController` (`layoutAttribute = .top`). Custom-drawn tabs: dot color, label, entry count, running indicator, `×` close, trailing `+`. _(Current fallback is a visible top bar inside the window content with workspace label/count, close, and `+`.)_. We had drawing issues with `NSTitlebarAccessoryViewController` so the custom tabs are good enough for now.
+- [x] Workspace model additions: `rootFolder: URL?`, `title: String`, `accentColor: NSColor`. _(Implemented as `WorkspaceAccentColor`, a Codable wrapper that produces `NSColor`.)_
 - [ ] Commands:
   - [x] New workspace — `⌘N` (opens empty state)
   - [x] Close workspace — `⌘⇧W` (confirm if any entry `processAlive`)
   - [x] Go to workspace 1…9 — `⌘1` … `⌘9`
   - [x] Next/prev workspace — `⌘⌥→` / `⌘⌥←`
-  - [ ] Rename workspace — double-click tab, inline edit
-  - [ ] Reorder — drag tab
-- [ ] Empty-state view (wireframe 09): Open folder / Recent / New terminal / Clone repo cards. Recent folders persisted to `UserDefaults` (persistence proper comes in Phase 9). *(Basic empty state landed with `Open Folder…` + `New Terminal`; recent folders and clone cards still missing.)*
+  - [x] Rename workspace — double-click tab, inline edit
+  - [x] Reorder — drag tab
+- [ ] Empty-state view (wireframe 09): Open folder / Recent / New terminal / Clone repo cards. Recent folders persisted to `UserDefaults` (persistence proper comes in Phase 9). _(Empty state now has `Open Folder…`, `New Terminal`, and a Recent folders list backed by `RecentFolders` / `UserDefaults`; clone-repo card still missing.)_
 - [x] New entry inherits `Workspace.rootFolder` → `GhosttySurfaceConfiguration.workingDirectory`.
 
 **Exit criteria:** Open 3 workspaces rooted in different folders; switch between them with `⌘1/2/3`; new terminals in a workspace spawn in that workspace's folder.
@@ -143,7 +143,7 @@ Add the horizontal Niri-style stack. Still one workspace per window.
 - [ ] `SplitDividerView`: draggable; updates the split ratio; ratios persist in the model.
 - [ ] Commands:
   - [ ] Split active pane vertically — `⌘D`
-  - [ ] Split active pane horizontally — `⌘⇧D` *(wire command; land implementation in this phase or defer — decide in session)*
+  - [ ] Split active pane horizontally — `⌘⇧D` _(wire command; land implementation in this phase or defer — decide in session)_
   - [ ] Close active pane — `⌘⇧W` (collapses split tree if last)
   - [ ] Focus next pane in split — `⌥⇥`
 - [ ] Confirm focus model: a pane becoming first responder updates both `Workspace.activeEntryID` and `GhosttyRuntime.activeSurfaceView`. Multiple panes in the same entry share a runtime — already supported.
@@ -245,8 +245,8 @@ Add the horizontal Niri-style stack. Still one workspace per window.
 
 _Record load-bearing choices here. Format: date · decision · why. Newest on top._
 
-- **2026-04-19 · Phase 1 shortcuts live in a dedicated `ShortcutManager`.** Shortcut definitions are centralized as mutable command bindings instead of being hardcoded into `CormacApp.swift` menus. Menus and keyboard dispatch both resolve through the same registry. _Why:_ Future settings UI can edit bindings without having to rewrite menu construction and event handling in separate places._
-- **2026-04-19 · Phase 2 workspace tabs currently use an in-window top bar fallback instead of a true titlebar accessory.** The app now has one window managing multiple workspaces, visible workspace tabs, empty-state workspaces, and workspace navigation shortcuts, but `NSTitlebarAccessoryViewController` did not render reliably in this shell. _Why:_ A visible, testable workspace switcher is more valuable right now than blocking Phase 2 on AppKit titlebar behavior; the accessory-specific polish can come back later without undoing the underlying workspace architecture._
+- **2026-04-19 · Phase 1 shortcuts live in a dedicated `ShortcutManager`.** Shortcut definitions are centralized as mutable command bindings instead of being hardcoded into `CormacApp.swift` menus. Menus and keyboard dispatch both resolve through the same registry. _Why:_ Future settings UI can edit bindings without having to rewrite menu construction and event handling in separate places.\_
+- **2026-04-19 · Phase 2 workspace tabs currently use an in-window top bar fallback instead of a true titlebar accessory.** The app now has one window managing multiple workspaces, visible workspace tabs, empty-state workspaces, and workspace navigation shortcuts, but `NSTitlebarAccessoryViewController` did not render reliably in this shell. _Why:_ A visible, testable workspace switcher is more valuable right now than blocking Phase 2 on AppKit titlebar behavior; the accessory-specific polish can come back later without undoing the underlying workspace architecture.\_
 - **2026-04-18 · Entry width = fixed per-entry, user-resizable via drag, commit-on-release.** Each entry stores its own width (default 640pt, min 320pt). Drag the right edge of a card to draw a guide line; width + all cards to the right shift only on mouse-up. No live resize while dragging (keeps terminal reflow cheap). _Why:_ Matches Niri's scrollable-tile feel the user referenced; avoids mid-drag reflow of terminal grids.
 
 ---
@@ -273,3 +273,4 @@ _One bullet per working session. Date · what landed · where to pick up._
 - _2026-04-19 · **Phase 1 continued.** Stabilized the horizontal strip container: fixed scroll-to-entry clamping, removed the broken clip-view shift-on-resize path, stopped abusing `EntryContainerView`'s root layer frame, refreshed visible terminal surfaces on horizontal clip-view changes, and routed horizontal trackpad delta into the outer strip by default with `⌥` as the fallback to send X scrolling into Ghostty. Added header controls/status (`▤`, `✕`, running indicator) plus confirm-before-close for live terminal entries. Next: finish the remaining Phase 1 command bindings, especially `⌃⇥` / `⌃⇧⇥` for next/previous entry, then verify the full Phase 1 exit criteria and mark the phase done._
 - _2026-04-19 · **Phase 1 shortcuts centralized.** Added `App/ShortcutManager.swift` as the single registry for strip commands (`⌘T`, `⌘⇧T`, `⌘W`, `⌃⇥`, `⌃⇧⇥`, `⌃⌘←`, `⌃⌘→`). Menus and keyboard dispatch now both route through the same shortcut manager, so a future settings UI can redefine bindings in one place. Smoke-tested via computer-use: app launched, second terminal created, and the new focus-cycle bindings were handled through the shared shortcut path. Next: verify the broader Phase 1 exit criteria and decide whether Phase 1 is complete or whether any remaining polish belongs in Phase 9 instead._
 - _2026-04-19 · **Phase 2 started.** Refactored the window flow so one `WorkspaceWindowController` now owns a `WorkspaceStore` with multiple workspaces instead of one workspace per OS window. Added workspace metadata (`accentColor` via a Codable wrapper), empty-state workspaces with `New Terminal` / `Open Folder…`, workspace commands in `ShortcutManager` (`⌘N`, `⌘⇧W`, `⌘1…9`, `⌘⌥←/→`), and a visible top workspace bar with close/plus controls. Smoke-tested via computer-use: created a second workspace, switched with `⌘1`, `⌘2`, and `⌘⌥←`, and verified the empty-state / terminal workspace swap inside the same window. Next: finish the actual titlebar accessory version of the workspace bar, then add rename/reorder._
+- _2026-04-19 · **Phase 2 rename / reorder / recents.** Rewrote `UI/TabBar/WorkspaceTabBar.swift` with custom `WorkspaceTabView` cells that handle single-click select, double-click inline rename (NSTextField + Return/Esc delegate), and mouse-drag reorder. Added `WorkspaceStore.moveWorkspace(_:to:)` and `renameWorkspace(_:to:)` in `WorkspaceWindowController` so the tab bar routes through the store. Introduced `App/RecentFolders.swift` (UserDefaults-backed, capped at 8) and extended `WorkspaceEmptyStateView` with a Recent folders list; the controller now records folder URLs whenever a workspace is rooted (via `Open Folder…` or a recent click) and refreshes the list across all empty-state views. Remaining Phase 2 polish: titlebar accessory version of the workspace bar, and the clone-repo empty-state card. Next: decide whether to declare Phase 2 ✅ (rollovers to Phase 9 polish) or invest in the titlebar accessory before moving to Phase 3 (vertical splits)._

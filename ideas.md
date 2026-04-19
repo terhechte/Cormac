@@ -1,0 +1,4 @@
+- Search trough claude sessions, current task
+- Use mini model to generate a summary of current executing task
+- AI to generate terminal commands (e.g. ffmpeg command)
+- card types: git diff view, browser, file browser, image / pdf view
