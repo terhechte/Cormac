@@ -155,16 +155,19 @@ final class GhosttySurfaceView: NSView {
     }
 
     override func scrollWheel(with event: NSEvent) {
-        guard let surface else { return }
+        let routeHorizontalToTerminal = event.modifierFlags.contains(.option)
+        let stripDeltaX = routeHorizontalToTerminal ? 0 : event.scrollingDeltaX
+        let terminalDeltaX = routeHorizontalToTerminal ? scaledScrollDelta(event.scrollingDeltaX, event: event) : 0
+        let terminalDeltaY = scaledScrollDelta(event.scrollingDeltaY, event: event)
 
-        var x = event.scrollingDeltaX
-        var y = event.scrollingDeltaY
-        if event.hasPreciseScrollingDeltas {
-            x *= 2
-            y *= 2
+        if abs(stripDeltaX) > 0.01 {
+            scrollEntryStripHorizontally(by: stripDeltaX)
         }
 
-        ghostty_surface_mouse_scroll(surface, x, y, 0)
+        guard let surface else { return }
+        guard abs(terminalDeltaX) > 0.01 || abs(terminalDeltaY) > 0.01 else { return }
+
+        ghostty_surface_mouse_scroll(surface, terminalDeltaX, terminalDeltaY, 0)
     }
 
     override func keyDown(with event: NSEvent) {
@@ -324,5 +327,24 @@ final class GhosttySurfaceView: NSView {
         } else {
             _ = ghostty_surface_key(surface, keyEvent)
         }
+    }
+
+    private func scaledScrollDelta(_ delta: CGFloat, event: NSEvent) -> CGFloat {
+        guard event.hasPreciseScrollingDeltas else { return delta }
+        return delta * 2
+    }
+
+    private func scrollEntryStripHorizontally(by deltaX: CGFloat) {
+        guard let scrollView = enclosingScrollView else { return }
+        let clipView = scrollView.contentView
+        let visible = clipView.documentVisibleRect
+        let documentWidth = scrollView.documentView?.frame.width ?? visible.width
+        let maxOriginX = max(0, documentWidth - visible.width)
+        let targetX = max(0, min(maxOriginX, visible.origin.x - deltaX))
+
+        guard abs(targetX - visible.origin.x) > 0.5 else { return }
+
+        clipView.scroll(to: NSPoint(x: targetX, y: visible.origin.y))
+        scrollView.reflectScrolledClipView(clipView)
     }
 }
