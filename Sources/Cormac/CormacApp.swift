@@ -16,6 +16,7 @@ enum CormacApp {
 private final class AppDelegate: NSObject, NSApplicationDelegate {
     private let runtime = GhosttyRuntime.shared
     private let shortcutManager = ShortcutManager()
+    private let commandPalette = CommandPaletteController()
     private var controllers: [ObjectIdentifier: WorkspaceWindowController] = [:]
     private var observers: [NSObjectProtocol] = []
     private var eventMonitor: Any?
@@ -167,6 +168,12 @@ private final class AppDelegate: NSObject, NSApplicationDelegate {
             action: #selector(handleShortcutMenuItem(_:))
         ))
 
+        viewMenu.addItem(shortcutManager.menuItem(
+            for: .toggleCommandPalette,
+            target: self,
+            action: #selector(handleShortcutMenuItem(_:))
+        ))
+
         let navigateMenuItem = NSMenuItem()
         mainMenu.addItem(navigateMenuItem)
         let navigateMenu = NSMenu(title: "Navigate")
@@ -282,6 +289,19 @@ private final class AppDelegate: NSObject, NSApplicationDelegate {
         performShortcut(command)
     }
 
+    private func showCommandPalette() {
+        let router = CommandRouter(
+            shortcutManager: shortcutManager,
+            controller: activeController(),
+            dispatch: { [weak self] command in
+                MainActor.assumeIsolated {
+                    self?.performShortcut(command)
+                }
+            }
+        )
+        commandPalette.show(router: router, over: NSApp.keyWindow)
+    }
+
     private func performShortcut(_ command: ShortcutCommand) {
         switch command {
         case .newWorkspace:
@@ -340,6 +360,8 @@ private final class AppDelegate: NSObject, NSApplicationDelegate {
             activeController()?.openFileListEntry(nil)
         case .toggleQuickTerminal:
             activeController()?.toggleQuickTerminal(nil)
+        case .toggleCommandPalette:
+            showCommandPalette()
         }
     }
 
