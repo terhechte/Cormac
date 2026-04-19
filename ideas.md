@@ -7,3 +7,4 @@
 - another card type could be AI which uses ACP to provide a nicer experience
 - "Window" card type which shows the underlying desktop / window. sounds stupid but sometimes I need data from an underlying window
 - create a separte project that allows parsing claude, codex, opencode conversations to make this data searchable
+- "Copy" button that can copy the current terminal content and remove ANSI cstuff

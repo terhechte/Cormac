@@ -89,6 +89,12 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate {
         activateWorkspace(store.workspaces[index].id)
     }
 
+    /// Public focus-entry entry-point used by the command palette.
+    func focusEntry(_ entryID: WorkspaceEntry.ID, in workspaceID: Workspace.ID) {
+        activateWorkspace(workspaceID)
+        activateEntry(entryID, paneID: nil, in: workspaceID, scroll: true)
+    }
+
     // MARK: - Command API
 
     @objc func newWorkspace(_ sender: Any?) {
