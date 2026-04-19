@@ -33,6 +33,8 @@ enum ShortcutCommand: String, CaseIterable {
     case closeActivePane
     case focusNextPane
     case openWebViewEntry
+    case openImageEntry
+    case openFileListEntry
 
     var title: String {
         switch self {
@@ -86,12 +88,16 @@ enum ShortcutCommand: String, CaseIterable {
             return "Focus Next Pane"
         case .openWebViewEntry:
             return "Open URL…"
+        case .openImageEntry:
+            return "Open Image or PDF…"
+        case .openFileListEntry:
+            return "Open Folder as List…"
         }
     }
 
     var menuSection: ShortcutMenuSection {
         switch self {
-        case .newWorkspace, .newEntryAfterActive, .newEntryAtEnd, .closeActiveWorkspace, .closeActiveEntry, .openWebViewEntry:
+        case .newWorkspace, .newEntryAfterActive, .newEntryAtEnd, .closeActiveWorkspace, .closeActiveEntry, .openWebViewEntry, .openImageEntry, .openFileListEntry:
             return .file
         case .activateNextWorkspace,
              .activatePreviousWorkspace,
@@ -208,5 +214,7 @@ final class ShortcutManager {
         .closeActivePane: ShortcutBinding(keyEquivalent: "w", modifiers: [.command, .control]),
         .focusNextPane: ShortcutBinding(keyEquivalent: "\t", modifiers: [.option]),
         .openWebViewEntry: ShortcutBinding(keyEquivalent: "l", modifiers: [.command, .shift]),
+        .openImageEntry: ShortcutBinding(keyEquivalent: "i", modifiers: [.command, .shift]),
+        .openFileListEntry: ShortcutBinding(keyEquivalent: "f", modifiers: [.command, .shift]),
     ]
 }

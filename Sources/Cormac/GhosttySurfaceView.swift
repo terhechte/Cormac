@@ -226,9 +226,10 @@ final class GhosttySurfaceView: NSView {
     }
 
     func updateTitle(_ title: String) {
-        let resolved = title.isEmpty ? "Terminal" : title
-        currentTitle = resolved
-        onTitleChange?(resolved)
+        let resolved = EntryContainerView.sanitizedForDisplay(title)
+        let final = resolved.isEmpty ? "Terminal" : resolved
+        currentTitle = final
+        onTitleChange?(final)
     }
 
     func setSurfaceFocus(_ isFocused: Bool) {
