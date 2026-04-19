@@ -116,7 +116,7 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate {
     }
 
     @objc func openWebViewEntry(_ sender: Any?) {
-        promptForWebViewURL()
+        insertNewWebViewEntry(url: nil)
     }
 
     @objc func newEntryAtEnd(_ sender: Any?) {
@@ -301,10 +301,11 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate {
         case atEnd
     }
 
-    func insertNewWebViewEntry(url: URL, position: InsertPosition = .afterActive) {
+    func insertNewWebViewEntry(url: URL?, position: InsertPosition = .afterActive) {
         guard let workspace else { return }
         let workspaceID = workspace.id
-        let newEntry = WorkspaceEntry.webView(url: url)
+        let newEntry: WorkspaceEntry = url.map { WorkspaceEntry.webView(url: $0) } ?? .blankWebView()
+        let focusAddressBar = url == nil
 
         let insertIndex: Int
         switch position {
@@ -342,38 +343,9 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate {
 
         DispatchQueue.main.async { [weak self] in
             self?.activateEntry(newEntry.id, paneID: paneID, in: workspaceID, scroll: true)
-        }
-    }
-
-    private func promptForWebViewURL() {
-        let alert = NSAlert()
-        alert.messageText = "Open URL as webview"
-        alert.informativeText = "Enter a URL. Missing schemes default to https://."
-        alert.addButton(withTitle: "Open")
-        alert.addButton(withTitle: "Cancel")
-
-        let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 320, height: 24))
-        field.placeholderString = "https://example.com"
-        alert.accessoryView = field
-
-        let handle: (NSApplication.ModalResponse) -> Void = { [weak self] response in
-            guard response == .alertFirstButtonReturn else { return }
-            MainActor.assumeIsolated {
-                let text = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
-                guard let url = WebViewContent.resolveURL(from: text) else { return }
-                self?.insertNewWebViewEntry(url: url)
+            if focusAddressBar {
+                (self?.paneContentsByWorkspace[workspaceID]?[paneID] as? WebViewContent)?.focusAddressBar()
             }
-        }
-
-        if let window {
-            alert.beginSheetModal(for: window) { response in
-                handle(response)
-            }
-            DispatchQueue.main.async {
-                alert.window.makeFirstResponder(field)
-            }
-        } else {
-            handle(alert.runModal())
         }
     }
 
@@ -785,12 +757,13 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate {
     }
 
     private func makeWebViewContent(
-        url: URL,
+        url: URL?,
         title: String,
         workspaceID: Workspace.ID,
         entryID: WorkspaceEntry.ID
     ) -> WebViewContent {
-        let content = WebViewContent(initialURL: url, title: title)
+        let loadURL: URL? = (url?.absoluteString == "about:blank") ? nil : url
+        let content = WebViewContent(initialURL: loadURL, title: title)
         content.onTitleChange = { [weak self] newTitle in
             self?.handleEntryTitleChange(newTitle, entryID: entryID, in: workspaceID)
         }

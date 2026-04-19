@@ -47,6 +47,14 @@ struct WorkspaceEntry: Identifiable, Codable, Sendable {
             splitTree: .leaf(UUID())
         )
     }
+
+    static func blankWebView(title: String = "New Web") -> WorkspaceEntry {
+        WorkspaceEntry(
+            title: title,
+            kind: .webView(URL(string: "about:blank")!),
+            splitTree: .leaf(UUID())
+        )
+    }
 }
 
 private extension Comparable {
