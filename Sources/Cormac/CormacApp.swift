@@ -157,6 +157,16 @@ private final class AppDelegate: NSObject, NSApplicationDelegate {
         editMenu.addItem(withTitle: "Copy", action: #selector(GhosttySurfaceView.copy(_:)), keyEquivalent: "c")
         editMenu.addItem(withTitle: "Paste", action: #selector(GhosttySurfaceView.paste(_:)), keyEquivalent: "v")
 
+        let viewMenuItem = NSMenuItem()
+        mainMenu.addItem(viewMenuItem)
+        let viewMenu = NSMenu(title: "View")
+        viewMenuItem.submenu = viewMenu
+        viewMenu.addItem(shortcutManager.menuItem(
+            for: .toggleQuickTerminal,
+            target: self,
+            action: #selector(handleShortcutMenuItem(_:))
+        ))
+
         let navigateMenuItem = NSMenuItem()
         mainMenu.addItem(navigateMenuItem)
         let navigateMenu = NSMenu(title: "Navigate")
@@ -328,6 +338,8 @@ private final class AppDelegate: NSObject, NSApplicationDelegate {
             activeController()?.openImageEntry(nil)
         case .openFileListEntry:
             activeController()?.openFileListEntry(nil)
+        case .toggleQuickTerminal:
+            activeController()?.toggleQuickTerminal(nil)
         }
     }
 
@@ -373,7 +385,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate {
                     return
                 }
                 // Map surface back to owning entry: walk up the view hierarchy
-                // until we hit an EntryContainerView.
+                // until we hit an EntryContainerView or QuickTerminalPanel.
                 var view: NSView? = surfaceView
                 while let current = view {
                     if let container = current as? EntryContainerView {
@@ -381,6 +393,11 @@ private final class AppDelegate: NSObject, NSApplicationDelegate {
                         if let workspaceID = controller?.workspace?.id {
                             controller?.closeEntry(container.entryIdentifier, in: workspaceID)
                         }
+                        return
+                    }
+                    if current is QuickTerminalPanel {
+                        let controller = surfaceView.window?.windowController as? WorkspaceWindowController
+                        controller?.closeQuickTerminal()
                         return
                     }
                     view = current.superview

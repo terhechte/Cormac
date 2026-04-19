@@ -18,6 +18,7 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate {
     private var emptyStateViews: [Workspace.ID: WorkspaceEmptyStateView] = [:]
     private var paneContentsByWorkspace: [Workspace.ID: [PaneID: any WorkspaceEntryContent]] = [:]
     private var containersByWorkspace: [Workspace.ID: [WorkspaceEntry.ID: EntryContainerView]] = [:]
+    private var quickTerminalPanels: [Workspace.ID: QuickTerminalPanel] = [:]
 
     init(runtime: GhosttyRuntime, store: WorkspaceStore) {
         self.runtime = runtime
@@ -168,6 +169,39 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate {
 
     @objc func focusNextPane(_ sender: Any?) {
         focusNextPaneInActiveEntry()
+    }
+
+    @objc func toggleQuickTerminal(_ sender: Any?) {
+        guard let workspace else { return }
+        let willOpen = !workspace.quickTerminal.isOpen
+        store.update(workspace.id) { ws in
+            ws.quickTerminal.isOpen = willOpen
+        }
+
+        if willOpen {
+            let panel = ensureQuickTerminalPanel(for: workspace.id)
+            _ = panel.ensureSurface()
+            DispatchQueue.main.async { [weak self] in
+                self?.quickTerminalPanels[workspace.id]?.focusSurface()
+            }
+        } else {
+            // Panel closes — hand focus back to the workspace's active pane
+            // (which never lost activeEntryID while the quick terminal was
+            // focused, because QuickTerminalPanel isn't in the entry walk).
+            restoreFocusToActiveEntry(in: workspace.id)
+        }
+    }
+
+    /// Called from the surface-close notification handler when the quick
+    /// terminal's process exits (e.g. `exit`). Closes the panel and clears
+    /// its surface so the next open spawns a fresh process.
+    func closeQuickTerminal() {
+        guard let workspaceID = store.activeWorkspaceID else { return }
+        store.update(workspaceID) { ws in
+            ws.quickTerminal.isOpen = false
+        }
+        quickTerminalPanels[workspaceID]?.tearDownSurface()
+        restoreFocusToActiveEntry(in: workspaceID)
     }
 
     // MARK: - Workspace operations
@@ -813,6 +847,73 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate {
             refreshIndices(in: workspaceID)
             updateContainerActivation(in: workspaceID)
         }
+
+        syncQuickTerminalPresentation(for: workspaceID)
+    }
+
+    private func syncQuickTerminalPresentation(for workspaceID: Workspace.ID) {
+        guard let workspace = store.workspace(with: workspaceID),
+              let hostView = hostViews[workspaceID] else { return }
+
+        if workspace.quickTerminal.isOpen {
+            let panel = ensureQuickTerminalPanel(for: workspaceID)
+            _ = panel.ensureSurface()
+            hostView.setBottomPanel(panel, height: CGFloat(workspace.quickTerminal.height))
+        } else {
+            hostView.setBottomPanel(nil, height: 0)
+        }
+    }
+
+    private func ensureQuickTerminalPanel(for workspaceID: Workspace.ID) -> QuickTerminalPanel {
+        if let existing = quickTerminalPanels[workspaceID] {
+            return existing
+        }
+
+        let panel = QuickTerminalPanel(frame: .zero)
+        var configuration = GhosttySurfaceConfiguration()
+        if let folder = store.workspace(with: workspaceID)?.rootFolder {
+            configuration.workingDirectory = folder.path
+        }
+        panel.configure(runtime: runtime, configuration: configuration)
+
+        panel.onResizeLive = { [weak self] newHeight in
+            self?.applyQuickTerminalLiveHeight(newHeight, for: workspaceID)
+        }
+        panel.onResizeCommit = { [weak self] newHeight in
+            self?.commitQuickTerminalHeight(newHeight, for: workspaceID)
+        }
+
+        quickTerminalPanels[workspaceID] = panel
+        return panel
+    }
+
+    private func applyQuickTerminalLiveHeight(_ newHeight: CGFloat, for workspaceID: Workspace.ID) {
+        guard let hostView = hostViews[workspaceID],
+              let panel = quickTerminalPanels[workspaceID] else { return }
+        let clamped = max(
+            CGFloat(QuickTerminalState.minimumHeight),
+            min(CGFloat(QuickTerminalState.maximumHeight), newHeight)
+        )
+        hostView.setBottomPanel(panel, height: clamped)
+    }
+
+    private func commitQuickTerminalHeight(_ newHeight: CGFloat, for workspaceID: Workspace.ID) {
+        let clamped = max(
+            CGFloat(QuickTerminalState.minimumHeight),
+            min(CGFloat(QuickTerminalState.maximumHeight), newHeight)
+        )
+        store.update(workspaceID) { ws in
+            ws.quickTerminal.height = Double(clamped)
+        }
+    }
+
+    private func restoreFocusToActiveEntry(in workspaceID: Workspace.ID) {
+        guard let workspace = store.workspace(with: workspaceID),
+              let entryID = workspace.activeEntryID else { return }
+        let paneID = workspace.activePaneID ?? workspace.entry(with: entryID)?.splitTree.firstPaneID
+        if let paneID {
+            paneContentsByWorkspace[workspaceID]?[paneID]?.makeFirstResponder()
+        }
     }
 
     private func showActiveWorkspaceIfNeeded() {
@@ -1329,6 +1430,7 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate {
         containersByWorkspace.removeValue(forKey: workspaceID)
         stripViews.removeValue(forKey: workspaceID)?.removeFromSuperview()
         emptyStateViews.removeValue(forKey: workspaceID)?.removeFromSuperview()
+        quickTerminalPanels.removeValue(forKey: workspaceID)?.removeFromSuperview()
         hostViews.removeValue(forKey: workspaceID)?.removeFromSuperview()
 
         if displayedWorkspaceID == workspaceID {
@@ -1454,18 +1556,54 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate {
 @MainActor
 private final class WorkspaceContentHostView: NSView {
     private weak var displayedView: NSView?
+    private weak var bottomPanel: NSView?
+    private var bottomPanelHeight: CGFloat = 0
 
     func display(_ view: NSView) {
         guard displayedView !== view else {
-            view.frame = bounds
+            relayoutSubviews()
             return
         }
 
         displayedView?.removeFromSuperview()
-        addSubview(view)
-        view.frame = bounds
-        view.autoresizingMask = [.width, .height]
+        view.autoresizingMask = []
+        addSubview(view, positioned: .below, relativeTo: bottomPanel)
         displayedView = view
+        relayoutSubviews()
+    }
+
+    func setBottomPanel(_ panel: NSView?, height: CGFloat) {
+        if panel !== bottomPanel {
+            bottomPanel?.removeFromSuperview()
+            if let panel {
+                panel.autoresizingMask = []
+                addSubview(panel)
+            }
+            bottomPanel = panel
+        }
+        bottomPanelHeight = max(0, height)
+        relayoutSubviews()
+    }
+
+    override func layout() {
+        super.layout()
+        relayoutSubviews()
+    }
+
+    private func relayoutSubviews() {
+        let contentHeight = bounds.height - (bottomPanel != nil ? bottomPanelHeight : 0)
+        displayedView?.frame = NSRect(
+            x: 0,
+            y: bounds.height - contentHeight,
+            width: bounds.width,
+            height: max(0, contentHeight)
+        )
+        bottomPanel?.frame = NSRect(
+            x: 0,
+            y: 0,
+            width: bounds.width,
+            height: min(bottomPanelHeight, bounds.height)
+        )
     }
 }
 

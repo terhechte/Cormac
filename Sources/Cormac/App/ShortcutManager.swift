@@ -5,6 +5,7 @@ enum ShortcutMenuSection {
     case file
     case navigate
     case split
+    case view
 }
 
 enum ShortcutCommand: String, CaseIterable {
@@ -35,6 +36,7 @@ enum ShortcutCommand: String, CaseIterable {
     case openWebViewEntry
     case openImageEntry
     case openFileListEntry
+    case toggleQuickTerminal
 
     var title: String {
         switch self {
@@ -92,6 +94,8 @@ enum ShortcutCommand: String, CaseIterable {
             return "Open Image or PDF…"
         case .openFileListEntry:
             return "Open Folder as List…"
+        case .toggleQuickTerminal:
+            return "Toggle Quick Terminal"
         }
     }
 
@@ -120,6 +124,8 @@ enum ShortcutCommand: String, CaseIterable {
              .splitPaneHorizontal,
              .closeActivePane:
             return .split
+        case .toggleQuickTerminal:
+            return .view
         }
     }
 }
@@ -216,5 +222,6 @@ final class ShortcutManager {
         .openWebViewEntry: ShortcutBinding(keyEquivalent: "l", modifiers: [.command, .shift]),
         .openImageEntry: ShortcutBinding(keyEquivalent: "i", modifiers: [.command, .shift]),
         .openFileListEntry: ShortcutBinding(keyEquivalent: "f", modifiers: [.command, .shift]),
+        .toggleQuickTerminal: ShortcutBinding(keyEquivalent: "`", modifiers: [.command]),
     ]
 }
