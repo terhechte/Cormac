@@ -1,0 +1,183 @@
+import AppKit
+import WebKit
+
+@MainActor
+final class WebViewContent: NSObject, WorkspaceEntryContent, WKNavigationDelegate {
+    private let containerView = NSView()
+    private let webView: WKWebView
+    private let toolbar = NSView()
+    private let urlField = NSTextField()
+    private let backButton = NSButton(title: "◀", target: nil, action: nil)
+    private let forwardButton = NSButton(title: "▶", target: nil, action: nil)
+    private let reloadButton = NSButton(title: "⟳", target: nil, action: nil)
+
+    private(set) var title: String
+    private var currentURL: URL
+
+    var onTitleChange: ((String) -> Void)?
+    var onBecomeActive: (() -> Void)?
+
+    private var titleObservation: NSKeyValueObservation?
+
+    init(initialURL: URL, title: String = "Web") {
+        let configuration = WKWebViewConfiguration()
+        self.webView = WKWebView(frame: .zero, configuration: configuration)
+        self.title = title.isEmpty ? initialURL.host ?? "Web" : title
+        self.currentURL = initialURL
+        super.init()
+
+        setupViews()
+        webView.navigationDelegate = self
+        titleObservation = webView.observe(\.title, options: [.new]) { [weak self] _, change in
+            guard let self else { return }
+            let newTitle = change.newValue?.flatMap { $0 } ?? ""
+            MainActor.assumeIsolated {
+                self.handlePageTitle(newTitle)
+            }
+        }
+
+        load(initialURL)
+    }
+
+    deinit {
+        titleObservation?.invalidate()
+    }
+
+    private func setupViews() {
+        containerView.autoresizingMask = [.width, .height]
+        containerView.wantsLayer = true
+
+        toolbar.translatesAutoresizingMaskIntoConstraints = false
+        toolbar.wantsLayer = true
+        toolbar.layer?.backgroundColor = NSColor.windowBackgroundColor.withAlphaComponent(0.6).cgColor
+
+        for button in [backButton, forwardButton, reloadButton] {
+            button.bezelStyle = .texturedRounded
+            button.isBordered = false
+            button.font = .systemFont(ofSize: 12, weight: .medium)
+            button.contentTintColor = .secondaryLabelColor
+            button.translatesAutoresizingMaskIntoConstraints = false
+        }
+        backButton.target = self
+        backButton.action = #selector(goBack)
+        forwardButton.target = self
+        forwardButton.action = #selector(goForward)
+        reloadButton.target = self
+        reloadButton.action = #selector(reload)
+
+        urlField.font = .systemFont(ofSize: 12)
+        urlField.bezelStyle = .roundedBezel
+        urlField.focusRingType = .none
+        urlField.target = self
+        urlField.action = #selector(commitURL)
+        urlField.translatesAutoresizingMaskIntoConstraints = false
+        urlField.stringValue = currentURL.absoluteString
+
+        let navStack = NSStackView(views: [backButton, forwardButton, reloadButton, urlField])
+        navStack.orientation = .horizontal
+        navStack.spacing = 6
+        navStack.alignment = .centerY
+        navStack.translatesAutoresizingMaskIntoConstraints = false
+
+        toolbar.addSubview(navStack)
+        containerView.addSubview(toolbar)
+
+        webView.translatesAutoresizingMaskIntoConstraints = false
+        containerView.addSubview(webView)
+
+        NSLayoutConstraint.activate([
+            toolbar.leadingAnchor.constraint(equalTo: containerView.leadingAnchor),
+            toolbar.trailingAnchor.constraint(equalTo: containerView.trailingAnchor),
+            toolbar.topAnchor.constraint(equalTo: containerView.topAnchor),
+            toolbar.heightAnchor.constraint(equalToConstant: 32),
+
+            navStack.leadingAnchor.constraint(equalTo: toolbar.leadingAnchor, constant: 8),
+            navStack.trailingAnchor.constraint(equalTo: toolbar.trailingAnchor, constant: -8),
+            navStack.centerYAnchor.constraint(equalTo: toolbar.centerYAnchor),
+
+            backButton.widthAnchor.constraint(equalToConstant: 24),
+            forwardButton.widthAnchor.constraint(equalToConstant: 24),
+            reloadButton.widthAnchor.constraint(equalToConstant: 24),
+
+            webView.leadingAnchor.constraint(equalTo: containerView.leadingAnchor),
+            webView.trailingAnchor.constraint(equalTo: containerView.trailingAnchor),
+            webView.topAnchor.constraint(equalTo: toolbar.bottomAnchor),
+            webView.bottomAnchor.constraint(equalTo: containerView.bottomAnchor),
+        ])
+    }
+
+    // MARK: - WorkspaceEntryContent
+
+    var view: NSView { containerView }
+
+    var isProcessAlive: Bool { false }
+
+    func makeFirstResponder() {
+        webView.window?.makeFirstResponder(webView)
+    }
+
+    func willClose() {
+        webView.stopLoading()
+    }
+
+    // MARK: - Navigation
+
+    @objc private func goBack() {
+        if webView.canGoBack { webView.goBack() }
+    }
+
+    @objc private func goForward() {
+        if webView.canGoForward { webView.goForward() }
+    }
+
+    @objc private func reload() {
+        webView.reload()
+    }
+
+    @objc private func commitURL() {
+        let text = urlField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return }
+        guard let url = Self.resolveURL(from: text) else { return }
+        load(url)
+    }
+
+    private func load(_ url: URL) {
+        currentURL = url
+        urlField.stringValue = url.absoluteString
+        webView.load(URLRequest(url: url))
+    }
+
+    static func resolveURL(from text: String) -> URL? {
+        if let url = URL(string: text), url.scheme != nil {
+            return url
+        }
+        if text.hasPrefix("/") || text.hasPrefix("~") {
+            let expanded = (text as NSString).expandingTildeInPath
+            return URL(fileURLWithPath: expanded)
+        }
+        if text.contains(".") && !text.contains(" ") {
+            return URL(string: "https://\(text)")
+        }
+        return nil
+    }
+
+    // MARK: - Title observation
+
+    private func handlePageTitle(_ newTitle: String) {
+        let trimmed = newTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, trimmed != title else { return }
+        title = trimmed
+        onTitleChange?(trimmed)
+    }
+
+    // MARK: - WKNavigationDelegate
+
+    nonisolated func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        MainActor.assumeIsolated {
+            if let url = webView.url {
+                self.currentURL = url
+                self.urlField.stringValue = url.absoluteString
+            }
+        }
+    }
+}

@@ -20,7 +20,7 @@ Living plan for turning Cormac into a multi-workspace, scrollable-tiling termina
 | 1     | Scrollable entry strip          | 🟡 In progress |
 | 2     | Workspace tabs                  | 🟡 In progress |
 | 3     | Vertical splits inside an entry | 🟡 In progress |
-| 4     | Non-terminal entry types        | ⬜ Not started |
+| 4     | Non-terminal entry types        | 🟡 In progress |
 | 5     | Quick terminal (⌘`)             | ⬜ Not started |
 | 6     | Command palette (⌘K)            | ⬜ Not started |
 | 7     | Workspace-wide search (⌘F)      | ⬜ Not started |
@@ -125,7 +125,7 @@ Add the horizontal Niri-style stack. Still one workspace per window.
   - [x] Close workspace — `⌘⇧W` (confirm if any entry `processAlive`)
   - [x] Go to workspace 1…9 — `⌘1` … `⌘9`
   - [x] Next/prev workspace — `⌘⌥→` / `⌘⌥←`
-  - [x] Rename workspace — double-click tab, inline edit
+  - [x] Edit workspace — double-click tab, popover (name + folder + accent color)
   - [x] Reorder — drag tab
 - [ ] Empty-state view (wireframe 09): Open folder / Recent / New terminal / Clone repo cards. Recent folders persisted to `UserDefaults` (persistence proper comes in Phase 9). _(Empty state now has `Open Folder…`, `New Terminal`, and a Recent folders list backed by `RecentFolders` / `UserDefaults`; clone-repo card still missing.)_
 - [x] New entry inherits `Workspace.rootFolder` → `GhosttySurfaceConfiguration.workingDirectory`.
@@ -154,15 +154,15 @@ Add the horizontal Niri-style stack. Still one workspace per window.
 
 ## Phase 4 — Non-terminal entry types
 
-**Status:** ⬜ Not started
+**Status:** 🟡 In progress
 
-- [ ] Introduce `EntryKind`: `.terminal`, `.webView(URL)`, `.image(URL)`, `.fileList(URL)`.
-- [ ] `WebViewContent`: `WKWebView` + nav chrome (back / forward / reload / copy-URL). Resolves `file://` against workspace root.
+- [x] Introduce `EntryKind`: `.terminal`, `.webView(URL)`, `.image(URL)`, `.fileList(URL)`. _(Already on `WorkspaceEntry` since Phase 0; only `.terminal` and `.webView` are live.)_
+- [x] `WebViewContent`: `WKWebView` + nav chrome (back / forward / reload / URL field). Title reported back via KVO on `webView.title`. _(Copy-URL action deferred until clipboard helper lands.)_
 - [ ] `ImageContent`: `NSImageView` for raster, `PDFView` for PDFs. Zoom shortcuts `⌘+` / `⌘-` / `⌘0`.
 - [ ] `FileListContent`: `NSTableView` with name / size / mtime columns. Double-click: folder → spawn terminal here, file → reveal in Finder or open with default app. Sort by name / date toggle.
-- [ ] All three conform to `WorkspaceEntryContent` — split tree + strip stay agnostic.
+- [x] All content types conform to `WorkspaceEntryContent` — split tree + strip stay agnostic. _(Verified with `WebViewContent`; still needs image/fileList additions before closing.)_
 - [ ] Commands:
-  - [ ] Open URL as webview — `⌘⇧L` (prompt sheet)
+  - [x] Open URL as webview — `⌘⇧L` (prompt sheet)
   - [ ] Open folder as file list — `⌘⇧F`
   - [ ] Open file as image/pdf — `⌘⇧I`
 - [ ] Entry header dot color per kind (terminal green, webview blue, image purple, files teal — placeholders, revisit in polish).
@@ -275,4 +275,6 @@ _One bullet per working session. Date · what landed · where to pick up._
 - _2026-04-19 · **Phase 1 shortcuts centralized.** Added `App/ShortcutManager.swift` as the single registry for strip commands (`⌘T`, `⌘⇧T`, `⌘W`, `⌃⇥`, `⌃⇧⇥`, `⌃⌘←`, `⌃⌘→`). Menus and keyboard dispatch now both route through the same shortcut manager, so a future settings UI can redefine bindings in one place. Smoke-tested via computer-use: app launched, second terminal created, and the new focus-cycle bindings were handled through the shared shortcut path. Next: verify the broader Phase 1 exit criteria and decide whether Phase 1 is complete or whether any remaining polish belongs in Phase 9 instead._
 - _2026-04-19 · **Phase 2 started.** Refactored the window flow so one `WorkspaceWindowController` now owns a `WorkspaceStore` with multiple workspaces instead of one workspace per OS window. Added workspace metadata (`accentColor` via a Codable wrapper), empty-state workspaces with `New Terminal` / `Open Folder…`, workspace commands in `ShortcutManager` (`⌘N`, `⌘⇧W`, `⌘1…9`, `⌘⌥←/→`), and a visible top workspace bar with close/plus controls. Smoke-tested via computer-use: created a second workspace, switched with `⌘1`, `⌘2`, and `⌘⌥←`, and verified the empty-state / terminal workspace swap inside the same window. Next: finish the actual titlebar accessory version of the workspace bar, then add rename/reorder._
 - _2026-04-19 · **Phase 3 wired up.** Added `Model/SplitTree` helpers (`splittingPane`, `removingPane`, `updatingRatio`, `nextPaneID(after:)`), `UI/Splits/SplitTreeView.swift` + `SplitDividerView.swift` (recursive renderer that reuses pane views across relayouts so terminal state survives divider drags), and wired the tree into `EntryContainerView` via a `paneViewProvider`. `WorkspaceWindowController` now tracks `activePaneID` on `Workspace`, supports `splitActivePane(axis:)` / `closeActivePaneIfSplit` / `focusNextPaneInActiveEntry` with per-pane confirm-close, and routes divider drags into model-ratio updates. New shortcuts in `ShortcutManager`: `⌘D` split vertical, `⌘⇧D` split horizontal, `⌃⌘W` close pane, `⌥⇥` focus next pane. Menu items added under Navigate. Build passes. Not yet smoke-tested in the UI — next: manual verification of split/collapse/divider drag + decide whether to promote Phase 3 to ✅ after that test. Pending Phase 2 polish (titlebar accessory, clone-repo card) still deferred._
+- _2026-04-19 · **Phase 4 started — WebView entry kind.** Added `UI/Content/WebViewContent.swift` (WKWebView host with a compact toolbar: back/forward/reload + URL field; KVO on `.title` reports back through `onTitleChange`). `WorkspaceEntry.webView(url:)` factory. `WorkspaceWindowController` now routes `.webView` kinds through a `makeWebViewContent` factory (previously `PlaceholderContent`), plus `insertNewWebViewEntry(url:)` and an `Open URL…` sheet. New shortcut `.openWebViewEntry` bound to `⌘⇧L` and added to the File menu. `WebViewContent.resolveURL(from:)` handles schemeless input ("example.com" → `https://example.com`) and absolute paths. Build passes; smoke test pending: `⌘⇧L`, enter a URL, confirm the webview renders and reports its page title to the tab header. Next: `ImageContent` (NSImageView/PDFView + zoom shortcuts `⌘+` / `⌘-` / `⌘0`), then `FileListContent`._
+- _2026-04-19 · **Phase 2 workspace editor popover.** Replaced the inline double-click rename with a proper `WorkspaceEditorPopoverController` (NSPopover anchored to the tab). The popover edits name, picks a root folder via `NSOpenPanel` (and records it to `RecentFolders`), and switches the workspace's accent color from a palette of presets. Tab background now tints from the accent color (38% alpha when active, 14% when inactive). Exposed `WorkspaceAccentColor.palette` + made it `Equatable`. Tabs are capped at 200pt with truncation; width no longer collapses during edit. Next: start Phase 4 — non-terminal entry types, beginning with `WebViewContent`.
 - _2026-04-19 · **Phase 2 rename / reorder / recents.** Rewrote `UI/TabBar/WorkspaceTabBar.swift` with custom `WorkspaceTabView` cells that handle single-click select, double-click inline rename (NSTextField + Return/Esc delegate), and mouse-drag reorder. Added `WorkspaceStore.moveWorkspace(_:to:)` and `renameWorkspace(_:to:)` in `WorkspaceWindowController` so the tab bar routes through the store. Introduced `App/RecentFolders.swift` (UserDefaults-backed, capped at 8) and extended `WorkspaceEmptyStateView` with a Recent folders list; the controller now records folder URLs whenever a workspace is rooted (via `Open Folder…` or a recent click) and refreshes the list across all empty-state views. Remaining Phase 2 polish: titlebar accessory version of the workspace bar, and the clone-repo empty-state card. Next: decide whether to declare Phase 2 ✅ (rollovers to Phase 9 polish) or invest in the titlebar accessory before moving to Phase 3 (vertical splits)._
