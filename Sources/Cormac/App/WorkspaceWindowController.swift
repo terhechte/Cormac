@@ -115,6 +115,10 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate {
         insertNewTerminalEntry(position: .afterActive)
     }
 
+    @objc func openWebViewEntry(_ sender: Any?) {
+        promptForWebViewURL()
+    }
+
     @objc func newEntryAtEnd(_ sender: Any?) {
         insertNewTerminalEntry(position: .atEnd)
     }
@@ -295,6 +299,82 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate {
     enum InsertPosition {
         case afterActive
         case atEnd
+    }
+
+    func insertNewWebViewEntry(url: URL, position: InsertPosition = .afterActive) {
+        guard let workspace else { return }
+        let workspaceID = workspace.id
+        let newEntry = WorkspaceEntry.webView(url: url)
+
+        let insertIndex: Int
+        switch position {
+        case .afterActive:
+            if let activeEntryID = workspace.activeEntryID,
+               let index = workspace.entries.firstIndex(where: { $0.id == activeEntryID }) {
+                insertIndex = index + 1
+            } else {
+                insertIndex = workspace.entries.count
+            }
+        case .atEnd:
+            insertIndex = workspace.entries.count
+        }
+
+        store.update(workspaceID) { workspace in
+            workspace.entries.insert(newEntry, at: insertIndex)
+            workspace.activeEntryID = newEntry.id
+        }
+
+        let paneID = newEntry.splitTree.firstPaneID
+        let content = makeWebViewContent(url: url, title: newEntry.title, workspaceID: workspaceID, entryID: newEntry.id)
+        setPaneContent(content, paneID: paneID, in: workspaceID)
+
+        let container = makeContainerView(for: newEntry, workspaceID: workspaceID)
+        setContainer(container, for: newEntry.id, in: workspaceID)
+        container.setTree(newEntry.splitTree)
+        ensureStripView(for: workspaceID).stripContent.addContainer(container, at: insertIndex)
+
+        store.update(workspaceID) { workspace in
+            workspace.activePaneID = paneID
+        }
+
+        refreshIndices(in: workspaceID)
+        syncWorkspacePresentation(for: workspaceID)
+
+        DispatchQueue.main.async { [weak self] in
+            self?.activateEntry(newEntry.id, paneID: paneID, in: workspaceID, scroll: true)
+        }
+    }
+
+    private func promptForWebViewURL() {
+        let alert = NSAlert()
+        alert.messageText = "Open URL as webview"
+        alert.informativeText = "Enter a URL. Missing schemes default to https://."
+        alert.addButton(withTitle: "Open")
+        alert.addButton(withTitle: "Cancel")
+
+        let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 320, height: 24))
+        field.placeholderString = "https://example.com"
+        alert.accessoryView = field
+
+        let handle: (NSApplication.ModalResponse) -> Void = { [weak self] response in
+            guard response == .alertFirstButtonReturn else { return }
+            MainActor.assumeIsolated {
+                let text = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard let url = WebViewContent.resolveURL(from: text) else { return }
+                self?.insertNewWebViewEntry(url: url)
+            }
+        }
+
+        if let window {
+            alert.beginSheetModal(for: window) { response in
+                handle(response)
+            }
+            DispatchQueue.main.async {
+                alert.window.makeFirstResponder(field)
+            }
+        } else {
+            handle(alert.runModal())
+        }
     }
 
     func insertNewTerminalEntry(position: InsertPosition, inheritedConfiguration: GhosttySurfaceConfiguration? = nil) {
@@ -667,7 +747,9 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate {
                             configuration.workingDirectory = rootFolder.path
                         }
                         content = makeTerminalContent(configuration: configuration, workspaceID: workspaceID, paneID: paneID, entryID: entry.id)
-                    case .webView, .image, .fileList:
+                    case .webView(let url):
+                        content = makeWebViewContent(url: url, title: entry.title, workspaceID: workspaceID, entryID: entry.id)
+                    case .image, .fileList:
                         content = PlaceholderContent(title: entry.title, message: "Not implemented yet")
                     }
                     setPaneContent(content, paneID: paneID, in: workspaceID)
@@ -700,6 +782,32 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate {
             self?.activateEntry(entryID, paneID: paneID, in: workspaceID, scroll: false)
         }
         return content
+    }
+
+    private func makeWebViewContent(
+        url: URL,
+        title: String,
+        workspaceID: Workspace.ID,
+        entryID: WorkspaceEntry.ID
+    ) -> WebViewContent {
+        let content = WebViewContent(initialURL: url, title: title)
+        content.onTitleChange = { [weak self] newTitle in
+            self?.handleEntryTitleChange(newTitle, entryID: entryID, in: workspaceID)
+        }
+        content.onBecomeActive = { [weak self] in
+            self?.activateEntry(entryID, paneID: nil, in: workspaceID, scroll: false)
+        }
+        return content
+    }
+
+    private func handleEntryTitleChange(_ newTitle: String, entryID: WorkspaceEntry.ID, in workspaceID: Workspace.ID) {
+        store.update(workspaceID) { workspace in
+            guard let index = workspace.entries.firstIndex(where: { $0.id == entryID }) else { return }
+            guard workspace.entries[index].title != newTitle else { return }
+            workspace.entries[index].title = newTitle
+        }
+        containersByWorkspace[workspaceID]?[entryID]?.updateTitle(newTitle)
+        updateWindowTitleForActiveEntry()
     }
 
     private func handlePaneTitleChange(_ newTitle: String, entryID: WorkspaceEntry.ID, paneID: PaneID, in workspaceID: Workspace.ID) {

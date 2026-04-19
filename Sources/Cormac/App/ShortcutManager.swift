@@ -32,6 +32,7 @@ enum ShortcutCommand: String, CaseIterable {
     case splitPaneHorizontal
     case closeActivePane
     case focusNextPane
+    case openWebViewEntry
 
     var title: String {
         switch self {
@@ -83,12 +84,14 @@ enum ShortcutCommand: String, CaseIterable {
             return "Close Pane"
         case .focusNextPane:
             return "Focus Next Pane"
+        case .openWebViewEntry:
+            return "Open URL…"
         }
     }
 
     var menuSection: ShortcutMenuSection {
         switch self {
-        case .newWorkspace, .newEntryAfterActive, .newEntryAtEnd, .closeActiveWorkspace, .closeActiveEntry:
+        case .newWorkspace, .newEntryAfterActive, .newEntryAtEnd, .closeActiveWorkspace, .closeActiveEntry, .openWebViewEntry:
             return .file
         case .activateNextWorkspace,
              .activatePreviousWorkspace,
@@ -204,5 +207,6 @@ final class ShortcutManager {
         .splitPaneHorizontal: ShortcutBinding(keyEquivalent: "d", modifiers: [.command, .shift]),
         .closeActivePane: ShortcutBinding(keyEquivalent: "w", modifiers: [.command, .control]),
         .focusNextPane: ShortcutBinding(keyEquivalent: "\t", modifiers: [.option]),
+        .openWebViewEntry: ShortcutBinding(keyEquivalent: "l", modifiers: [.command, .shift]),
     ]
 }

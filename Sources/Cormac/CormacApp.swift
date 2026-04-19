@@ -118,6 +118,12 @@ private final class AppDelegate: NSObject, NSApplicationDelegate {
             action: #selector(handleShortcutMenuItem(_:))
         ))
 
+        fileMenu.addItem(shortcutManager.menuItem(
+            for: .openWebViewEntry,
+            target: self,
+            action: #selector(handleShortcutMenuItem(_:))
+        ))
+
         fileMenu.addItem(.separator())
 
         fileMenu.addItem(shortcutManager.menuItem(
@@ -304,6 +310,8 @@ private final class AppDelegate: NSObject, NSApplicationDelegate {
             activeController()?.closeActivePane(nil)
         case .focusNextPane:
             activeController()?.focusNextPane(nil)
+        case .openWebViewEntry:
+            activeController()?.openWebViewEntry(nil)
         }
     }
 
