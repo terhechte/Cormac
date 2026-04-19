@@ -135,8 +135,22 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate {
 
     func closeEntry(_ entryID: WorkspaceEntry.ID) {
         guard let workspace, let entry = workspace.entry(with: entryID) else { return }
-
         let paneIDs = entry.splitTree.allPaneIDs()
+        let shouldConfirmClose = paneIDs.contains { paneID in
+            paneContents[paneID]?.isProcessAlive == true
+        }
+
+        if shouldConfirmClose {
+            confirmCloseEntry(entryID)
+            return
+        }
+
+        performCloseEntry(entryID, entry: entry)
+    }
+
+    private func performCloseEntry(_ entryID: WorkspaceEntry.ID, entry: WorkspaceEntry) {
+        let paneIDs = entry.splitTree.allPaneIDs()
+
         for paneID in paneIDs {
             if let content = paneContents.removeValue(forKey: paneID) {
                 content.willClose()
@@ -168,6 +182,28 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate {
             activateEntry(fallbackID, scroll: true)
         } else {
             window?.performClose(nil)
+        }
+    }
+
+    private func confirmCloseEntry(_ entryID: WorkspaceEntry.ID) {
+        guard let workspace, let entry = workspace.entry(with: entryID) else { return }
+
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = "Close terminal?"
+        alert.informativeText = "This entry still has a running terminal process. Closing it may terminate that process."
+        alert.addButton(withTitle: "Close Entry")
+        alert.addButton(withTitle: "Cancel")
+
+        if let window {
+            alert.beginSheetModal(for: window) { [weak self] response in
+                guard response == .alertFirstButtonReturn else { return }
+                MainActor.assumeIsolated {
+                    self?.performCloseEntry(entryID, entry: entry)
+                }
+            }
+        } else if alert.runModal() == .alertFirstButtonReturn {
+            performCloseEntry(entryID, entry: entry)
         }
     }
 
@@ -344,6 +380,12 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate {
         }
         container.onActivate = { [weak self] in
             self?.activateEntry(entry.id, scroll: false)
+        }
+        container.onSplitRequest = {
+            NSSound.beep()
+        }
+        container.onCloseRequest = { [weak self] in
+            self?.closeEntry(entry.id)
         }
 
         return container

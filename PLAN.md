@@ -91,23 +91,23 @@ Refactor only. The window should look and behave exactly like today after this p
 
 ## Phase 1 — Scrollable entry strip
 
-**Status:** ⬜ Not started
+**Status:** 🟡 In progress
 
 Add the horizontal Niri-style stack. Still one workspace per window.
 
-- [ ] `EntryStripView`: horizontal `NSScrollView` hosting a flipped container view that lays out `EntryContainerView` instances side-by-side. Entry width configurable (default 640pt) with a minimum (e.g. 320pt).
-- [ ] `EntryContainerView`: header row (colored dot by kind, title, `▤` split button, `✕` close button, running indicator) + content area filling the rest.
-- [ ] Active-entry tracking: `Workspace.activeEntryID` is derived from first responder. Mirror the pattern from `GhosttyRuntime.activate(surfaceView:)`.
-- [ ] Scroll active entry into view on focus change (animated; `NSAnimationContext`).
+- [x] `EntryStripView`: horizontal `NSScrollView` hosting a flipped container view that lays out `EntryContainerView` instances side-by-side. Entry width configurable (default 640pt) with a minimum (e.g. 320pt).
+- [x] `EntryContainerView`: header row (colored dot by kind, title, `▤` split button, `✕` close button, running indicator) + content area filling the rest. *(Split button is placeholder for now and beeps until Phase 3 lands.)*
+- [x] Active-entry tracking: `Workspace.activeEntryID` is derived from first responder. Mirror the pattern from `GhosttyRuntime.activate(surfaceView:)`.
+- [x] Scroll active entry into view on focus change (animated; `NSAnimationContext`).
 - [ ] Commands (initially menu + keybind, no palette yet):
-  - [ ] New terminal after active — `⌘T`
-  - [ ] New terminal at end of strip — `⌘⇧T`
-  - [ ] Close active entry — `⌘W` (confirm if `ghostty_surface_needs_confirm_quit` true)
-  - [ ] Focus next entry — `⌃⇥`
-  - [ ] Focus previous entry — `⌃⇧⇥`
-  - [ ] Move active entry left/right — `⌃⌘←` / `⌃⌘→`
-- [ ] Rewire `ghosttyNewTab` notification → insert new entry after active (in current workspace). `ghosttyNewWindow` still creates a new OS window.
-- [ ] Entry header shows Ghostty-reported title (already flows through `updateTitle`).
+  - [x] New terminal after active — `⌘T`
+  - [x] New terminal at end of strip — `⌘⇧T`
+  - [x] Close active entry — `⌘W` (confirm if `ghostty_surface_needs_confirm_quit` true)
+  - [x] Focus next entry — `⌃⇥`
+  - [x] Focus previous entry — `⌃⇧⇥`
+  - [x] Move active entry left/right — `⌃⌘←` / `⌃⌘→`
+- [x] Rewire `ghosttyNewTab` notification → insert new entry after active (in current workspace). `ghosttyNewWindow` still creates a new OS window.
+- [x] Entry header shows Ghostty-reported title (already flows through `updateTitle`).
 
 **Exit criteria:** Open 5 terminals side-by-side; scroll through them; new/close/reorder works from keyboard; focus cleanly moves the Ghostty active surface.
 
@@ -245,6 +245,7 @@ Add the horizontal Niri-style stack. Still one workspace per window.
 
 _Record load-bearing choices here. Format: date · decision · why. Newest on top._
 
+- **2026-04-19 · Phase 1 shortcuts live in a dedicated `ShortcutManager`.** Shortcut definitions are centralized as mutable command bindings instead of being hardcoded into `CormacApp.swift` menus. Menus and keyboard dispatch both resolve through the same registry. _Why:_ Future settings UI can edit bindings without having to rewrite menu construction and event handling in separate places._
 - **2026-04-18 · Entry width = fixed per-entry, user-resizable via drag, commit-on-release.** Each entry stores its own width (default 640pt, min 320pt). Drag the right edge of a card to draw a guide line; width + all cards to the right shift only on mouse-up. No live resize while dragging (keeps terminal reflow cheap). _Why:_ Matches Niri's scrollable-tile feel the user referenced; avoids mid-drag reflow of terminal grids.
 
 ---
@@ -268,3 +269,5 @@ _One bullet per working session. Date · what landed · where to pick up._
 
 - _2026-04-18 · PLAN.md created. No code changes. Next: start Phase 0 scaffold, beginning with `Model/Workspace.swift` + `Model/WorkspaceEntry.swift` + `Model/SplitTree.swift`._
 - _2026-04-18 · **Phase 0 complete.** Added `Model/{Workspace,WorkspaceEntry,SplitTree,WorkspaceStore}.swift`, `UI/Content/{WorkspaceEntryContent,TerminalContent}.swift`, `App/WorkspaceWindowController.swift`; slimmed `CormacApp.swift` to bootstrap + `AppDelegate` that creates one `Workspace.withOneTerminal()` and presents it via the controller. Ghostty notification handlers still live in `AppDelegate` (ok for now — they're the central dispatcher until Phase 6's `CommandRouter`). `SplitTree` uses `leaf(PaneID)` + `split(axis, [Child])`; Phase 0 only uses `.leaf`. Non-terminal kinds route to a private `PlaceholderContent` so the switch is exhaustive. Smoke-tested via computer-use: window opens, fish starts, `echo phase-0-ok && uname` prints, `exit` closes window and terminates app. Next: start Phase 1 — begin with `UI/Strip/EntryStripView.swift` + `EntryContainerView.swift` and wire `⌘T` to insert a new entry after active._
+- _2026-04-19 · **Phase 1 continued.** Stabilized the horizontal strip container: fixed scroll-to-entry clamping, removed the broken clip-view shift-on-resize path, stopped abusing `EntryContainerView`'s root layer frame, refreshed visible terminal surfaces on horizontal clip-view changes, and routed horizontal trackpad delta into the outer strip by default with `⌥` as the fallback to send X scrolling into Ghostty. Added header controls/status (`▤`, `✕`, running indicator) plus confirm-before-close for live terminal entries. Next: finish the remaining Phase 1 command bindings, especially `⌃⇥` / `⌃⇧⇥` for next/previous entry, then verify the full Phase 1 exit criteria and mark the phase done._
+- _2026-04-19 · **Phase 1 shortcuts centralized.** Added `App/ShortcutManager.swift` as the single registry for strip commands (`⌘T`, `⌘⇧T`, `⌘W`, `⌃⇥`, `⌃⇧⇥`, `⌃⌘←`, `⌃⌘→`). Menus and keyboard dispatch now both route through the same shortcut manager, so a future settings UI can redefine bindings in one place. Smoke-tested via computer-use: app launched, second terminal created, and the new focus-cycle bindings were handled through the shared shortcut path. Next: verify the broader Phase 1 exit criteria and decide whether Phase 1 is complete or whether any remaining polish belongs in Phase 9 instead._

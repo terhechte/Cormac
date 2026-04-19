@@ -16,11 +16,14 @@ enum CormacApp {
 private final class AppDelegate: NSObject, NSApplicationDelegate {
     private let runtime = GhosttyRuntime.shared
     private let store = WorkspaceStore()
+    private let shortcutManager = ShortcutManager()
     private var controllers: [Workspace.ID: WorkspaceWindowController] = [:]
     private var observers: [NSObjectProtocol] = []
+    private var eventMonitor: Any?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         configureMenus()
+        installShortcutMonitor()
         installGhosttyActionObservers()
         openInitialWindow()
         NSApp.activate(ignoringOtherApps: true)
@@ -32,6 +35,9 @@ private final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationWillTerminate(_ notification: Notification) {
         observers.forEach(NotificationCenter.default.removeObserver)
+        if let eventMonitor {
+            NSEvent.removeMonitor(eventMonitor)
+        }
     }
 
     private func openInitialWindow(configuration: GhosttySurfaceConfiguration = GhosttySurfaceConfiguration()) {
@@ -92,37 +98,25 @@ private final class AppDelegate: NSObject, NSApplicationDelegate {
         let fileMenu = NSMenu(title: "File")
         fileMenuItem.submenu = fileMenu
 
-        fileMenu.addItem({
-            let item = NSMenuItem(
-                title: "New Terminal",
-                action: #selector(WorkspaceWindowController.newEntryAfterActive(_:)),
-                keyEquivalent: "t"
-            )
-            item.keyEquivalentModifierMask = [.command]
-            return item
-        }())
+        fileMenu.addItem(shortcutManager.menuItem(
+            for: .newEntryAfterActive,
+            target: self,
+            action: #selector(handleShortcutMenuItem(_:))
+        ))
 
-        fileMenu.addItem({
-            let item = NSMenuItem(
-                title: "New Terminal at End",
-                action: #selector(WorkspaceWindowController.newEntryAtEnd(_:)),
-                keyEquivalent: "t"
-            )
-            item.keyEquivalentModifierMask = [.command, .shift]
-            return item
-        }())
+        fileMenu.addItem(shortcutManager.menuItem(
+            for: .newEntryAtEnd,
+            target: self,
+            action: #selector(handleShortcutMenuItem(_:))
+        ))
 
         fileMenu.addItem(.separator())
 
-        fileMenu.addItem({
-            let item = NSMenuItem(
-                title: "Close Entry",
-                action: #selector(WorkspaceWindowController.closeActiveEntry(_:)),
-                keyEquivalent: "w"
-            )
-            item.keyEquivalentModifierMask = [.command]
-            return item
-        }())
+        fileMenu.addItem(shortcutManager.menuItem(
+            for: .closeActiveEntry,
+            target: self,
+            action: #selector(handleShortcutMenuItem(_:))
+        ))
 
         let editMenuItem = NSMenuItem()
         mainMenu.addItem(editMenuItem)
@@ -136,47 +130,71 @@ private final class AppDelegate: NSObject, NSApplicationDelegate {
         let navigateMenu = NSMenu(title: "Navigate")
         navigateMenuItem.submenu = navigateMenu
 
-        navigateMenu.addItem({
-            let item = NSMenuItem(
-                title: "Focus Next Entry",
-                action: #selector(WorkspaceWindowController.focusNextEntry(_:)),
-                keyEquivalent: "]"
-            )
-            item.keyEquivalentModifierMask = [.command, .shift]
-            return item
-        }())
+        navigateMenu.addItem(shortcutManager.menuItem(
+            for: .focusNextEntry,
+            target: self,
+            action: #selector(handleShortcutMenuItem(_:))
+        ))
 
-        navigateMenu.addItem({
-            let item = NSMenuItem(
-                title: "Focus Previous Entry",
-                action: #selector(WorkspaceWindowController.focusPreviousEntry(_:)),
-                keyEquivalent: "["
-            )
-            item.keyEquivalentModifierMask = [.command, .shift]
-            return item
-        }())
+        navigateMenu.addItem(shortcutManager.menuItem(
+            for: .focusPreviousEntry,
+            target: self,
+            action: #selector(handleShortcutMenuItem(_:))
+        ))
 
         navigateMenu.addItem(.separator())
 
-        navigateMenu.addItem({
-            let item = NSMenuItem(
-                title: "Move Entry Right",
-                action: #selector(WorkspaceWindowController.moveActiveEntryRight(_:)),
-                keyEquivalent: String(NSEvent.SpecialKey.rightArrow.unicodeScalar)
-            )
-            item.keyEquivalentModifierMask = [.command, .control]
-            return item
-        }())
+        navigateMenu.addItem(shortcutManager.menuItem(
+            for: .moveActiveEntryRight,
+            target: self,
+            action: #selector(handleShortcutMenuItem(_:))
+        ))
 
-        navigateMenu.addItem({
-            let item = NSMenuItem(
-                title: "Move Entry Left",
-                action: #selector(WorkspaceWindowController.moveActiveEntryLeft(_:)),
-                keyEquivalent: String(NSEvent.SpecialKey.leftArrow.unicodeScalar)
-            )
-            item.keyEquivalentModifierMask = [.command, .control]
-            return item
-        }())
+        navigateMenu.addItem(shortcutManager.menuItem(
+            for: .moveActiveEntryLeft,
+            target: self,
+            action: #selector(handleShortcutMenuItem(_:))
+        ))
+    }
+
+    private func installShortcutMonitor() {
+        eventMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            guard let self, let command = self.shortcutManager.command(for: event) else {
+                return event
+            }
+
+            MainActor.assumeIsolated {
+                self.performShortcut(command)
+            }
+            return nil
+        }
+    }
+
+    @objc private func handleShortcutMenuItem(_ sender: NSMenuItem) {
+        guard let rawValue = sender.representedObject as? String,
+              let command = ShortcutCommand(rawValue: rawValue) else {
+            return
+        }
+        performShortcut(command)
+    }
+
+    private func performShortcut(_ command: ShortcutCommand) {
+        switch command {
+        case .newEntryAfterActive:
+            activeController()?.newEntryAfterActive(nil)
+        case .newEntryAtEnd:
+            activeController()?.newEntryAtEnd(nil)
+        case .closeActiveEntry:
+            activeController()?.closeActiveEntry(nil)
+        case .focusNextEntry:
+            activeController()?.focusNextEntry(nil)
+        case .focusPreviousEntry:
+            activeController()?.focusPreviousEntry(nil)
+        case .moveActiveEntryRight:
+            activeController()?.moveActiveEntryRight(nil)
+        case .moveActiveEntryLeft:
+            activeController()?.moveActiveEntryLeft(nil)
+        }
     }
 
     // MARK: - Ghostty notifications
