@@ -21,6 +21,7 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate {
     private var paneContentsByWorkspace: [Workspace.ID: [PaneID: any WorkspaceEntryContent]] = [:]
     private var containersByWorkspace: [Workspace.ID: [WorkspaceEntry.ID: EntryContainerView]] = [:]
     private var quickTerminalPanels: [Workspace.ID: QuickTerminalPanel] = [:]
+    private var historyWindows: [WorkspaceEntry.ID: PaneHistoryWindowController] = [:]
 
     private let minimapOverlay = MinimapOverlayView()
     private let minimapHoverEdge = MinimapHoverEdgeView()
@@ -274,6 +275,35 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate {
             ))
         }
         return out
+    }
+
+    /// Read every live terminal pane's full scrollback and stash it into
+    /// `Workspace.paneHistories`. Called once from the app's terminate hook
+    /// — never on every debounced save, so a freshly-restored (still-empty)
+    /// session can't clobber meaningful history from the previous run.
+    func captureAllPaneHistories() {
+        for workspace in store.workspaces {
+            guard let panes = paneContentsByWorkspace[workspace.id] else { continue }
+            var captured: [PaneHistory] = []
+            for entry in workspace.entries {
+                for paneID in entry.splitTree.allPaneIDs() {
+                    guard let terminal = panes[paneID] as? TerminalContent else { continue }
+                    guard let text = terminal.surfaceView.readFullScreenText(),
+                          !text.isEmpty else { continue }
+                    captured.append(PaneHistory(paneID: paneID, text: text))
+                }
+            }
+            // Preserve existing history for panes we couldn't read (e.g. the
+            // user never opened that workspace this session so its surface
+            // was never materialized). Only overwrite per-pane on a
+            // successful read.
+            let capturedIDs = Set(captured.map(\.paneID))
+            let preserved = workspace.paneHistories.filter { !capturedIDs.contains($0.paneID) }
+            let merged = captured + preserved
+            store.update(workspace.id) { ws in
+                ws.paneHistories = merged
+            }
+        }
     }
 
     private func snapshotTerminals(in workspace: Workspace) -> [TerminalSurfaceSnapshot] {
@@ -843,10 +873,16 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate {
             stripViews[workspaceID]?.stripContent.removeContainer(container)
         }
 
+        if let historyWindow = historyWindows.removeValue(forKey: entryID) {
+            historyWindow.close()
+        }
+
         var fallbackEntryID: WorkspaceEntry.ID?
+        let removedPaneIDs = Set(paneIDs)
         store.update(workspaceID) { workspace in
             let removedIndex = workspace.entries.firstIndex(where: { $0.id == entryID })
             workspace.entries.removeAll(where: { $0.id == entryID })
+            workspace.paneHistories.removeAll { removedPaneIDs.contains($0.paneID) }
 
             if workspace.activeEntryID == entryID {
                 if let removedIndex, !workspace.entries.isEmpty {
@@ -1239,6 +1275,8 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate {
                 stripViews[workspaceID]?.stripContent.addContainer(container)
                 refreshRunningIndicator(entryID: entry.id, in: workspaceID)
             }
+            containersByWorkspace[workspaceID]?[entry.id]?
+                .setHasHistory(entryHasHistory(entry.id, in: workspaceID))
         }
 
         refreshIndices(in: workspaceID)
@@ -1379,8 +1417,59 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate {
         container.onCloseRequest = { [weak self] in
             self?.closeEntry(entry.id, in: workspaceID)
         }
+        container.onHistoryRequest = { [weak self] in
+            self?.showHistory(for: entry.id, in: workspaceID)
+        }
 
         return container
+    }
+
+    private func entryHasHistory(_ entryID: WorkspaceEntry.ID, in workspaceID: Workspace.ID) -> Bool {
+        guard let workspace = store.workspace(with: workspaceID),
+              let entry = workspace.entry(with: entryID),
+              !workspace.paneHistories.isEmpty else { return false }
+        let paneIDs = Set(entry.splitTree.allPaneIDs())
+        return workspace.paneHistories.contains { paneIDs.contains($0.paneID) }
+    }
+
+    private func refreshHistoryButtons(in workspaceID: Workspace.ID) {
+        guard let containers = containersByWorkspace[workspaceID] else { return }
+        for (entryID, container) in containers {
+            container.setHasHistory(entryHasHistory(entryID, in: workspaceID))
+        }
+    }
+
+    private func showHistory(for entryID: WorkspaceEntry.ID, in workspaceID: Workspace.ID) {
+        guard let workspace = store.workspace(with: workspaceID),
+              let entry = workspace.entry(with: entryID) else { return }
+        let paneIDs = entry.splitTree.allPaneIDs()
+        let activePaneID = workspace.activePaneID.flatMap { paneIDs.contains($0) ? $0 : nil }
+        let history: PaneHistory? = {
+            if let activePaneID,
+               let match = workspace.paneHistories.first(where: { $0.paneID == activePaneID }) {
+                return match
+            }
+            return workspace.paneHistories.first(where: { paneIDs.contains($0.paneID) })
+        }()
+        guard let history else { return }
+
+        if let existing = historyWindows[entryID] {
+            existing.present(near: window)
+            return
+        }
+
+        let controller = PaneHistoryWindowController(title: entry.title, text: history.text)
+        historyWindows[entryID] = controller
+        NotificationCenter.default.addObserver(
+            forName: NSWindow.willCloseNotification,
+            object: controller.window,
+            queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                _ = self?.historyWindows.removeValue(forKey: entryID)
+            }
+        }
+        controller.present(near: window)
     }
 
     private func applyDividerDrag(

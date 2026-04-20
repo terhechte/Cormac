@@ -88,6 +88,12 @@ private final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        // Harvest scrollback from every live terminal pane before we snapshot
+        // the store. Only done on terminate so that mid-session saves never
+        // overwrite meaningful history with a freshly-restored empty buffer.
+        for controller in controllers.values {
+            controller.captureAllPaneHistories()
+        }
         // Flush any outstanding debounced save so the final mutation lands
         // on disk before we exit.
         if let store = storeChangeTokens.first?.0 {

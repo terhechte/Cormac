@@ -19,14 +19,17 @@ final class EntryContainerView: NSView {
     private let splitTreeView = SplitTreeView()
     private let splitButton = NSButton(title: "▤", target: nil, action: nil)
     private let closeButton = NSButton(title: "✕", target: nil, action: nil)
+    private let historyButton = NSButton(title: "⏱", target: nil, action: nil)
     private let resizeHandle = EntryResizeHandle(frame: .zero)
     private var isActive = false
     private var isAnyPaneRunning = false
+    private var hasHistory = false
 
     var onResizeCommit: ((CGFloat) -> Void)?
     var onActivate: (() -> Void)?
     var onSplitRequest: (() -> Void)?
     var onCloseRequest: (() -> Void)?
+    var onHistoryRequest: (() -> Void)?
     var onContentTitleChange: ((String) -> Void)?
     var entryWidthProvider: () -> CGFloat = { 0 }
     var guideContainerProvider: () -> NSView? = { nil }
@@ -212,8 +215,12 @@ final class EntryContainerView: NSView {
 
         configureHeaderButton(splitButton, action: #selector(splitButtonPressed(_:)))
         configureHeaderButton(closeButton, action: #selector(closeButtonPressed(_:)))
+        configureHeaderButton(historyButton, action: #selector(historyButtonPressed(_:)))
+        historyButton.toolTip = "Show last session's scrollback"
+        historyButton.isHidden = true
         headerView.addSubview(splitButton)
         headerView.addSubview(closeButton)
+        headerView.addSubview(historyButton)
     }
 
     private func setupContent() {
@@ -268,9 +275,23 @@ final class EntryContainerView: NSView {
             height: buttonSize.height
         )
 
+        if hasHistory {
+            historyButton.isHidden = false
+            historyButton.frame = NSRect(
+                x: splitButton.frame.minX - buttonSpacing - buttonSize.width,
+                y: closeButton.frame.minY,
+                width: buttonSize.width,
+                height: buttonSize.height
+            )
+        } else {
+            historyButton.isHidden = true
+            historyButton.frame = .zero
+        }
+
+        let runningIndicatorAnchorX = hasHistory ? historyButton.frame.minX : splitButton.frame.minX
         let runningIndicatorSize: CGFloat = 6
         runningIndicator.frame = NSRect(
-            x: splitButton.frame.minX - buttonSpacing - runningIndicatorSize,
+            x: runningIndicatorAnchorX - buttonSpacing - runningIndicatorSize,
             y: (headerView.bounds.height - runningIndicatorSize) / 2,
             width: runningIndicatorSize,
             height: runningIndicatorSize
@@ -327,6 +348,16 @@ final class EntryContainerView: NSView {
 
     @objc private func closeButtonPressed(_ sender: Any?) {
         onCloseRequest?()
+    }
+
+    @objc private func historyButtonPressed(_ sender: Any?) {
+        onHistoryRequest?()
+    }
+
+    func setHasHistory(_ value: Bool) {
+        guard value != hasHistory else { return }
+        hasHistory = value
+        needsLayout = true
     }
 
     private func color(for kind: EntryKind) -> NSColor {
