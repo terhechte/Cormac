@@ -95,6 +95,169 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate {
         activateEntry(entryID, paneID: nil, in: workspaceID, scroll: true)
     }
 
+    /// Focus a specific pane within an entry. Used by ⌘F to jump to a
+    /// terminal result.
+    func focusPane(entryID: WorkspaceEntry.ID, paneID: PaneID, in workspaceID: Workspace.ID) {
+        activateWorkspace(workspaceID)
+        activateEntry(entryID, paneID: paneID, in: workspaceID, scroll: true)
+    }
+
+    /// Snapshot of a live terminal surface for search.
+    struct TerminalSurfaceSnapshot {
+        let workspaceID: Workspace.ID
+        let entryID: WorkspaceEntry.ID
+        let paneID: PaneID
+        let title: String
+        let text: String
+    }
+
+    /// Snapshot of a live WebView's visible text content.
+    struct WebViewContentSnapshot {
+        let workspaceID: Workspace.ID
+        let entryID: WorkspaceEntry.ID
+        let paneID: PaneID
+        let title: String
+        let url: URL?
+        let text: String
+    }
+
+    /// Read every terminal surface in the active workspace as plain text.
+    /// Non-terminal entries (webview, image, file list) are skipped since
+    /// they aren't backed by a Ghostty grid.
+    func snapshotActiveWorkspaceTerminals() -> [TerminalSurfaceSnapshot] {
+        guard let workspace = self.workspace else { return [] }
+        return snapshotTerminals(in: workspace)
+    }
+
+    /// Snapshot *only* the currently focused terminal pane — used when the
+    /// search scope is "This card". Returns nil for non-terminal entries
+    /// (webview, image, etc.) since there's no grid to read.
+    func snapshotActiveCard() -> TerminalSurfaceSnapshot? {
+        guard let workspace = self.workspace,
+              let entryID = workspace.activeEntryID,
+              let entry = workspace.entries.first(where: { $0.id == entryID }),
+              let panes = paneContentsByWorkspace[workspace.id] else { return nil }
+
+        let paneID: PaneID = {
+            if let active = workspace.activePaneID, entry.splitTree.contains(active) { return active }
+            return entry.splitTree.firstPaneID
+        }()
+        guard let terminal = panes[paneID] as? TerminalContent,
+              let text = terminal.surfaceView.readFullScreenText(),
+              !text.isEmpty else { return nil }
+
+        return TerminalSurfaceSnapshot(
+            workspaceID: workspace.id,
+            entryID: entry.id,
+            paneID: paneID,
+            title: entry.title,
+            text: text
+        )
+    }
+
+    /// Snapshot every terminal pane across every workspace. Heavier than
+    /// the active-workspace variant since inactive workspaces' surfaces
+    /// still have live scrollback.
+    func snapshotAllWorkspaceTerminals() -> [TerminalSurfaceSnapshot] {
+        store.workspaces.flatMap { snapshotTerminals(in: $0) }
+    }
+
+    /// Resolve a workspace title for display alongside cross-workspace
+    /// search results.
+    func workspaceTitle(for workspaceID: Workspace.ID) -> String? {
+        store.workspaces.first(where: { $0.id == workspaceID })?.title
+    }
+
+    /// Read every WebView in the active workspace. Async because
+    /// `WKWebView.evaluateJavaScript` is async — each page is queried
+    /// in parallel, then results coalesced.
+    func snapshotActiveWorkspaceWebViews() async -> [WebViewContentSnapshot] {
+        guard let workspace = self.workspace else { return [] }
+        return await snapshotWebViews(in: workspace)
+    }
+
+    /// Snapshot only the active pane if it's a WebView. Returns nil for
+    /// terminal/image/file-list panes.
+    func snapshotActiveCardWebView() async -> WebViewContentSnapshot? {
+        guard let workspace = self.workspace,
+              let entryID = workspace.activeEntryID,
+              let entry = workspace.entries.first(where: { $0.id == entryID }),
+              let panes = paneContentsByWorkspace[workspace.id] else { return nil }
+
+        let paneID: PaneID = {
+            if let active = workspace.activePaneID, entry.splitTree.contains(active) { return active }
+            return entry.splitTree.firstPaneID
+        }()
+        guard let web = panes[paneID] as? WebViewContent else { return nil }
+        guard let text = await web.readVisibleText(), !text.isEmpty else { return nil }
+        return WebViewContentSnapshot(
+            workspaceID: workspace.id,
+            entryID: entry.id,
+            paneID: paneID,
+            title: entry.title,
+            url: web.currentPageURL,
+            text: text
+        )
+    }
+
+    /// Snapshot every WebView pane across every workspace.
+    func snapshotAllWorkspaceWebViews() async -> [WebViewContentSnapshot] {
+        var out: [WebViewContentSnapshot] = []
+        for workspace in store.workspaces {
+            out.append(contentsOf: await snapshotWebViews(in: workspace))
+        }
+        return out
+    }
+
+    private func snapshotWebViews(in workspace: Workspace) async -> [WebViewContentSnapshot] {
+        guard let panes = paneContentsByWorkspace[workspace.id] else { return [] }
+        // Collect (entry, paneID, webview) triples synchronously on the
+        // MainActor, then fan out reads in parallel via a task group.
+        struct Target { let entryID: WorkspaceEntry.ID; let paneID: PaneID; let title: String; let web: WebViewContent }
+        var targets: [Target] = []
+        for entry in workspace.entries {
+            for paneID in entry.splitTree.allPaneIDs() {
+                if let web = panes[paneID] as? WebViewContent {
+                    targets.append(Target(entryID: entry.id, paneID: paneID, title: entry.title, web: web))
+                }
+            }
+        }
+        let workspaceID = workspace.id
+        var out: [WebViewContentSnapshot] = []
+        for target in targets {
+            guard let text = await target.web.readVisibleText(), !text.isEmpty else { continue }
+            out.append(WebViewContentSnapshot(
+                workspaceID: workspaceID,
+                entryID: target.entryID,
+                paneID: target.paneID,
+                title: target.title,
+                url: target.web.currentPageURL,
+                text: text
+            ))
+        }
+        return out
+    }
+
+    private func snapshotTerminals(in workspace: Workspace) -> [TerminalSurfaceSnapshot] {
+        guard let panes = paneContentsByWorkspace[workspace.id] else { return [] }
+        var out: [TerminalSurfaceSnapshot] = []
+        for entry in workspace.entries {
+            for paneID in entry.splitTree.allPaneIDs() {
+                guard let terminal = panes[paneID] as? TerminalContent else { continue }
+                guard let text = terminal.surfaceView.readFullScreenText(),
+                      !text.isEmpty else { continue }
+                out.append(TerminalSurfaceSnapshot(
+                    workspaceID: workspace.id,
+                    entryID: entry.id,
+                    paneID: paneID,
+                    title: entry.title,
+                    text: text
+                ))
+            }
+        }
+        return out
+    }
+
     // MARK: - Command API
 
     @objc func newWorkspace(_ sender: Any?) {

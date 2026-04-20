@@ -129,6 +129,23 @@ final class WebViewContent: NSObject, WorkspaceEntryContent, WKNavigationDelegat
         webView.stopLoading()
     }
 
+    var currentPageURL: URL? { currentURL }
+
+    /// Extract visible text content from the loaded document. Returns nil
+    /// if nothing has loaded yet, or if the page doesn't expose a body
+    /// (e.g. blank tab, error page). Runs asynchronously against WebKit
+    /// — expect a few-millisecond roundtrip per call.
+    func readVisibleText() async -> String? {
+        let js = "document.body ? document.body.innerText : ''"
+        do {
+            let result = try await webView.evaluateJavaScript(js)
+            let text = result as? String ?? ""
+            return text.isEmpty ? nil : text
+        } catch {
+            return nil
+        }
+    }
+
     // MARK: - Navigation
 
     @objc private func goBack() {
