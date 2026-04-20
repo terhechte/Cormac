@@ -18,6 +18,29 @@ final class WorkspaceSessionCache {
     }
 
     private var entries: [String: Entry] = [:]
+    /// Shared on-disk parse cache. Injected from `CormacApp` once at
+    /// startup; connectors consult it per file so unchanged sessions skip
+    /// the parse step entirely. `nil` only in the brief window between
+    /// app launch and the initial attachment.
+    private var diskCache: SessionDiskCache?
+
+    /// Install the shared disk cache. Called once from the startup eager
+    /// indexer so every subsequent ⌘F scan benefits from cached parses.
+    func attach(diskCache: SessionDiskCache) {
+        self.diskCache = diskCache
+    }
+
+    /// Seed the process-wide entry (workspace = nil) with the result of the
+    /// startup pre-index so the "All workspaces" tab on the first ⌘F hit
+    /// renders instantly. Per-workspace entries still scan on-demand the
+    /// first time they're opened, but they reuse the disk cache under the
+    /// hood and so the per-file parse cost is near-zero.
+    func seedGlobalResult(_ conversations: [Conversation]) {
+        let e = entry(for: nil)
+        e.cached = conversations
+        e.loadedAt = Date()
+        for (_, block) in e.observers { block(e.cached, nil) }
+    }
 
     private static func key(_ workspace: URL?) -> String {
         guard let workspace else { return "" }
@@ -50,13 +73,22 @@ final class WorkspaceSessionCache {
 
         if force { e.inflight?.cancel() }
 
+        let cache = diskCache
         e.inflight = Task.detached(priority: .userInitiated) { [weak self] in
             var all: [Conversation] = []
             for provider in Provider.allCases {
-                await self?.notifyProgress("Scanning \(Self.label(provider))…", workspace: workspace)
+                // Before each provider runs, flush whatever we've accumulated
+                // so far and tell observers what's about to be scanned. On
+                // the first iteration `all` is empty — just a progress ping.
+                await self?.publishPartial(
+                    accumulated: all,
+                    message: "Scanning \(Self.label(provider))…",
+                    workspace: workspace
+                )
                 let found = GridLinked.sessions(
                     forWorkspace: workspace,
-                    providers: [provider]
+                    providers: [provider],
+                    cache: cache
                 )
                 all.append(contentsOf: found)
             }
@@ -87,6 +119,11 @@ final class WorkspaceSessionCache {
         e.observers.append((id, block))
         if e.loadedAt != nil {
             block(e.cached, nil)
+        } else if e.inflight != nil, !e.cached.isEmpty {
+            // A scan is in progress and already has results from earlier
+            // providers — deliver them immediately instead of making the
+            // observer wait for the next provider boundary.
+            block(e.cached, "Scanning…")
         }
     }
 
@@ -95,8 +132,18 @@ final class WorkspaceSessionCache {
         e.observers.removeAll { $0.0 == id }
     }
 
-    private func notifyProgress(_ message: String, workspace: URL?) {
+    /// Fold accumulated session results into the entry's cache and fan
+    /// them out to every observer with an optional progress message.
+    /// Used to push results progressively, one provider at a time, so
+    /// the UI can render matches as they arrive instead of waiting for
+    /// the last (slowest) provider.
+    private func publishPartial(
+        accumulated: [Conversation],
+        message: String?,
+        workspace: URL?
+    ) {
         let e = entry(for: workspace)
+        e.cached = accumulated
         for (_, block) in e.observers { block(e.cached, message) }
     }
 
@@ -307,10 +354,14 @@ final class WorkspaceSearchController: NSObject {
         // user expects "what's on screen right now."
         terminalSnapshots = terminalSnapshotProvider?(scope) ?? []
         webViewSnapshots = []
-        reloadWebViewSnapshots()
+        sessions = []
         searchField.stringValue = ""
-        results = []
-        tableView.reloadData()
+        // Render terminal results immediately — they're the "right now"
+        // data the user is most likely hunting for. Webviews and past
+        // sessions stream in via their async providers and merge into
+        // the list as they arrive.
+        refreshResults()
+        reloadWebViewSnapshots()
 
         if let window {
             let panelFrame = panel.frame
@@ -356,16 +407,16 @@ final class WorkspaceSearchController: NSObject {
     }
 
     private func handleCacheUpdate(sessions: [Conversation], progress: String?) {
+        // Cache entries are pre-filtered by workspace at scan time, so
+        // `sessions` is already scoped to the active workspace. Apply
+        // partial results unconditionally so rows trickle in as each
+        // provider completes; override the status label with the in-flight
+        // progress message so the user sees *which* provider is pending.
+        self.sessions = sessions
+        refreshResults()
         if let progress {
             statusLabel.stringValue = progress
-            return
         }
-        NSLog("[search] cache ready count=\(sessions.count)")
-        // Cache entries are pre-filtered by workspace at scan time, so `sessions`
-        // is already scoped to the active workspace.
-        self.sessions = sessions
-        statusLabel.stringValue = summaryStatus()
-        refreshResults()
     }
 
     private func summaryStatus() -> String {
@@ -662,13 +713,24 @@ final class WorkspaceSearchController: NSObject {
             merged.append(.header("PAST AGENT SESSIONS"))
             merged.append(contentsOf: sessionRows)
         }
+        // Snapshot the previously-selected row so we can try to preserve
+        // selection across progressive updates (e.g. session rows
+        // arriving after terminals). Terminals and webviews appear
+        // first in the merged list in a stable order, so keeping the
+        // same index usually keeps the user on the same row.
+        let previouslySelected = tableView.selectedRow
         results = merged
-
         tableView.reloadData()
-        // Select the first *content* row (skip header).
-        if let firstContentIndex = results.firstIndex(where: { !$0.isHeader }) {
-            tableView.selectRowIndexes(IndexSet(integer: firstContentIndex), byExtendingSelection: false)
-            tableView.scrollRowToVisible(firstContentIndex)
+
+        let targetRow: Int? = {
+            if results.indices.contains(previouslySelected), !results[previouslySelected].isHeader {
+                return previouslySelected
+            }
+            return results.firstIndex(where: { !$0.isHeader })
+        }()
+        if let target = targetRow {
+            tableView.selectRowIndexes(IndexSet(integer: target), byExtendingSelection: false)
+            tableView.scrollRowToVisible(target)
         }
         statusLabel.stringValue = summaryStatus()
     }

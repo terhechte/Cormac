@@ -1,5 +1,6 @@
 import AppKit
 import Foundation
+import GridLinked
 
 @main
 enum CormacApp {
@@ -28,6 +29,56 @@ private final class AppDelegate: NSObject, NSApplicationDelegate {
         installGhosttyActionObservers()
         openInitialWindow()
         NSApp.activate(ignoringOtherApps: true)
+        startEagerSessionIndexing()
+    }
+
+    /// Kick off a global GridLinked scan at launch so the first ⌘F is near
+    /// instant. The scan walks every provider in order and publishes
+    /// progress to `IndexingStatus`, which the workspace window renders as
+    /// a spinning indicator in the bottom-right. The parsed results seed
+    /// `WorkspaceSessionCache.shared` and the disk cache is attached so
+    /// any subsequent per-workspace ⌘F also reuses the warm entries.
+    private func startEagerSessionIndexing() {
+        let diskCache = SessionDiskCache(fileURL: SessionDiskCache.defaultFileURL())
+        WorkspaceSessionCache.shared.attach(diskCache: diskCache)
+        IndexingStatus.shared.begin("Indexing sessions…")
+
+        Task.detached(priority: .utility) {
+            await diskCache.load()
+            var all: [Conversation] = []
+            for provider in Provider.allCases {
+                let label = Self.providerLabel(provider)
+                await MainActor.run {
+                    IndexingStatus.shared.update("Indexing \(label) sessions…")
+                }
+                let found = GridLinked.sessions(
+                    forWorkspace: nil,
+                    providers: [provider],
+                    cache: diskCache
+                )
+                all.append(contentsOf: found)
+            }
+            // Prune any cache entries whose source file disappeared since
+            // the last run. Every returned `Conversation` carries the
+            // canonicalized `sourcePath` we keyed the cache by, so we can
+            // rebuild the valid-path set directly from the scan results.
+            let valid: Set<String> = Set(all.map { SessionDiskCache.key(for: $0.sourcePath) })
+            await diskCache.prune(validPaths: valid)
+            await diskCache.persist()
+            await MainActor.run {
+                WorkspaceSessionCache.shared.seedGlobalResult(all)
+                IndexingStatus.shared.finish()
+            }
+        }
+    }
+
+    nonisolated private static func providerLabel(_ provider: Provider) -> String {
+        switch provider {
+        case .claudeCode: return "Claude Code"
+        case .codex: return "Codex"
+        case .piAgent: return "Pi"
+        case .openCode: return "OpenCode"
+        }
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {

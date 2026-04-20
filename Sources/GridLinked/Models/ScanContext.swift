@@ -25,17 +25,23 @@ public struct ScanContext: Sendable {
     /// filter at the filesystem layer (Claude Code slug directory, OpenCode
     /// SQL WHERE) do so for speed; others fall back to parsing and filtering.
     public var workspaceFilter: URL?
+    /// Optional disk-backed parse cache. Connectors short-circuit the parse
+    /// step when an entry matches the file's current mtime. `nil` means no
+    /// caching (legacy behavior).
+    public var cache: SyncCacheHandle?
 
     public init(
         dataDir: URL = URL(fileURLWithPath: ""),
         scanRoots: [ScanRoot] = [],
         since: Date? = nil,
-        workspaceFilter: URL? = nil
+        workspaceFilter: URL? = nil,
+        cache: SyncCacheHandle? = nil
     ) {
         self.dataDir = dataDir
         self.scanRoots = scanRoots
         self.since = since
         self.workspaceFilter = workspaceFilter
+        self.cache = cache
     }
 
     /// Matches the Rust helper of the same name: defaults kick in when the

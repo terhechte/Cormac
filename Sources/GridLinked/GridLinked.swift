@@ -44,12 +44,21 @@ public enum GridLinked {
     /// matches when its recorded `workspace` (or `cwd`) is equal to or inside
     /// `workspace`. When `workspace` is `nil` this is equivalent to
     /// ``scanConversations(providers:context:)``.
+    ///
+    /// When a `cache` is supplied, connectors consult it per file and skip
+    /// the parse step for unchanged inputs. Passing a cache is always safe;
+    /// the connectors otherwise behave the same. Callers are responsible
+    /// for pruning the cache themselves — they can rebuild the valid-path
+    /// set from `Conversation.sourcePath` on the returned sessions and feed
+    /// that to `SessionDiskCache.prune(validPaths:)`.
     public static func sessions(
         forWorkspace workspace: URL? = nil,
         providers: Set<Provider> = Set(Provider.allCases),
-        since: Date? = nil
+        since: Date? = nil,
+        cache: SessionDiskCache? = nil
     ) -> [Conversation] {
-        let ctx = ScanContext(since: since, workspaceFilter: workspace)
+        let handle = cache.map(SyncCacheHandle.init)
+        let ctx = ScanContext(since: since, workspaceFilter: workspace, cache: handle)
         let all = scanConversations(providers: providers, context: ctx)
         guard let workspace else { return all.sorted(by: conversationOrder) }
         // Connectors honor `workspaceFilter` at the filesystem level where
