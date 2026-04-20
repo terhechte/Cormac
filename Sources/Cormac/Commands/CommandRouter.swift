@@ -19,27 +19,30 @@ final class CommandRouter {
         self.dispatch = dispatch
     }
 
-    func snapshot() -> [Command] {
+    func snapshot(restrictTo section: Command.Section? = nil) -> [Command] {
         var commands: [Command] = []
 
-        for shortcut in ShortcutCommand.allCases {
-            let binding = shortcutManager.binding(for: shortcut)
-            let section: Command.Section = isOpenAction(shortcut) ? .open : .action
-            commands.append(
-                Command(
-                    id: shortcut.rawValue,
-                    title: shortcut.title,
-                    subtitle: nil,
-                    section: section,
-                    keybindHint: Self.formatKeybind(binding),
-                    handler: { [dispatch] in
-                        dispatch(shortcut)
-                    }
+        if section == nil || section == .action || section == .open {
+            for shortcut in ShortcutCommand.allCases {
+                let sec: Command.Section = isOpenAction(shortcut) ? .open : .action
+                if let section, section != sec { continue }
+                let binding = shortcutManager.binding(for: shortcut)
+                commands.append(
+                    Command(
+                        id: shortcut.rawValue,
+                        title: shortcut.title,
+                        subtitle: nil,
+                        section: sec,
+                        keybindHint: Self.formatKeybind(binding),
+                        handler: { [dispatch] in
+                            dispatch(shortcut)
+                        }
+                    )
                 )
-            )
+            }
         }
 
-        if let workspace = controller?.workspace {
+        if section == nil || section == .navigate, let workspace = controller?.workspace {
             for (index, entry) in workspace.entries.enumerated() {
                 let hint = index < 9 ? "⌃\(index + 1)" : nil
                 let workspaceID = workspace.id
@@ -59,18 +62,42 @@ final class CommandRouter {
             }
         }
 
+        if section == nil || section == .recent {
+            for url in RecentFolders.shared.urls {
+                let path = url.path
+                let title = url.lastPathComponent.isEmpty ? path : url.lastPathComponent
+                commands.append(
+                    Command(
+                        id: "recent.\(path)",
+                        title: title,
+                        subtitle: path,
+                        section: .recent,
+                        keybindHint: nil,
+                        handler: { [weak controller] in
+                            controller?.rootActiveWorkspace(at: url)
+                        }
+                    )
+                )
+            }
+        }
+
         return commands
     }
 
-    func search(_ query: String) -> [Command] {
-        let all = snapshot()
+    func search(_ query: String, restrictTo section: Command.Section? = nil) -> [Command] {
+        let all = snapshot(restrictTo: section)
         let trimmed = query.trimmingCharacters(in: .whitespaces)
         if trimmed.isEmpty { return all }
 
         var scored: [(Command, Int)] = []
         scored.reserveCapacity(all.count)
         for command in all {
-            guard let score = FuzzyMatcher.score(query: trimmed, target: command.title) else { continue }
+            // For recent folders, match on the full path so typing part of
+            // the directory structure still narrows the list.
+            let target = command.section == .recent
+                ? "\(command.title) \(command.subtitle ?? "")"
+                : command.title
+            guard let score = FuzzyMatcher.score(query: trimmed, target: target) else { continue }
             scored.append((command, score))
         }
         scored.sort { lhs, rhs in

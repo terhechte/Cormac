@@ -10,6 +10,7 @@ final class CommandPaletteController: NSObject {
     private var router: CommandRouter?
     private var results: [Command] = []
     private weak var previousKeyWindow: NSWindow?
+    private var restrictedSection: Command.Section?
 
     override init() {
         let contentRect = NSRect(x: 0, y: 0, width: 600, height: 420)
@@ -31,10 +32,17 @@ final class CommandPaletteController: NSObject {
         setupViews()
     }
 
-    func show(router: CommandRouter, over window: NSWindow?) {
+    func show(
+        router: CommandRouter,
+        over window: NSWindow?,
+        restrictTo section: Command.Section? = nil,
+        placeholder: String = "Type a command…"
+    ) {
         self.router = router
+        self.restrictedSection = section
         previousKeyWindow = window
         searchField.stringValue = ""
+        searchField.placeholderString = placeholder
         refreshResults()
 
         if let window {
@@ -58,6 +66,7 @@ final class CommandPaletteController: NSObject {
         panel.orderOut(nil)
         previousKeyWindow?.makeKey()
         router = nil
+        restrictedSection = nil
     }
 
     private func setupViews() {
@@ -141,7 +150,7 @@ final class CommandPaletteController: NSObject {
             tableView.reloadData()
             return
         }
-        results = router.search(searchField.stringValue)
+        results = router.search(searchField.stringValue, restrictTo: restrictedSection)
         tableView.reloadData()
         if !results.isEmpty {
             tableView.selectRowIndexes(IndexSet(integer: 0), byExtendingSelection: false)

@@ -554,7 +554,7 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate {
         }
     }
 
-    private func rootActiveWorkspace(at url: URL) {
+    func rootActiveWorkspace(at url: URL) {
         guard let workspaceID = workspace?.id else { return }
         RecentFolders.shared.record(url)
 

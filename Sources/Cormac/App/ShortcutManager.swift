@@ -41,6 +41,7 @@ enum ShortcutCommand: String, CaseIterable {
     case toggleWorkspaceSearch
     case toggleMinimap
     case resetState
+    case openRecentFolders
 
     var title: String {
         switch self {
@@ -108,12 +109,14 @@ enum ShortcutCommand: String, CaseIterable {
             return "Toggle Minimap"
         case .resetState:
             return "Reset Workspaces…"
+        case .openRecentFolders:
+            return "Open Recent Folder…"
         }
     }
 
     var menuSection: ShortcutMenuSection {
         switch self {
-        case .newWorkspace, .newEntryAfterActive, .newEntryAtEnd, .closeActiveWorkspace, .closeActiveEntry, .openWebViewEntry, .openImageEntry, .openFileListEntry, .resetState:
+        case .newWorkspace, .newEntryAfterActive, .newEntryAtEnd, .closeActiveWorkspace, .closeActiveEntry, .openWebViewEntry, .openImageEntry, .openFileListEntry, .resetState, .openRecentFolders:
             return .file
         case .activateNextWorkspace,
              .activatePreviousWorkspace,
@@ -239,5 +242,6 @@ final class ShortcutManager {
         .toggleWorkspaceSearch: ShortcutBinding(keyEquivalent: "f", modifiers: [.command]),
         .toggleMinimap: ShortcutBinding(keyEquivalent: ".", modifiers: [.command]),
         .resetState: ShortcutBinding(keyEquivalent: "", modifiers: []),
+        .openRecentFolders: ShortcutBinding(keyEquivalent: "r", modifiers: [.command]),
     ]
 }
