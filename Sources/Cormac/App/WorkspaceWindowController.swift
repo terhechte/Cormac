@@ -9,6 +9,8 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate {
     private let rootContentView = NSView()
     private let workspaceViewport = NSView()
     private let tabBarView = WorkspaceTabBarView()
+    private let indexingIndicator = IndexingIndicatorView()
+    private var indexingObserverToken: UUID?
 
     private var storeObserverToken: WorkspaceStore.ChangeToken?
     private var displayedWorkspaceID: Workspace.ID?
@@ -954,6 +956,22 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate {
             workspaceViewport.topAnchor.constraint(equalTo: tabBarView.bottomAnchor, constant: 6),
         ]
         NSLayoutConstraint.activate(constraints)
+
+        indexingIndicator.translatesAutoresizingMaskIntoConstraints = false
+        indexingIndicator.isHidden = true
+        rootContentView.addSubview(indexingIndicator, positioned: .above, relativeTo: workspaceViewport)
+        NSLayoutConstraint.activate([
+            indexingIndicator.trailingAnchor.constraint(equalTo: rootContentView.trailingAnchor, constant: -12),
+            indexingIndicator.bottomAnchor.constraint(equalTo: rootContentView.bottomAnchor, constant: -10),
+        ])
+
+        // Subscribe to the shared startup indexer's progress. The block fires
+        // once synchronously with the current state, so we render the right
+        // thing whether the window opens before, during, or after the scan.
+        indexingObserverToken = IndexingStatus.shared.addObserver { [weak self] active, message in
+            guard let self else { return }
+            self.indexingIndicator.configure(active: active, message: message)
+        }
     }
 
     private func handleStoreChanged() {
@@ -1773,6 +1791,78 @@ private final class WorkspaceContentHostView: NSView {
             width: bounds.width,
             height: min(bottomPanelHeight, bounds.height)
         )
+    }
+}
+
+/// Small pill that overlays the bottom-right corner of the workspace window
+/// while the startup indexer is running. A spinning progress indicator plus
+/// a one-line label ("Indexing Claude Code sessions…"). The view removes
+/// itself from the layout (isHidden = true) when the scan finishes.
+@MainActor
+final class IndexingIndicatorView: NSView {
+    private let spinner = NSProgressIndicator()
+    private let label = NSTextField(labelWithString: "")
+    private let background = NSVisualEffectView()
+
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        setup()
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    private func setup() {
+        background.material = .hudWindow
+        background.state = .active
+        background.blendingMode = .withinWindow
+        background.wantsLayer = true
+        background.layer?.cornerRadius = 10
+        background.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(background)
+
+        spinner.style = .spinning
+        spinner.controlSize = .small
+        spinner.isIndeterminate = true
+        spinner.isDisplayedWhenStopped = false
+        spinner.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(spinner)
+
+        label.font = NSFont.systemFont(ofSize: 11, weight: .regular)
+        label.textColor = .secondaryLabelColor
+        label.lineBreakMode = .byTruncatingTail
+        label.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(label)
+
+        NSLayoutConstraint.activate([
+            background.leadingAnchor.constraint(equalTo: leadingAnchor),
+            background.trailingAnchor.constraint(equalTo: trailingAnchor),
+            background.topAnchor.constraint(equalTo: topAnchor),
+            background.bottomAnchor.constraint(equalTo: bottomAnchor),
+
+            spinner.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 8),
+            spinner.centerYAnchor.constraint(equalTo: centerYAnchor),
+            spinner.widthAnchor.constraint(equalToConstant: 14),
+            spinner.heightAnchor.constraint(equalToConstant: 14),
+
+            label.leadingAnchor.constraint(equalTo: spinner.trailingAnchor, constant: 8),
+            label.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -10),
+            label.centerYAnchor.constraint(equalTo: centerYAnchor),
+            heightAnchor.constraint(equalToConstant: 26),
+            widthAnchor.constraint(greaterThanOrEqualToConstant: 140),
+        ])
+    }
+
+    func configure(active: Bool, message: String) {
+        if active {
+            isHidden = false
+            spinner.startAnimation(nil)
+            label.stringValue = message
+        } else {
+            spinner.stopAnimation(nil)
+            isHidden = true
+        }
     }
 }
 

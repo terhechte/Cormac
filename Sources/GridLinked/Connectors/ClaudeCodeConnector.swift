@@ -32,7 +32,19 @@ public struct ClaudeCodeConnector: SessionConnector {
             let files: [URL] = explicitFile ? [scanTarget] : sessionFiles(under: scanTarget)
             for path in files {
                 guard FileUtils.fileModified(path, since: ctx.since) else { continue }
+                let cacheKey = SessionDiskCache.key(for: path)
+                ctx.cache?.markVisited(cacheKey)
+                if let cache = ctx.cache,
+                   let mtime = CacheMTime.of(path),
+                   let cached = cache.lookup(path: cacheKey, mtime: mtime)
+                {
+                    out.append(cached)
+                    continue
+                }
                 if let conv = parse(path: path, externalIDBase: externalIDBase) {
+                    if let cache = ctx.cache, let mtime = CacheMTime.of(path) {
+                        cache.store(conv, path: cacheKey, mtime: mtime)
+                    }
                     out.append(conv)
                 }
             }

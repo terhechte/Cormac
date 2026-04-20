@@ -33,7 +33,12 @@ public struct OpenCodeConnector: SessionConnector {
             let canonical = db.standardizedFileURL.path
             if !scannedDBs.insert(canonical).inserted { continue }
             do {
-                let found = try extractFromSQLite(db: db, since: ctx.sinceTimestampMS, workspaceTarget: workspaceTarget)
+                let found = try extractFromSQLite(
+                    db: db,
+                    since: ctx.sinceTimestampMS,
+                    workspaceTarget: workspaceTarget,
+                    cache: ctx.cache
+                )
                 for conv in found {
                     if let ext = conv.externalID { seenIDs.insert(ext) }
                     convs.append(conv)
@@ -55,6 +60,16 @@ public struct OpenCodeConnector: SessionConnector {
             for sf in sessionFiles {
                 if !seenFiles.insert(sf.standardizedFileURL.path).inserted { continue }
                 guard FileUtils.fileModified(sf, since: ctx.since) else { continue }
+                let cacheKey = SessionDiskCache.key(for: sf)
+                ctx.cache?.markVisited(cacheKey)
+                if let cache = ctx.cache,
+                   let mtime = CacheMTime.of(sf),
+                   let cached = cache.lookup(path: cacheKey, mtime: mtime)
+                {
+                    if let ext = cached.externalID, !seenIDs.insert(ext).inserted { continue }
+                    convs.append(cached)
+                    continue
+                }
                 guard let session = parseSessionFile(sf) else { continue }
                 if let target = workspaceTarget,
                    !Self.directoryMatches(session.directory, target: target)
@@ -80,7 +95,7 @@ public struct OpenCodeConnector: SessionConnector {
                     "session_id": .string(session.id),
                 ]
                 if let p = session.projectID { metadata["project_id"] = .string(p) }
-                convs.append(Conversation(
+                let legacyConv = Conversation(
                     provider: provider,
                     externalID: session.id,
                     title: title,
@@ -90,7 +105,11 @@ public struct OpenCodeConnector: SessionConnector {
                     endedAt: endedAt,
                     metadata: metadata,
                     messages: messages
-                ))
+                )
+                if let cache = ctx.cache, let mtime = CacheMTime.of(sf) {
+                    cache.store(legacyConv, path: cacheKey, mtime: mtime)
+                }
+                convs.append(legacyConv)
             }
         }
         return convs
@@ -195,7 +214,18 @@ public struct OpenCodeConnector: SessionConnector {
         return canonical == target || canonical.hasPrefix(target + "/")
     }
 
-    private func extractFromSQLite(db dbURL: URL, since: Int64?, workspaceTarget: String?) throws -> [Conversation] {
+    private func extractFromSQLite(
+        db dbURL: URL,
+        since: Int64?,
+        workspaceTarget: String?,
+        cache: SyncCacheHandle? = nil
+    ) throws -> [Conversation] {
+        // Use the DB's mtime as the staleness signal for every session in it.
+        // Any write to the DB (new message, title change, new session) bumps
+        // the file mtime, so we invalidate in coarse strokes — correct, if
+        // not precise. The per-row cache key incorporates the session id so
+        // different sessions don't collide.
+        let dbMTime = CacheMTime.of(dbURL)
         var db: OpaquePointer?
         let rc = sqlite3_open_v2(dbURL.path, &db, SQLITE_OPEN_READONLY | SQLITE_OPEN_NOMUTEX, nil)
         guard rc == SQLITE_OK, let db else {
@@ -247,6 +277,15 @@ public struct OpenCodeConnector: SessionConnector {
         var seen = Set<String>()
         for row in rows {
             if !seen.insert(row.id).inserted { continue }
+            let sessionSource = dbURL.appendingPathComponent(row.id)
+            let cacheKey = SessionDiskCache.key(for: sessionSource)
+            cache?.markVisited(cacheKey)
+            if let cache, let mtime = dbMTime,
+               let cached = cache.lookup(path: cacheKey, mtime: mtime)
+            {
+                out.append(cached)
+                continue
+            }
             let messages = loadMessagesFromSQLite(db: db, sessionID: row.id)
             if messages.isEmpty { continue }
             let msgStart = messages.compactMap { $0.createdAt }.min()
@@ -269,17 +308,21 @@ public struct OpenCodeConnector: SessionConnector {
             ]
             if let p = row.projectID { metadata["project_id"] = .string(p) }
 
-            out.append(Conversation(
+            let conv = Conversation(
                 provider: provider,
                 externalID: row.id,
                 title: title,
                 workspace: workspace,
-                sourcePath: dbURL.appendingPathComponent(row.id),
+                sourcePath: sessionSource,
                 startedAt: startedAt,
                 endedAt: endedAt,
                 metadata: metadata,
                 messages: messages
-            ))
+            )
+            if let cache, let mtime = dbMTime {
+                cache.store(conv, path: cacheKey, mtime: mtime)
+            }
+            out.append(conv)
         }
         return out
     }

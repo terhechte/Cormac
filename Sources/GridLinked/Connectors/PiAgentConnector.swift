@@ -56,7 +56,19 @@ public struct PiAgentConnector: SessionConnector {
             for file in files {
                 if !seenFiles.insert(file.standardizedFileURL.path).inserted { continue }
                 guard FileUtils.fileModified(file, since: ctx.since) else { continue }
+                let cacheKey = SessionDiskCache.key(for: file)
+                ctx.cache?.markVisited(cacheKey)
+                if let cache = ctx.cache,
+                   let mtime = CacheMTime.of(file),
+                   let cached = cache.lookup(path: cacheKey, mtime: mtime)
+                {
+                    out.append(cached)
+                    continue
+                }
                 if let conv = parse(file: file, sessionsDir: sessionsDir) {
+                    if let cache = ctx.cache, let mtime = CacheMTime.of(file) {
+                        cache.store(conv, path: cacheKey, mtime: mtime)
+                    }
                     out.append(conv)
                 }
             }
