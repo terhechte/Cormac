@@ -9,16 +9,20 @@ let package = Package(
     ],
     products: [
         .executable(name: "Cormac", targets: ["Cormac"]),
+        .library(name: "GridLinked", targets: ["GridLinked"]),
     ],
     targets: [
         .executableTarget(
             name: "Cormac",
-            dependencies: ["GhosttyKit"],
+            dependencies: ["GhosttyKit", "GridLinked"],
             linkerSettings: [
                 .linkedFramework("ApplicationServices"),
                 .linkedFramework("Carbon"),
                 .linkedLibrary("c++"),
             ]
+        ),
+        .target(
+            name: "GridLinked"
         ),
         .binaryTarget(
             name: "GhosttyKit",

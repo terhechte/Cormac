@@ -25,7 +25,7 @@ final class CommandPaletteController: NSObject {
         panel.backgroundColor = .clear
         panel.hasShadow = true
         panel.level = .floating
-        panel.hidesOnDeactivate = false
+        panel.hidesOnDeactivate = true
         panel.isMovableByWindowBackground = true
 
         setupViews()

@@ -17,6 +17,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate {
     private let runtime = GhosttyRuntime.shared
     private let shortcutManager = ShortcutManager()
     private let commandPalette = CommandPaletteController()
+    private let workspaceSearch = WorkspaceSearchController()
     private var controllers: [ObjectIdentifier: WorkspaceWindowController] = [:]
     private var observers: [NSObjectProtocol] = []
     private var eventMonitor: Any?
@@ -174,6 +175,12 @@ private final class AppDelegate: NSObject, NSApplicationDelegate {
             action: #selector(handleShortcutMenuItem(_:))
         ))
 
+        viewMenu.addItem(shortcutManager.menuItem(
+            for: .toggleWorkspaceSearch,
+            target: self,
+            action: #selector(handleShortcutMenuItem(_:))
+        ))
+
         let navigateMenuItem = NSMenuItem()
         mainMenu.addItem(navigateMenuItem)
         let navigateMenu = NSMenu(title: "Navigate")
@@ -302,6 +309,11 @@ private final class AppDelegate: NSObject, NSApplicationDelegate {
         commandPalette.show(router: router, over: NSApp.keyWindow)
     }
 
+    private func showWorkspaceSearch() {
+        let controller = activeController()
+        workspaceSearch.show(workspace: controller?.workspace, over: NSApp.keyWindow)
+    }
+
     private func performShortcut(_ command: ShortcutCommand) {
         switch command {
         case .newWorkspace:
@@ -362,6 +374,8 @@ private final class AppDelegate: NSObject, NSApplicationDelegate {
             activeController()?.toggleQuickTerminal(nil)
         case .toggleCommandPalette:
             showCommandPalette()
+        case .toggleWorkspaceSearch:
+            showWorkspaceSearch()
         }
     }
 

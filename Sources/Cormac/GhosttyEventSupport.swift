@@ -46,6 +46,10 @@ extension NSEvent {
     }
 
     var ghosttyCharacters: String? {
+        // -[NSEvent characters] raises for non-key events (e.g. flagsChanged),
+        // and Ghostty's key-event path asks for them on every keyboard event
+        // including modifier-only presses. Short-circuit here.
+        guard type == .keyDown || type == .keyUp else { return nil }
         guard let characters else { return nil }
 
         if characters.count == 1, let scalar = characters.unicodeScalars.first {
