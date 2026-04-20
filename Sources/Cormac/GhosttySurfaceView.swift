@@ -225,6 +225,27 @@ final class GhosttySurfaceView: NSView {
         pasteboard.setString(String(cString: cString), forType: .string)
     }
 
+    /// Snapshot the full on-screen buffer (viewport + scrollback) as ANSI-stripped
+    /// plain text. Returns `nil` if the surface is gone or the read fails.
+    /// Uses `GHOSTTY_POINT_SCREEN` which covers the visible area *and* scrollback;
+    /// when a TUI (vim, less) is active, only its alternate screen is returned
+    /// until the TUI exits.
+    func readFullScreenText() -> String? {
+        guard let surface else { return nil }
+        var selection = ghostty_selection_s()
+        selection.top_left.tag = GHOSTTY_POINT_SCREEN
+        selection.top_left.coord = GHOSTTY_POINT_COORD_TOP_LEFT
+        selection.bottom_right.tag = GHOSTTY_POINT_SCREEN
+        selection.bottom_right.coord = GHOSTTY_POINT_COORD_BOTTOM_RIGHT
+        selection.rectangle = false
+
+        var out = ghostty_text_s()
+        guard ghostty_surface_read_text(surface, selection, &out) else { return nil }
+        defer { ghostty_surface_free_text(surface, &out) }
+        guard let cString = out.text else { return nil }
+        return String(cString: cString)
+    }
+
     func updateTitle(_ title: String) {
         let resolved = EntryContainerView.sanitizedForDisplay(title)
         let final = resolved.isEmpty ? "Terminal" : resolved

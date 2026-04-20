@@ -311,7 +311,41 @@ private final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func showWorkspaceSearch() {
         let controller = activeController()
-        workspaceSearch.show(workspace: controller?.workspace, over: NSApp.keyWindow)
+        workspaceSearch.show(
+            workspace: controller?.workspace,
+            over: NSApp.keyWindow,
+            terminalSnapshotProvider: { [weak controller] scope in
+                guard let controller else { return [] }
+                switch scope {
+                case .thisCard:
+                    return controller.snapshotActiveCard().map { [$0] } ?? []
+                case .thisWorkspace:
+                    return controller.snapshotActiveWorkspaceTerminals()
+                case .allWorkspaces:
+                    return controller.snapshotAllWorkspaceTerminals()
+                }
+            },
+            webViewSnapshotProvider: { [weak controller] scope in
+                guard let controller else { return [] }
+                switch scope {
+                case .thisCard:
+                    return await controller.snapshotActiveCardWebView().map { [$0] } ?? []
+                case .thisWorkspace:
+                    return await controller.snapshotActiveWorkspaceWebViews()
+                case .allWorkspaces:
+                    return await controller.snapshotAllWorkspaceWebViews()
+                }
+            },
+            onActivateTerminal: { [weak controller] workspaceID, entryID, paneID in
+                controller?.focusPane(entryID: entryID, paneID: paneID, in: workspaceID)
+            },
+            onActivateWebView: { [weak controller] workspaceID, entryID, paneID in
+                controller?.focusPane(entryID: entryID, paneID: paneID, in: workspaceID)
+            },
+            workspaceTitleLookup: { [weak controller] workspaceID in
+                controller?.workspaceTitle(for: workspaceID)
+            }
+        )
     }
 
     private func performShortcut(_ command: ShortcutCommand) {
