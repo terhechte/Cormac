@@ -2,6 +2,7 @@ import AppKit
 import Foundation
 
 enum ShortcutMenuSection {
+    case app
     case file
     case navigate
     case split
@@ -42,6 +43,7 @@ enum ShortcutCommand: String, CaseIterable {
     case toggleMinimap
     case resetState
     case openRecentFolders
+    case openSettings
 
     var title: String {
         switch self {
@@ -111,6 +113,8 @@ enum ShortcutCommand: String, CaseIterable {
             return "Reset Workspaces…"
         case .openRecentFolders:
             return "Open Recent Folder…"
+        case .openSettings:
+            return "Settings…"
         }
     }
 
@@ -141,6 +145,8 @@ enum ShortcutCommand: String, CaseIterable {
             return .split
         case .toggleQuickTerminal, .toggleCommandPalette, .toggleWorkspaceSearch, .toggleMinimap:
             return .view
+        case .openSettings:
+            return .app
         }
     }
 }
@@ -243,5 +249,6 @@ final class ShortcutManager {
         .toggleMinimap: ShortcutBinding(keyEquivalent: ".", modifiers: [.command]),
         .resetState: ShortcutBinding(keyEquivalent: "", modifiers: []),
         .openRecentFolders: ShortcutBinding(keyEquivalent: "r", modifiers: [.command]),
+        .openSettings: ShortcutBinding(keyEquivalent: ",", modifiers: [.command]),
     ]
 }

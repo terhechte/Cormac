@@ -238,6 +238,16 @@ final class GhosttyRuntime {
         }
 
         self.config = config
+
+        if AppPreferences.shared.useDefaultGhostyConfig {
+            ghostty_config_load_default_files(config)
+        }
+        if let overridePath = AppPreferences.shared.ghostyConfigOverridePath {
+            overridePath.path.withCString { cString in
+                ghostty_config_load_file(config, cString)
+            }
+        }
+
         ghostty_config_finalize(config)
 
         var runtimeConfig = ghostty_runtime_config_s(

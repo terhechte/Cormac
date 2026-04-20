@@ -1,5 +1,6 @@
 import AppKit
 import Foundation
+import GhosttyKit
 
 @MainActor
 final class WorkspaceWindowController: NSWindowController, NSWindowDelegate {
@@ -329,10 +330,11 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate {
     // MARK: - Command API
 
     @objc func newWorkspace(_ sender: Any?) {
-        let newWorkspace = Workspace.empty(
+        var newWorkspace = Workspace.empty(
             title: nextWorkspaceTitle(),
             accentColor: .preset(store.workspaces.count)
         )
+        newWorkspace.quickTerminal.height = AppPreferences.shared.quickTerminalDefaultHeight
         store.addWorkspace(newWorkspace, activate: true)
     }
 
@@ -371,7 +373,8 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate {
         for workspace in store.workspaces {
             destroyWorkspaceState(workspace.id)
         }
-        let fresh = Workspace.empty(title: "Workspace", accentColor: .preset(0))
+        var fresh = Workspace.empty(title: "Workspace", accentColor: .preset(0))
+        fresh.quickTerminal.height = AppPreferences.shared.quickTerminalDefaultHeight
         store.replaceAll(workspaces: [fresh], activeWorkspaceID: fresh.id)
     }
 
@@ -617,7 +620,8 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate {
     func insertNewWebViewEntry(url: URL?, position: InsertPosition = .afterActive) {
         guard let workspace else { return }
         let workspaceID = workspace.id
-        let newEntry: WorkspaceEntry = url.map { WorkspaceEntry.webView(url: $0) } ?? .blankWebView()
+        var newEntry: WorkspaceEntry = url.map { WorkspaceEntry.webView(url: $0) } ?? .blankWebView()
+        newEntry.width = AppPreferences.shared.entryDefaultWidth
         let focusAddressBar = url == nil
 
         let insertIndex: Int
@@ -665,7 +669,8 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate {
     func insertNewImageEntry(url: URL, position: InsertPosition = .afterActive) {
         guard let workspace else { return }
         let workspaceID = workspace.id
-        let newEntry = WorkspaceEntry.image(url: url)
+        var newEntry = WorkspaceEntry.image(url: url)
+        newEntry.width = AppPreferences.shared.entryDefaultWidth
 
         let insertIndex: Int
         switch position {
@@ -709,7 +714,8 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate {
     func insertNewFileListEntry(url: URL, position: InsertPosition = .afterActive) {
         guard let workspace else { return }
         let workspaceID = workspace.id
-        let newEntry = WorkspaceEntry.fileList(url: url)
+        var newEntry = WorkspaceEntry.fileList(url: url)
+        newEntry.width = AppPreferences.shared.entryDefaultWidth
 
         let insertIndex: Int
         switch position {
@@ -803,7 +809,8 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate {
             configuration.workingDirectory = rootFolder.path
         }
 
-        let newEntry = WorkspaceEntry.terminal()
+        var newEntry = WorkspaceEntry.terminal()
+        newEntry.width = AppPreferences.shared.entryDefaultWidth
         let insertIndex: Int
         switch position {
         case .afterActive:
@@ -1162,6 +1169,32 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate {
         }
     }
 
+    /// Dispatch the ghostty `set_font_size:X` (or `reset_font_size`)
+    /// binding action to every live terminal surface — panes in entries
+    /// plus the per-workspace quick-terminal surfaces. Pass `0` to
+    /// revert every surface to its Ghostty-config default.
+    func applyTerminalFontSize(_ newSize: Float) {
+        let action: String
+        if newSize > 0 {
+            action = "set_font_size:\(newSize)"
+        } else {
+            action = "reset_font_size"
+        }
+
+        for panesByID in paneContentsByWorkspace.values {
+            for content in panesByID.values {
+                guard let terminal = content as? TerminalContent,
+                      let surface = terminal.surfaceView.surface else { continue }
+                _ = ghostty_surface_binding_action(surface, action, UInt(action.lengthOfBytes(using: .utf8)))
+            }
+        }
+
+        for panel in quickTerminalPanels.values {
+            guard let surface = panel.surfaceView?.surface else { continue }
+            _ = ghostty_surface_binding_action(surface, action, UInt(action.lengthOfBytes(using: .utf8)))
+        }
+    }
+
     private func ensureQuickTerminalPanel(for workspaceID: Workspace.ID) -> QuickTerminalPanel {
         if let existing = quickTerminalPanels[workspaceID] {
             return existing
@@ -1172,6 +1205,8 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate {
         if let folder = store.workspace(with: workspaceID)?.rootFolder {
             configuration.workingDirectory = folder.path
         }
+        let fontPref = AppPreferences.shared.terminalFontSize
+        if fontPref > 0 { configuration.fontSize = fontPref }
         panel.configure(runtime: runtime, configuration: configuration)
 
         panel.onResizeLive = { [weak self] newHeight in
@@ -1288,6 +1323,11 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate {
         paneID: PaneID,
         entryID: WorkspaceEntry.ID
     ) -> TerminalContent {
+        var configuration = configuration
+        if configuration.fontSize == nil {
+            let pref = AppPreferences.shared.terminalFontSize
+            if pref > 0 { configuration.fontSize = pref }
+        }
         let content = TerminalContent(runtime: runtime, configuration: configuration)
         content.onTitleChange = { [weak self] newTitle in
             self?.handlePaneTitleChange(newTitle, entryID: entryID, paneID: paneID, in: workspaceID)
