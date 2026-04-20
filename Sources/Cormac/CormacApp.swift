@@ -19,8 +19,10 @@ private final class AppDelegate: NSObject, NSApplicationDelegate {
     private let shortcutManager = ShortcutManager()
     private let commandPalette = CommandPaletteController()
     private let workspaceSearch = WorkspaceSearchController()
+    private let statePersistence = WorkspaceStatePersistence()
     private var controllers: [ObjectIdentifier: WorkspaceWindowController] = [:]
     private var observers: [NSObjectProtocol] = []
+    private var storeChangeTokens: [(WorkspaceStore, WorkspaceStore.ChangeToken)] = []
     private var eventMonitor: Any?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -86,6 +88,11 @@ private final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        // Flush any outstanding debounced save so the final mutation lands
+        // on disk before we exit.
+        if let store = storeChangeTokens.first?.0 {
+            statePersistence.flush(store.snapshot())
+        }
         observers.forEach(NotificationCenter.default.removeObserver)
         if let eventMonitor {
             NSEvent.removeMonitor(eventMonitor)
@@ -93,12 +100,31 @@ private final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func openInitialWindow(configuration: GhosttySurfaceConfiguration = GhosttySurfaceConfiguration()) {
-        let workspace = Workspace.withOneTerminal(
-            rootFolder: configuration.workingDirectory.map { URL(fileURLWithPath: $0) },
-            accentColor: .preset(0)
-        )
-        let store = WorkspaceStore(workspaces: [workspace], activeWorkspaceID: workspace.id)
+        let store: WorkspaceStore
+        if let snapshot = statePersistence.load(), !snapshot.workspaces.isEmpty {
+            store = WorkspaceStore(
+                workspaces: snapshot.workspaces,
+                activeWorkspaceID: snapshot.activeWorkspaceID
+            )
+        } else {
+            let workspace = Workspace.withOneTerminal(
+                rootFolder: configuration.workingDirectory.map { URL(fileURLWithPath: $0) },
+                accentColor: .preset(0)
+            )
+            store = WorkspaceStore(workspaces: [workspace], activeWorkspaceID: workspace.id)
+        }
+        attachPersistence(to: store)
         presentController(for: store)
+    }
+
+    /// Subscribe to store mutations so each change triggers a debounced
+    /// write. Tokens are retained for the life of the store (currently the
+    /// process, since there's only one store per app run).
+    private func attachPersistence(to store: WorkspaceStore) {
+        let token = store.addObserver { [weak self] store in
+            self?.statePersistence.scheduleSave(store.snapshot())
+        }
+        storeChangeTokens.append((store, token))
     }
 
     private func presentController(for store: WorkspaceStore) {
