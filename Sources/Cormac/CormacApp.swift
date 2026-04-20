@@ -232,6 +232,12 @@ private final class AppDelegate: NSObject, NSApplicationDelegate {
             action: #selector(handleShortcutMenuItem(_:))
         ))
 
+        viewMenu.addItem(shortcutManager.menuItem(
+            for: .toggleMinimap,
+            target: self,
+            action: #selector(handleShortcutMenuItem(_:))
+        ))
+
         let navigateMenuItem = NSMenuItem()
         mainMenu.addItem(navigateMenuItem)
         let navigateMenu = NSMenu(title: "Navigate")
@@ -461,6 +467,8 @@ private final class AppDelegate: NSObject, NSApplicationDelegate {
             showCommandPalette()
         case .toggleWorkspaceSearch:
             showWorkspaceSearch()
+        case .toggleMinimap:
+            activeController()?.toggleMinimap()
         }
     }
 

@@ -39,6 +39,7 @@ enum ShortcutCommand: String, CaseIterable {
     case toggleQuickTerminal
     case toggleCommandPalette
     case toggleWorkspaceSearch
+    case toggleMinimap
 
     var title: String {
         switch self {
@@ -102,6 +103,8 @@ enum ShortcutCommand: String, CaseIterable {
             return "Command Palette"
         case .toggleWorkspaceSearch:
             return "Search Workspace…"
+        case .toggleMinimap:
+            return "Toggle Minimap"
         }
     }
 
@@ -130,7 +133,7 @@ enum ShortcutCommand: String, CaseIterable {
              .splitPaneHorizontal,
              .closeActivePane:
             return .split
-        case .toggleQuickTerminal, .toggleCommandPalette, .toggleWorkspaceSearch:
+        case .toggleQuickTerminal, .toggleCommandPalette, .toggleWorkspaceSearch, .toggleMinimap:
             return .view
         }
     }
@@ -231,5 +234,6 @@ final class ShortcutManager {
         .toggleQuickTerminal: ShortcutBinding(keyEquivalent: "`", modifiers: [.command]),
         .toggleCommandPalette: ShortcutBinding(keyEquivalent: "k", modifiers: [.command]),
         .toggleWorkspaceSearch: ShortcutBinding(keyEquivalent: "f", modifiers: [.command]),
+        .toggleMinimap: ShortcutBinding(keyEquivalent: ".", modifiers: [.command]),
     ]
 }

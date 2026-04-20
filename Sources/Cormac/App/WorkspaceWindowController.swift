@@ -22,6 +22,15 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate {
     private var containersByWorkspace: [Workspace.ID: [WorkspaceEntry.ID: EntryContainerView]] = [:]
     private var quickTerminalPanels: [Workspace.ID: QuickTerminalPanel] = [:]
 
+    private let minimapOverlay = MinimapOverlayView()
+    private let minimapHoverEdge = MinimapHoverEdgeView()
+    private var minimapRefreshTimer: Timer?
+    private var minimapPinned = false
+    private var minimapAutoHideWorkItem: DispatchWorkItem?
+    private static let minimapHeight: CGFloat = 92
+    private static let minimapRefreshInterval: TimeInterval = 0.333
+    private static let minimapAutoHideDelay: TimeInterval = 0.4
+
     init(runtime: GhosttyRuntime, store: WorkspaceStore) {
         self.runtime = runtime
         self.store = store
@@ -117,6 +126,18 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate {
         guard let query, !query.isEmpty,
               let web = paneContentsByWorkspace[workspaceID]?[paneID] as? WebViewContent else { return }
         web.scrollToMatch(query)
+    }
+
+    /// Toggle the minimap's pinned state (⌘.). A pinned minimap stays open
+    /// until toggled off, overriding the hover-summon behavior.
+    func toggleMinimap() {
+        if minimapPinned {
+            minimapPinned = false
+            hideMinimap()
+        } else {
+            minimapPinned = true
+            showMinimap()
+        }
     }
 
     /// Snapshot of a live terminal surface for search.
@@ -980,6 +1001,8 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate {
             indexingIndicator.bottomAnchor.constraint(equalTo: rootContentView.bottomAnchor, constant: -10),
         ])
 
+        installMinimap()
+
         // Subscribe to the shared startup indexer's progress. The block fires
         // once synchronously with the current state, so we render the right
         // thing whether the window opens before, during, or after the scan.
@@ -1000,6 +1023,9 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate {
         updateTabBar()
         showActiveWorkspaceIfNeeded()
         updateWindowTitleForActiveEntry()
+        if !minimapOverlay.isHidden {
+            updateMinimapContent()
+        }
     }
 
     private func ensureWorkspaceInfrastructure(for workspace: Workspace) {
@@ -1756,6 +1782,157 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate {
 }
 
 @MainActor
+// MARK: - Minimap
+
+extension WorkspaceWindowController {
+    /// Create the minimap overlay and the invisible bottom-edge hover strip,
+    /// and wire their callbacks. Called once from `installContentView`.
+    fileprivate func installMinimap() {
+        minimapOverlay.translatesAutoresizingMaskIntoConstraints = false
+        minimapOverlay.isHidden = true
+        rootContentView.addSubview(minimapOverlay, positioned: .above, relativeTo: workspaceViewport)
+        NSLayoutConstraint.activate([
+            minimapOverlay.leadingAnchor.constraint(equalTo: rootContentView.leadingAnchor, constant: 16),
+            minimapOverlay.trailingAnchor.constraint(equalTo: rootContentView.trailingAnchor, constant: -16),
+            minimapOverlay.bottomAnchor.constraint(equalTo: workspaceViewport.bottomAnchor, constant: -6),
+            minimapOverlay.heightAnchor.constraint(equalToConstant: Self.minimapHeight),
+        ])
+
+        minimapHoverEdge.translatesAutoresizingMaskIntoConstraints = false
+        rootContentView.addSubview(minimapHoverEdge, positioned: .above, relativeTo: workspaceViewport)
+        NSLayoutConstraint.activate([
+            minimapHoverEdge.leadingAnchor.constraint(equalTo: rootContentView.leadingAnchor),
+            minimapHoverEdge.trailingAnchor.constraint(equalTo: rootContentView.trailingAnchor),
+            minimapHoverEdge.bottomAnchor.constraint(equalTo: workspaceViewport.bottomAnchor),
+            minimapHoverEdge.heightAnchor.constraint(equalToConstant: MinimapHoverEdgeView.height),
+        ])
+
+        minimapOverlay.onSelect = { [weak self] entryID in
+            self?.handleMinimapSelect(entryID)
+        }
+        minimapOverlay.onMouseInside = { [weak self] inside in
+            self?.handleMinimapMouseInside(inside)
+        }
+        minimapHoverEdge.onEnter = { [weak self] in
+            self?.showMinimapFromHover()
+        }
+        minimapHoverEdge.onExit = { [weak self] in
+            self?.scheduleMinimapAutoHide()
+        }
+    }
+
+    private func showMinimap() {
+        if minimapOverlay.isHidden {
+            minimapOverlay.isHidden = false
+            updateMinimapContent()
+            startMinimapRefreshTimer()
+        } else {
+            updateMinimapContent()
+        }
+        minimapAutoHideWorkItem?.cancel()
+        minimapAutoHideWorkItem = nil
+    }
+
+    private func hideMinimap() {
+        minimapOverlay.isHidden = true
+        stopMinimapRefreshTimer()
+        minimapAutoHideWorkItem?.cancel()
+        minimapAutoHideWorkItem = nil
+    }
+
+    /// Summoned by the top-edge hover strip. No-op if the minimap is already
+    /// pinned or visible; otherwise opens in auto-hide mode.
+    private func showMinimapFromHover() {
+        if minimapPinned { return }
+        showMinimap()
+    }
+
+    /// Cancel any pending auto-hide and schedule a fresh one. Called on
+    /// mouseExit of both the hover strip and the minimap itself; whichever
+    /// fires last wins, so crossing between the two feels continuous.
+    private func scheduleMinimapAutoHide() {
+        if minimapPinned { return }
+        if minimapOverlay.isHidden { return }
+        minimapAutoHideWorkItem?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            guard let self, !self.minimapPinned else { return }
+            self.hideMinimap()
+        }
+        minimapAutoHideWorkItem = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.minimapAutoHideDelay, execute: work)
+    }
+
+    private func handleMinimapMouseInside(_ inside: Bool) {
+        if inside {
+            minimapAutoHideWorkItem?.cancel()
+            minimapAutoHideWorkItem = nil
+        } else {
+            scheduleMinimapAutoHide()
+        }
+    }
+
+    private func handleMinimapSelect(_ entryID: WorkspaceEntry.ID) {
+        guard let workspaceID = store.activeWorkspaceID else { return }
+        focusEntry(entryID, in: workspaceID)
+        if !minimapPinned {
+            hideMinimap()
+        } else {
+            updateMinimapContent()
+        }
+    }
+
+    private func startMinimapRefreshTimer() {
+        stopMinimapRefreshTimer()
+        let timer = Timer(timeInterval: Self.minimapRefreshInterval, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.refreshMinimapPreviews()
+            }
+        }
+        minimapRefreshTimer = timer
+        RunLoop.main.add(timer, forMode: .common)
+    }
+
+    private func stopMinimapRefreshTimer() {
+        minimapRefreshTimer?.invalidate()
+        minimapRefreshTimer = nil
+    }
+
+    private func updateMinimapContent() {
+        guard let workspace = currentMinimapWorkspace() else {
+            minimapOverlay.update([])
+            return
+        }
+        let panes = paneContentsByWorkspace[workspace.id] ?? [:]
+        let tiles: [MinimapTileData] = workspace.entries.enumerated().map { (idx, entry) in
+            let paneRows: [MinimapTileData.PaneInfo] = entry.splitTree.allPaneIDs().map { paneID in
+                let content = panes[paneID]
+                return MinimapTileData.PaneInfo(
+                    title: content?.title ?? "",
+                    isAlive: content?.isProcessAlive ?? false
+                )
+            }
+            return MinimapTileData(
+                entryID: entry.id,
+                index: idx + 1,
+                kind: entry.kind,
+                panes: paneRows,
+                isActive: entry.id == workspace.activeEntryID
+            )
+        }
+        minimapOverlay.update(tiles)
+    }
+
+    private func refreshMinimapPreviews() {
+        guard !minimapOverlay.isHidden else { return }
+        updateMinimapContent()
+    }
+
+    private func currentMinimapWorkspace() -> Workspace? {
+        guard let id = store.activeWorkspaceID else { return nil }
+        return store.workspace(with: id)
+    }
+}
+
 private final class WorkspaceContentHostView: NSView {
     private weak var displayedView: NSView?
     private weak var bottomPanel: NSView?
