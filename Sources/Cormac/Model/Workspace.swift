@@ -23,6 +23,11 @@ struct Workspace: Identifiable, Codable, Sendable {
     var activeEntryID: WorkspaceEntry.ID?
     var activePaneID: PaneID?
     var quickTerminal: QuickTerminalState
+    /// Captured scrollback from the previous session, keyed by pane.
+    /// Populated on app quit. A pane whose id appears here will show a
+    /// "Session History" button in the container header until the entry
+    /// is closed or a new capture overwrites it.
+    var paneHistories: [PaneHistory]
 
     init(
         id: UUID = UUID(),
@@ -32,7 +37,8 @@ struct Workspace: Identifiable, Codable, Sendable {
         entries: [WorkspaceEntry] = [],
         activeEntryID: WorkspaceEntry.ID? = nil,
         activePaneID: PaneID? = nil,
-        quickTerminal: QuickTerminalState = QuickTerminalState()
+        quickTerminal: QuickTerminalState = QuickTerminalState(),
+        paneHistories: [PaneHistory] = []
     ) {
         self.id = id
         self.title = title
@@ -42,6 +48,26 @@ struct Workspace: Identifiable, Codable, Sendable {
         self.activeEntryID = activeEntryID ?? entries.first?.id
         self.activePaneID = activePaneID ?? entries.first?.splitTree.firstPaneID
         self.quickTerminal = quickTerminal
+        self.paneHistories = paneHistories
+    }
+
+    /// Tolerant decode so `paneHistories` can be missing from older
+    /// `state.json` files without invalidating the whole snapshot.
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(UUID.self, forKey: .id)
+        title = try c.decode(String.self, forKey: .title)
+        rootFolder = try c.decodeIfPresent(URL.self, forKey: .rootFolder)
+        accentColor = try c.decode(WorkspaceAccentColor.self, forKey: .accentColor)
+        entries = try c.decode([WorkspaceEntry].self, forKey: .entries)
+        activeEntryID = try c.decodeIfPresent(WorkspaceEntry.ID.self, forKey: .activeEntryID)
+        activePaneID = try c.decodeIfPresent(PaneID.self, forKey: .activePaneID)
+        quickTerminal = try c.decode(QuickTerminalState.self, forKey: .quickTerminal)
+        paneHistories = try c.decodeIfPresent([PaneHistory].self, forKey: .paneHistories) ?? []
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, title, rootFolder, accentColor, entries, activeEntryID, activePaneID, quickTerminal, paneHistories
     }
 
     static func empty(
