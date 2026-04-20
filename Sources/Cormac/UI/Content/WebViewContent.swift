@@ -131,6 +131,23 @@ final class WebViewContent: NSObject, WorkspaceEntryContent, WKNavigationDelegat
 
     var currentPageURL: URL? { currentURL }
 
+    /// Scroll the first occurrence of `query` into view using WebKit's
+    /// built-in find. Best-effort: if the query isn't on the page (or the
+    /// page hasn't loaded), the call is a no-op. `window.find` highlights
+    /// only transiently — good enough for "take me there," not for a
+    /// persistent in-page highlight bar (would require CSS Highlight API
+    /// which is still patchy on WKWebView).
+    func scrollToMatch(_ query: String) {
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        let escaped = trimmed
+            .replacingOccurrences(of: "\\", with: "\\\\")
+            .replacingOccurrences(of: "\"", with: "\\\"")
+            .replacingOccurrences(of: "\n", with: "\\n")
+        let js = "window.find(\"\(escaped)\", false, false, true, false, false, false);"
+        webView.evaluateJavaScript(js, completionHandler: nil)
+    }
+
     /// Extract visible text content from the loaded document. Returns nil
     /// if nothing has loaded yet, or if the page doesn't expose a body
     /// (e.g. blank tab, error page). Runs asynchronously against WebKit
