@@ -104,6 +104,21 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate {
         activateEntry(entryID, paneID: paneID, in: workspaceID, scroll: true)
     }
 
+    /// Focus a WebView pane and scroll the first occurrence of `query`
+    /// into view. Falls back to plain focus when the query is nil/empty
+    /// or the resolved pane isn't actually a WebView.
+    func focusWebView(
+        entryID: WorkspaceEntry.ID,
+        paneID: PaneID,
+        in workspaceID: Workspace.ID,
+        query: String?
+    ) {
+        focusPane(entryID: entryID, paneID: paneID, in: workspaceID)
+        guard let query, !query.isEmpty,
+              let web = paneContentsByWorkspace[workspaceID]?[paneID] as? WebViewContent else { return }
+        web.scrollToMatch(query)
+    }
+
     /// Snapshot of a live terminal surface for search.
     struct TerminalSurfaceSnapshot {
         let workspaceID: Workspace.ID

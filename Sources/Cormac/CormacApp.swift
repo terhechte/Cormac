@@ -390,8 +390,8 @@ private final class AppDelegate: NSObject, NSApplicationDelegate {
             onActivateTerminal: { [weak controller] workspaceID, entryID, paneID in
                 controller?.focusPane(entryID: entryID, paneID: paneID, in: workspaceID)
             },
-            onActivateWebView: { [weak controller] workspaceID, entryID, paneID in
-                controller?.focusPane(entryID: entryID, paneID: paneID, in: workspaceID)
+            onActivateWebView: { [weak controller] workspaceID, entryID, paneID, query in
+                controller?.focusWebView(entryID: entryID, paneID: paneID, in: workspaceID, query: query)
             },
             workspaceTitleLookup: { [weak controller] workspaceID in
                 controller?.workspaceTitle(for: workspaceID)

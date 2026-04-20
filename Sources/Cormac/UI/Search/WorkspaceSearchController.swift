@@ -299,7 +299,7 @@ final class WorkspaceSearchController: NSObject {
     private var terminalSnapshotProvider: ((SearchScope) -> [WorkspaceWindowController.TerminalSurfaceSnapshot])?
     private var webViewSnapshotProvider: ((SearchScope) async -> [WorkspaceWindowController.WebViewContentSnapshot])?
     private var onActivateTerminal: ((Workspace.ID, WorkspaceEntry.ID, PaneID) -> Void)?
-    private var onActivateWebView: ((Workspace.ID, WorkspaceEntry.ID, PaneID) -> Void)?
+    private var onActivateWebView: ((Workspace.ID, WorkspaceEntry.ID, PaneID, String?) -> Void)?
     private var workspaceTitleLookup: ((Workspace.ID) -> String?)?
 
     override init() {
@@ -328,7 +328,7 @@ final class WorkspaceSearchController: NSObject {
         terminalSnapshotProvider: ((SearchScope) -> [WorkspaceWindowController.TerminalSurfaceSnapshot])? = nil,
         webViewSnapshotProvider: ((SearchScope) async -> [WorkspaceWindowController.WebViewContentSnapshot])? = nil,
         onActivateTerminal: ((Workspace.ID, WorkspaceEntry.ID, PaneID) -> Void)? = nil,
-        onActivateWebView: ((Workspace.ID, WorkspaceEntry.ID, PaneID) -> Void)? = nil,
+        onActivateWebView: ((Workspace.ID, WorkspaceEntry.ID, PaneID, String?) -> Void)? = nil,
         workspaceTitleLookup: ((Workspace.ID) -> String?)? = nil
     ) {
         previousKeyWindow = window
@@ -880,8 +880,9 @@ final class WorkspaceSearchController: NSObject {
             dismiss()
             onActivateTerminal?(hit.workspaceID, hit.entryID, hit.paneID)
         case .webview(let hit):
+            let query = searchField.stringValue.trimmingCharacters(in: .whitespaces)
             dismiss()
-            onActivateWebView?(hit.workspaceID, hit.entryID, hit.paneID)
+            onActivateWebView?(hit.workspaceID, hit.entryID, hit.paneID, query.isEmpty ? nil : query)
         }
     }
 
@@ -905,7 +906,7 @@ final class WorkspaceSearchController: NSObject {
             if let url = hit.url {
                 NSWorkspace.shared.open(url)
             } else {
-                onActivateWebView?(hit.workspaceID, hit.entryID, hit.paneID)
+                onActivateWebView?(hit.workspaceID, hit.entryID, hit.paneID, nil)
             }
         }
     }
