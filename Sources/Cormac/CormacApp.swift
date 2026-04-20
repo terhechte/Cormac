@@ -229,6 +229,14 @@ private final class AppDelegate: NSObject, NSApplicationDelegate {
             action: #selector(handleShortcutMenuItem(_:))
         ))
 
+        fileMenu.addItem(.separator())
+
+        fileMenu.addItem(shortcutManager.menuItem(
+            for: .resetState,
+            target: self,
+            action: #selector(handleShortcutMenuItem(_:))
+        ))
+
         let editMenuItem = NSMenuItem()
         mainMenu.addItem(editMenuItem)
         let editMenu = NSMenu(title: "Edit")
@@ -495,6 +503,8 @@ private final class AppDelegate: NSObject, NSApplicationDelegate {
             showWorkspaceSearch()
         case .toggleMinimap:
             activeController()?.toggleMinimap()
+        case .resetState:
+            activeController()?.resetState(nil)
         }
     }
 
