@@ -228,7 +228,7 @@ Add the horizontal Niri-style stack. Still one workspace per window.
 
 ## Phase 9 — Persistence & polish
 
-**Status:** 🟡 In progress
+**Status:** ✅ Shipped
 
 - [x] Codable snapshot of `WorkspaceStore` → `~/Library/Application Support/Cormac/state.json`.
   - [x] Save: workspaces, root folders, entries (kind + URL + split tree shape + ratios), tab order, active IDs, quick-terminal state.
@@ -237,7 +237,7 @@ Add the horizontal Niri-style stack. Still one workspace per window.
 - [x] add a "Reset" action to the File menu that resets the state to just a single workspace with no cards
 - [x] Restore on launch. Terminals relaunch in original folder. _(Command restart still deferred — see above.)_
 - [x] Recent folders list (empty state + `⌘R` quick opener).
-- [ ] Settings pane: entry default width, keybinds, theme pass-through to Ghostty config.
+- [x] Settings pane: entry default width, keybinds, theme pass-through to Ghostty config. _(⌘, opens a three-tab window: General (entry default width + quick terminal height), Terminal (font size live-applied to every surface, plus a toggle and file picker for Ghostty's default/override config), Shortcuts (table + click-to-record key recorder; conflicts are rejected inline). Overrides persist through `AppPreferences`, menus rebuild when bindings change.)_
 - [x] Crash-safe writes (atomic temp + rename).
 
 **Exit criteria:** Quit with 3 workspaces and 7 entries open; relaunch; same layout reappears with terminals restarted in correct folders.
@@ -275,6 +275,7 @@ _Things to resolve before the relevant phase._
 
 _One bullet per working session. Date · what landed · where to pick up._
 
+- _2026-04-20 · **Phase 9 ✅ — Settings pane shipped.** New `App/AppPreferences.swift` (UserDefaults singleton posting `didChange`) owns entry default width, quick-terminal default height, terminal font size, Ghostty default/override config toggles, and shortcut overrides. `UI/Settings/SettingsWindowController.swift` is a singleton `NSWindowController` with a preference-style `NSToolbar` and three tabs. General: entry default width + quick-terminal height steppers with Reset buttons. Terminal: font-size field (applied live to every open surface via `set_font_size:X` / `reset_font_size` binding actions dispatched through `WorkspaceWindowController.applyTerminalFontSize(_:)`), plus a "use default Ghostty config" checkbox and an override file picker. `GhosttyRuntime.initializeRuntime` now calls `ghostty_config_load_default_files` / `ghostty_config_load_file` between `ghostty_config_new` and `ghostty_config_finalize` driven by those prefs. Shortcuts: `UI/Settings/KeyRecorderView.swift` is a click-to-record chord capture control; `ShortcutsSettingsViewController` is a table of every `ShortcutCommand` with conflict detection and a global Reset-all. `ShortcutManager` now merges persisted overrides on init, writes through on `setBinding`, and fires `onChange` so `CormacApp.configureMenus()` rebuilds the menu bar when a chord changes. New `.openSettings` shortcut (⌘,), new App menu entry. Build green; smoke test pending. Next: user validation, then move on to the post-Phase-9 roadmap._
 - _2026-04-18 · PLAN.md created. No code changes. Next: start Phase 0 scaffold, beginning with `Model/Workspace.swift` + `Model/WorkspaceEntry.swift` + `Model/SplitTree.swift`._
 - _2026-04-18 · **Phase 0 complete.** Added `Model/{Workspace,WorkspaceEntry,SplitTree,WorkspaceStore}.swift`, `UI/Content/{WorkspaceEntryContent,TerminalContent}.swift`, `App/WorkspaceWindowController.swift`; slimmed `CormacApp.swift` to bootstrap + `AppDelegate` that creates one `Workspace.withOneTerminal()` and presents it via the controller. Ghostty notification handlers still live in `AppDelegate` (ok for now — they're the central dispatcher until Phase 6's `CommandRouter`). `SplitTree` uses `leaf(PaneID)` + `split(axis, [Child])`; Phase 0 only uses `.leaf`. Non-terminal kinds route to a private `PlaceholderContent` so the switch is exhaustive. Smoke-tested via computer-use: window opens, fish starts, `echo phase-0-ok && uname` prints, `exit` closes window and terminates app. Next: start Phase 1 — begin with `UI/Strip/EntryStripView.swift` + `EntryContainerView.swift` and wire `⌘T` to insert a new entry after active._
 - _2026-04-19 · **Phase 1 continued.** Stabilized the horizontal strip container: fixed scroll-to-entry clamping, removed the broken clip-view shift-on-resize path, stopped abusing `EntryContainerView`'s root layer frame, refreshed visible terminal surfaces on horizontal clip-view changes, and routed horizontal trackpad delta into the outer strip by default with `⌥` as the fallback to send X scrolling into Ghostty. Added header controls/status (`▤`, `✕`, running indicator) plus confirm-before-close for live terminal entries. Next: finish the remaining Phase 1 command bindings, especially `⌃⇥` / `⌃⇧⇥` for next/previous entry, then verify the full Phase 1 exit criteria and mark the phase done._
