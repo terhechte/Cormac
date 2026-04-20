@@ -26,6 +26,10 @@ private final class AppDelegate: NSObject, NSApplicationDelegate {
     private var eventMonitor: Any?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        SharedShortcutManagerAccessor.register(shortcutManager)
+        shortcutManager.onChange = { [weak self] in
+            self?.configureMenus()
+        }
         configureMenus()
         installShortcutMonitor()
         installGhosttyActionObservers()

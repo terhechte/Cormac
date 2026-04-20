@@ -173,16 +173,79 @@ struct ShortcutBinding {
 final class ShortcutManager {
     private var bindings: [ShortcutCommand: ShortcutBinding]
 
-    init(bindings: [ShortcutCommand: ShortcutBinding] = defaultBindings) {
-        self.bindings = bindings
+    /// Invoked on any persisted mutation so the menu bar can be rebuilt
+    /// to reflect the new chords.
+    var onChange: (() -> Void)?
+
+    init(bindings: [ShortcutCommand: ShortcutBinding]? = nil) {
+        if let bindings {
+            self.bindings = bindings
+        } else {
+            var merged = Self.defaultBindings
+            for (rawKey, record) in AppPreferences.shared.shortcutOverrides {
+                guard let command = ShortcutCommand(rawValue: rawKey) else { continue }
+                merged[command] = ShortcutBinding(
+                    keyEquivalent: record.keyEquivalent,
+                    modifiers: NSEvent.ModifierFlags(rawValue: record.modifiersRawValue)
+                )
+            }
+            self.bindings = merged
+        }
     }
 
     func binding(for command: ShortcutCommand) -> ShortcutBinding {
         bindings[command] ?? Self.defaultBindings[command]!
     }
 
+    /// Update a binding in memory *and* on disk. Pass the current
+    /// in-memory table to `shortcutOverrides` only for the commands
+    /// whose binding diverges from the factory default.
     func setBinding(_ binding: ShortcutBinding, for command: ShortcutCommand) {
         bindings[command] = binding
+        persistOverrides()
+        onChange?()
+    }
+
+    /// Look up a command by an existing chord. Used by the recorder to
+    /// detect conflicts before committing.
+    func command(boundTo keyEquivalent: String, modifiers: NSEvent.ModifierFlags) -> ShortcutCommand? {
+        let normalizedModifiers = modifiers.intersection([.command, .control, .option, .shift])
+        let normalizedKey = keyEquivalent.lowercased()
+        for (command, binding) in bindings {
+            let bm = binding.modifiers.intersection([.command, .control, .option, .shift])
+            if bm == normalizedModifiers && binding.keyEquivalent.lowercased() == normalizedKey {
+                return command
+            }
+        }
+        return nil
+    }
+
+    /// Revert every command back to its factory default. Clears the
+    /// persisted override dictionary.
+    func resetAllToDefaults() {
+        bindings = Self.defaultBindings
+        AppPreferences.shared.shortcutOverrides = [:]
+        onChange?()
+    }
+
+    func defaultBinding(for command: ShortcutCommand) -> ShortcutBinding {
+        Self.defaultBindings[command]!
+    }
+
+    private func persistOverrides() {
+        var overrides: [String: ShortcutBindingRecord] = [:]
+        for (command, binding) in bindings {
+            let defaultBinding = Self.defaultBindings[command]!
+            if binding.keyEquivalent == defaultBinding.keyEquivalent
+                && binding.modifiers == defaultBinding.modifiers {
+                continue
+            }
+            overrides[command.rawValue] = ShortcutBindingRecord(
+                keyEquivalent: binding.keyEquivalent,
+                modifiersRawValue: binding.modifiers.rawValue
+            )
+        }
+        AppPreferences.shared.shortcutOverrides = overrides
     }
 
     func menuItem(for command: ShortcutCommand, target: AnyObject, action: Selector) -> NSMenuItem {
