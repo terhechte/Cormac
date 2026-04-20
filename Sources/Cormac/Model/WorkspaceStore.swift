@@ -72,6 +72,15 @@ final class WorkspaceStore {
         notify()
     }
 
+    /// Replace the full workspace list + active id in a single notification.
+    /// Used by the File → Reset State action so observers (including the
+    /// persistence save) don't fire once per removed workspace.
+    func replaceAll(workspaces: [Workspace], activeWorkspaceID: Workspace.ID? = nil) {
+        self.workspaces = workspaces
+        self.activeWorkspaceID = activeWorkspaceID ?? workspaces.first?.id
+        notify()
+    }
+
     private func notify() {
         for handler in observers.values {
             handler(self)

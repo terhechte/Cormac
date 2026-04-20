@@ -40,6 +40,7 @@ enum ShortcutCommand: String, CaseIterable {
     case toggleCommandPalette
     case toggleWorkspaceSearch
     case toggleMinimap
+    case resetState
 
     var title: String {
         switch self {
@@ -105,12 +106,14 @@ enum ShortcutCommand: String, CaseIterable {
             return "Search Workspace…"
         case .toggleMinimap:
             return "Toggle Minimap"
+        case .resetState:
+            return "Reset Workspaces…"
         }
     }
 
     var menuSection: ShortcutMenuSection {
         switch self {
-        case .newWorkspace, .newEntryAfterActive, .newEntryAtEnd, .closeActiveWorkspace, .closeActiveEntry, .openWebViewEntry, .openImageEntry, .openFileListEntry:
+        case .newWorkspace, .newEntryAfterActive, .newEntryAtEnd, .closeActiveWorkspace, .closeActiveEntry, .openWebViewEntry, .openImageEntry, .openFileListEntry, .resetState:
             return .file
         case .activateNextWorkspace,
              .activatePreviousWorkspace,
@@ -235,5 +238,6 @@ final class ShortcutManager {
         .toggleCommandPalette: ShortcutBinding(keyEquivalent: "k", modifiers: [.command]),
         .toggleWorkspaceSearch: ShortcutBinding(keyEquivalent: "f", modifiers: [.command]),
         .toggleMinimap: ShortcutBinding(keyEquivalent: ".", modifiers: [.command]),
+        .resetState: ShortcutBinding(keyEquivalent: "", modifiers: []),
     ]
 }

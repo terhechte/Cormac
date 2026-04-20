@@ -311,6 +311,40 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate {
         closeWorkspace(workspace.id)
     }
 
+    /// File → Reset Workspaces…: discard every workspace and start over with
+    /// a single empty workspace. Always prompts — live terminals or not —
+    /// because the action is destructive and a blank slate is only
+    /// occasionally what the user wants.
+    @objc func resetState(_ sender: Any?) {
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = "Reset workspaces?"
+        alert.informativeText = "This closes every workspace and replaces them with a single empty workspace. Running terminal processes will be terminated. This cannot be undone."
+        alert.addButton(withTitle: "Reset")
+        alert.addButton(withTitle: "Cancel")
+
+        let apply: () -> Void = { [weak self] in
+            self?.performReset()
+        }
+
+        if let window {
+            alert.beginSheetModal(for: window) { response in
+                guard response == .alertFirstButtonReturn else { return }
+                MainActor.assumeIsolated { apply() }
+            }
+        } else if alert.runModal() == .alertFirstButtonReturn {
+            apply()
+        }
+    }
+
+    private func performReset() {
+        for workspace in store.workspaces {
+            destroyWorkspaceState(workspace.id)
+        }
+        let fresh = Workspace.empty(title: "Workspace", accentColor: .preset(0))
+        store.replaceAll(workspaces: [fresh], activeWorkspaceID: fresh.id)
+    }
+
     @objc func nextWorkspace(_ sender: Any?) {
         moveWorkspaceFocus(by: 1)
     }
