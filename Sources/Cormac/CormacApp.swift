@@ -29,9 +29,37 @@ private final class AppDelegate: NSObject, NSApplicationDelegate {
         configureMenus()
         installShortcutMonitor()
         installGhosttyActionObservers()
+        installPreferencesObserver()
         openInitialWindow()
         NSApp.activate(ignoringOtherApps: true)
         startEagerSessionIndexing()
+    }
+
+    private func installPreferencesObserver() {
+        observers.append(
+            NotificationCenter.default.addObserver(
+                forName: AppPreferences.didChange,
+                object: nil,
+                queue: .main
+            ) { [weak self] notification in
+                guard let key = notification.userInfo?[AppPreferences.changedKeyInfoKey] as? String else { return }
+                MainActor.assumeIsolated {
+                    self?.handlePreferenceChange(key: key)
+                }
+            }
+        )
+    }
+
+    private func handlePreferenceChange(key: String) {
+        switch key {
+        case AppPreferences.Key.terminalFontSize.rawValue:
+            let size = AppPreferences.shared.terminalFontSize
+            for controller in controllers.values {
+                controller.applyTerminalFontSize(size)
+            }
+        default:
+            break
+        }
     }
 
     /// Kick off a global GridLinked scan at launch so the first ⌘F is near
@@ -113,10 +141,11 @@ private final class AppDelegate: NSObject, NSApplicationDelegate {
                 activeWorkspaceID: snapshot.activeWorkspaceID
             )
         } else {
-            let workspace = Workspace.withOneTerminal(
+            var workspace = Workspace.withOneTerminal(
                 rootFolder: configuration.workingDirectory.map { URL(fileURLWithPath: $0) },
                 accentColor: .preset(0)
             )
+            workspace.quickTerminal.height = AppPreferences.shared.quickTerminalDefaultHeight
             store = WorkspaceStore(workspaces: [workspace], activeWorkspaceID: workspace.id)
         }
         attachPersistence(to: store)
@@ -176,6 +205,12 @@ private final class AppDelegate: NSObject, NSApplicationDelegate {
         mainMenu.addItem(appMenuItem)
         let appMenu = NSMenu()
         appMenuItem.submenu = appMenu
+        appMenu.addItem(shortcutManager.menuItem(
+            for: .openSettings,
+            target: self,
+            action: #selector(handleShortcutMenuItem(_:))
+        ))
+        appMenu.addItem(.separator())
         appMenu.addItem(withTitle: "Quit Cormac", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
 
         let fileMenuItem = NSMenuItem()
@@ -540,6 +575,8 @@ private final class AppDelegate: NSObject, NSApplicationDelegate {
             activeController()?.resetState(nil)
         case .openRecentFolders:
             showRecentFolderPicker()
+        case .openSettings:
+            SettingsWindowController.shared.toggle()
         }
     }
 

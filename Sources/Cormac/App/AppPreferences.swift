@@ -1,0 +1,151 @@
+import AppKit
+import Foundation
+
+/// UserDefaults-backed singleton for global user preferences.
+/// Per-workspace state still lives in `Workspace` / `WorkspaceStore`;
+/// this is for knobs that apply app-wide.
+///
+/// Every mutator posts `AppPreferences.didChange` with the
+/// `AppPreferences.changedKeyInfoKey` entry in `userInfo` set to the
+/// key that changed, so observers can react selectively.
+@MainActor
+final class AppPreferences {
+    static let shared = AppPreferences()
+
+    nonisolated static let didChange = Notification.Name("Cormac.AppPreferences.didChange")
+    nonisolated static let changedKeyInfoKey = "changedKey"
+
+    enum Key: String {
+        case entryDefaultWidth = "Cormac.preferences.entryDefaultWidth"
+        case quickTerminalDefaultHeight = "Cormac.preferences.quickTerminalDefaultHeight"
+        case terminalFontSize = "Cormac.preferences.terminalFontSize"
+        case useDefaultGhostyConfig = "Cormac.preferences.useDefaultGhostyConfig"
+        case ghostyConfigOverridePath = "Cormac.preferences.ghostyConfigOverridePath"
+        case shortcutOverrides = "Cormac.preferences.shortcutOverrides"
+    }
+
+    private let defaults: UserDefaults
+
+    init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+    }
+
+    // MARK: - Entry default width
+
+    var entryDefaultWidth: Double {
+        get {
+            let raw = defaults.double(forKey: Key.entryDefaultWidth.rawValue)
+            return raw > 0 ? raw : WorkspaceEntry.defaultWidth
+        }
+        set {
+            let clamped = min(max(newValue, WorkspaceEntry.minimumWidth), WorkspaceEntry.maximumWidth)
+            defaults.set(clamped, forKey: Key.entryDefaultWidth.rawValue)
+            post(.entryDefaultWidth)
+        }
+    }
+
+    // MARK: - Quick terminal default height
+
+    var quickTerminalDefaultHeight: Double {
+        get {
+            let raw = defaults.double(forKey: Key.quickTerminalDefaultHeight.rawValue)
+            return raw > 0 ? raw : QuickTerminalState.defaultHeight
+        }
+        set {
+            let clamped = min(max(newValue, QuickTerminalState.minimumHeight), QuickTerminalState.maximumHeight)
+            defaults.set(clamped, forKey: Key.quickTerminalDefaultHeight.rawValue)
+            post(.quickTerminalDefaultHeight)
+        }
+    }
+
+    // MARK: - Terminal font size
+
+    /// 0 means "use Ghostty's default" — matches the config's sentinel.
+    static let minimumFontSize: Float = 6
+    static let maximumFontSize: Float = 36
+
+    var terminalFontSize: Float {
+        get {
+            let raw = defaults.float(forKey: Key.terminalFontSize.rawValue)
+            return raw > 0 ? raw : 0
+        }
+        set {
+            if newValue <= 0 {
+                defaults.removeObject(forKey: Key.terminalFontSize.rawValue)
+            } else {
+                let clamped = min(max(newValue, Self.minimumFontSize), Self.maximumFontSize)
+                defaults.set(clamped, forKey: Key.terminalFontSize.rawValue)
+            }
+            post(.terminalFontSize)
+        }
+    }
+
+    // MARK: - Ghostty config loading
+
+    var useDefaultGhostyConfig: Bool {
+        get {
+            if defaults.object(forKey: Key.useDefaultGhostyConfig.rawValue) == nil {
+                return true
+            }
+            return defaults.bool(forKey: Key.useDefaultGhostyConfig.rawValue)
+        }
+        set {
+            defaults.set(newValue, forKey: Key.useDefaultGhostyConfig.rawValue)
+            post(.useDefaultGhostyConfig)
+        }
+    }
+
+    var ghostyConfigOverridePath: URL? {
+        get {
+            guard let path = defaults.string(forKey: Key.ghostyConfigOverridePath.rawValue), !path.isEmpty else {
+                return nil
+            }
+            return URL(fileURLWithPath: path)
+        }
+        set {
+            if let newValue {
+                defaults.set(newValue.path, forKey: Key.ghostyConfigOverridePath.rawValue)
+            } else {
+                defaults.removeObject(forKey: Key.ghostyConfigOverridePath.rawValue)
+            }
+            post(.ghostyConfigOverridePath)
+        }
+    }
+
+    // MARK: - Shortcut overrides
+
+    /// Raw dictionary keyed by `ShortcutCommand.rawValue`; values are
+    /// serialised `ShortcutBindingRecord`s. ShortcutManager owns the
+    /// translation to/from `ShortcutBinding`.
+    var shortcutOverrides: [String: ShortcutBindingRecord] {
+        get {
+            guard let data = defaults.data(forKey: Key.shortcutOverrides.rawValue) else { return [:] }
+            return (try? JSONDecoder().decode([String: ShortcutBindingRecord].self, from: data)) ?? [:]
+        }
+        set {
+            if newValue.isEmpty {
+                defaults.removeObject(forKey: Key.shortcutOverrides.rawValue)
+            } else if let data = try? JSONEncoder().encode(newValue) {
+                defaults.set(data, forKey: Key.shortcutOverrides.rawValue)
+            }
+            post(.shortcutOverrides)
+        }
+    }
+
+    // MARK: -
+
+    private func post(_ key: Key) {
+        NotificationCenter.default.post(
+            name: Self.didChange,
+            object: self,
+            userInfo: [Self.changedKeyInfoKey: key.rawValue]
+        )
+    }
+}
+
+/// Codable mirror of `ShortcutBinding` so we can persist shortcut
+/// overrides without making `NSEvent.ModifierFlags` Codable.
+struct ShortcutBindingRecord: Codable, Sendable, Equatable {
+    var keyEquivalent: String
+    var modifiersRawValue: UInt
+}
