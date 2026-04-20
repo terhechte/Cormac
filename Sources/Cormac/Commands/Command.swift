@@ -5,12 +5,14 @@ struct Command {
         case action
         case navigate
         case open
+        case recent
 
         var title: String {
             switch self {
             case .action: return "Actions"
             case .navigate: return "Go to Entry"
             case .open: return "Open"
+            case .recent: return "Recent Folders"
             }
         }
     }

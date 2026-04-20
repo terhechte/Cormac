@@ -232,6 +232,12 @@ private final class AppDelegate: NSObject, NSApplicationDelegate {
         fileMenu.addItem(.separator())
 
         fileMenu.addItem(shortcutManager.menuItem(
+            for: .openRecentFolders,
+            target: self,
+            action: #selector(handleShortcutMenuItem(_:))
+        ))
+
+        fileMenu.addItem(shortcutManager.menuItem(
             for: .resetState,
             target: self,
             action: #selector(handleShortcutMenuItem(_:))
@@ -400,6 +406,27 @@ private final class AppDelegate: NSObject, NSApplicationDelegate {
         commandPalette.show(router: router, over: NSApp.keyWindow)
     }
 
+    /// ⌘R: reuses the command palette, pre-filtered to the recent-folders
+    /// section so typing narrows among directories only. Picking a row sets
+    /// it as the active workspace's root folder.
+    private func showRecentFolderPicker() {
+        let router = CommandRouter(
+            shortcutManager: shortcutManager,
+            controller: activeController(),
+            dispatch: { [weak self] command in
+                MainActor.assumeIsolated {
+                    self?.performShortcut(command)
+                }
+            }
+        )
+        commandPalette.show(
+            router: router,
+            over: NSApp.keyWindow,
+            restrictTo: .recent,
+            placeholder: "Open recent folder…"
+        )
+    }
+
     private func showWorkspaceSearch() {
         let controller = activeController()
         workspaceSearch.show(
@@ -505,6 +532,8 @@ private final class AppDelegate: NSObject, NSApplicationDelegate {
             activeController()?.toggleMinimap()
         case .resetState:
             activeController()?.resetState(nil)
+        case .openRecentFolders:
+            showRecentFolderPicker()
         }
     }
 
