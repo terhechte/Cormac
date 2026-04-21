@@ -5,8 +5,9 @@ import GridLinked
 @main
 enum CormacApp {
     static func main() {
+        let options = CormacLaunchOptions.parse(CommandLine.arguments)
         let application = NSApplication.shared
-        let delegate = AppDelegate()
+        let delegate = AppDelegate(options: options)
         application.setActivationPolicy(.regular)
         application.delegate = delegate
         application.run()
@@ -19,11 +20,27 @@ private final class AppDelegate: NSObject, NSApplicationDelegate {
     private let shortcutManager = ShortcutManager()
     private let commandPalette = CommandPaletteController()
     private let workspaceSearch = WorkspaceSearchController()
-    private let statePersistence = WorkspaceStatePersistence()
+    private let statePersistence: WorkspaceStatePersistence
+    private let options: CormacLaunchOptions
+    /// False when `--state` was supplied: we treat that file as a read-only
+    /// fixture and never debounce-save back into it.
+    private let shouldPersistState: Bool
     private var controllers: [ObjectIdentifier: WorkspaceWindowController] = [:]
     private var observers: [NSObjectProtocol] = []
     private var storeChangeTokens: [(WorkspaceStore, WorkspaceStore.ChangeToken)] = []
     private var eventMonitor: Any?
+
+    init(options: CormacLaunchOptions) {
+        self.options = options
+        if let path = options.statePath {
+            self.statePersistence = WorkspaceStatePersistence(fileURL: path)
+            self.shouldPersistState = false
+        } else {
+            self.statePersistence = WorkspaceStatePersistence()
+            self.shouldPersistState = true
+        }
+        super.init()
+    }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         SharedShortcutManagerAccessor.register(shortcutManager)
@@ -37,6 +54,39 @@ private final class AppDelegate: NSObject, NSApplicationDelegate {
         openInitialWindow()
         NSApp.activate(ignoringOtherApps: true)
         startEagerSessionIndexing()
+        if let outputPath = options.outputPath {
+            scheduleScreenshotCapture(to: outputPath)
+        }
+    }
+
+    /// Give the window server and the Ghostty surfaces a beat to render
+    /// before snapping. 1.5s is enough for steady-state text rendering on
+    /// the terminals we spawn from a cold launch; bump if captures are
+    /// blank. Terminates the app regardless of capture success so `--output`
+    /// always behaves as a one-shot.
+    private func scheduleScreenshotCapture(to url: URL) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in
+            MainActor.assumeIsolated {
+                self?.captureAndExit(to: url)
+            }
+        }
+    }
+
+    private func captureAndExit(to url: URL) {
+        if let window = NSApp.keyWindow ?? controllers.values.first?.window {
+            do {
+                try WindowScreenshot.capture(window, to: url)
+            } catch {
+                FileHandle.standardError.write(
+                    Data("Cormac: screenshot failed: \(error)\n".utf8)
+                )
+            }
+        } else {
+            FileHandle.standardError.write(
+                Data("Cormac: no window available to screenshot\n".utf8)
+            )
+        }
+        NSApp.terminate(nil)
     }
 
     private func installPreferencesObserver() {
@@ -152,7 +202,9 @@ private final class AppDelegate: NSObject, NSApplicationDelegate {
             workspace.quickTerminal.height = AppPreferences.shared.quickTerminalDefaultHeight
             store = WorkspaceStore(workspaces: [workspace], activeWorkspaceID: workspace.id)
         }
-        attachPersistence(to: store)
+        if shouldPersistState {
+            attachPersistence(to: store)
+        }
         presentController(for: store)
     }
 
