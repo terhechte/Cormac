@@ -75,7 +75,24 @@ struct GhosttySurfaceConfiguration {
     var waitAfterCommand = false
     var context: ghostty_surface_context_e = GHOSTTY_SURFACE_CONTEXT_WINDOW
 
-    init() {}
+    init() {
+        // Seed the env with Ghostty's shell-integration knobs so new panes
+        // get `GHOSTTY_RESOURCES_DIR`, `GHOSTTY_SHELL_FEATURES=title,cursor`,
+        // and the appropriate per-shell injection (zsh → `ZDOTDIR`, bash
+        // → `ENV`/`GHOSTTY_BASH_INJECT`, fish → `XDG_DATA_DIRS`). The
+        // shell then emits OSC-2 title updates for each running command,
+        // and those flow into our entry/pane titles and the minimap.
+        // See `CormacShellIntegration` for the per-shell details.
+        environmentVariables = CormacShellIntegration.shared.environmentVariables
+        // Bash needs to be launched with `--posix` for our `ENV`
+        // injection to take effect — `CormacShellIntegration` returns
+        // the full command (absolute path + flags) when that's the
+        // case. Callers that set their own `command` later override
+        // this unconditionally.
+        if let override = CormacShellIntegration.shared.shellCommandOverride {
+            command = override
+        }
+    }
 
     init(from config: ghostty_surface_config_s) {
         fontSize = config.font_size == 0 ? nil : config.font_size
