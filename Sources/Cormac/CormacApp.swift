@@ -15,7 +15,7 @@ enum CormacApp {
 }
 
 @MainActor
-private final class AppDelegate: NSObject, NSApplicationDelegate {
+private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let runtime = GhosttyRuntime.shared
     private let shortcutManager = ShortcutManager()
     private let commandPalette = CommandPaletteController()
@@ -29,6 +29,10 @@ private final class AppDelegate: NSObject, NSApplicationDelegate {
     private var observers: [NSObjectProtocol] = []
     private var storeChangeTokens: [(WorkspaceStore, WorkspaceStore.ChangeToken)] = []
     private var eventMonitor: Any?
+    /// Each `Go to Workspace N` menu item, indexed by N-1. Kept so the
+    /// Navigate menu can hide the ones that point past the current
+    /// workspace count when it's about to open.
+    private var workspaceMenuItems: [NSMenuItem] = []
 
     init(options: CormacLaunchOptions) {
         self.options = options
@@ -414,6 +418,12 @@ private final class AppDelegate: NSObject, NSApplicationDelegate {
             action: #selector(handleShortcutMenuItem(_:))
         ))
 
+        navigateMenu.addItem(shortcutManager.menuItem(
+            for: .focusPreviousPane,
+            target: self,
+            action: #selector(handleShortcutMenuItem(_:))
+        ))
+
         navigateMenu.addItem(.separator())
 
         navigateMenu.addItem(shortcutManager.menuItem(
@@ -450,6 +460,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate {
 
         navigateMenu.addItem(.separator())
 
+        workspaceMenuItems.removeAll()
         for command in [
             ShortcutCommand.activateWorkspace1,
             .activateWorkspace2,
@@ -461,11 +472,27 @@ private final class AppDelegate: NSObject, NSApplicationDelegate {
             .activateWorkspace8,
             .activateWorkspace9,
         ] {
-            navigateMenu.addItem(shortcutManager.menuItem(
+            let item = shortcutManager.menuItem(
                 for: command,
                 target: self,
                 action: #selector(handleShortcutMenuItem(_:))
-            ))
+            )
+            workspaceMenuItems.append(item)
+            navigateMenu.addItem(item)
+        }
+        navigateMenu.delegate = self
+    }
+
+    // MARK: - NSMenuDelegate
+
+    /// Hide `Go to Workspace N` items that point past the current workspace
+    /// count right before the Navigate menu opens. We still keep all nine
+    /// `NSMenuItem`s registered so their `⌘1..⌘9` key equivalents stay
+    /// bound (validation in `validateMenuItem` below grey-disables them).
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        let count = activeController()?.workspaceCount ?? 0
+        for (index, item) in workspaceMenuItems.enumerated() {
+            item.isHidden = index >= count
         }
     }
 
@@ -488,6 +515,36 @@ private final class AppDelegate: NSObject, NSApplicationDelegate {
             return
         }
         performShortcut(command)
+    }
+
+    /// `Go to Workspace N` items are always present in the main menu (they
+    /// bind a fixed ⌘1..⌘9 shortcut each), but N may exceed the current
+    /// workspace count. Grey them out so users don't think ⌘5 is hot.
+    func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
+        guard let rawValue = menuItem.representedObject as? String,
+              let command = ShortcutCommand(rawValue: rawValue) else {
+            return true
+        }
+        if let index = workspaceShortcutIndex(command) {
+            let count = activeController()?.workspaceCount ?? 0
+            return index < count
+        }
+        return true
+    }
+
+    private func workspaceShortcutIndex(_ command: ShortcutCommand) -> Int? {
+        switch command {
+        case .activateWorkspace1: return 0
+        case .activateWorkspace2: return 1
+        case .activateWorkspace3: return 2
+        case .activateWorkspace4: return 3
+        case .activateWorkspace5: return 4
+        case .activateWorkspace6: return 5
+        case .activateWorkspace7: return 6
+        case .activateWorkspace8: return 7
+        case .activateWorkspace9: return 8
+        default: return nil
+        }
     }
 
     private func showCommandPalette() {
@@ -613,6 +670,8 @@ private final class AppDelegate: NSObject, NSApplicationDelegate {
             activeController()?.closeActivePane(nil)
         case .focusNextPane:
             activeController()?.focusNextPane(nil)
+        case .focusPreviousPane:
+            activeController()?.focusPreviousPane(nil)
         case .openWebViewEntry:
             activeController()?.openWebViewEntry(nil)
         case .openImageEntry:

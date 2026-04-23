@@ -34,6 +34,7 @@ enum ShortcutCommand: String, CaseIterable {
     case splitPaneHorizontal
     case closeActivePane
     case focusNextPane
+    case focusPreviousPane
     case openWebViewEntry
     case openImageEntry
     case openFileListEntry
@@ -88,13 +89,15 @@ enum ShortcutCommand: String, CaseIterable {
         case .moveActiveEntryLeft:
             return "Move Entry Left"
         case .splitPaneVertical:
-            return "Split Pane Vertically"
+            return "Split Pane Top / Bottom"
         case .splitPaneHorizontal:
-            return "Split Pane Horizontally"
+            return "Split Pane Left / Right"
         case .closeActivePane:
             return "Close Pane"
         case .focusNextPane:
             return "Focus Next Pane"
+        case .focusPreviousPane:
+            return "Focus Previous Pane"
         case .openWebViewEntry:
             return "Open URL…"
         case .openImageEntry:
@@ -137,7 +140,8 @@ enum ShortcutCommand: String, CaseIterable {
              .focusPreviousEntry,
              .moveActiveEntryRight,
              .moveActiveEntryLeft,
-             .focusNextPane:
+             .focusNextPane,
+             .focusPreviousPane:
             return .navigate
         case .splitPaneVertical,
              .splitPaneHorizontal,
@@ -303,6 +307,7 @@ final class ShortcutManager {
         .splitPaneHorizontal: ShortcutBinding(keyEquivalent: "d", modifiers: [.command, .shift]),
         .closeActivePane: ShortcutBinding(keyEquivalent: "w", modifiers: [.command, .control]),
         .focusNextPane: ShortcutBinding(keyEquivalent: "\t", modifiers: [.option]),
+        .focusPreviousPane: ShortcutBinding(keyEquivalent: "\t", modifiers: [.option, .shift]),
         .openWebViewEntry: ShortcutBinding(keyEquivalent: "l", modifiers: [.command, .shift]),
         .openImageEntry: ShortcutBinding(keyEquivalent: "i", modifiers: [.command, .shift]),
         .openFileListEntry: ShortcutBinding(keyEquivalent: "f", modifiers: [.command, .shift]),
