@@ -268,7 +268,10 @@ enum WorkspaceSearchRow {
 
 @MainActor
 final class WorkspaceSearchController: NSObject {
-    private let panel: WorkspaceSearchPanel
+    static let contentWidth: CGFloat = 720
+    static let contentHeight: CGFloat = 580
+
+    private let contentView: WorkspaceSearchContentView
     private let background = NSVisualEffectView()
     private let searchField = NSSearchField()
     private let scopeControl = NSSegmentedControl()
@@ -295,7 +298,7 @@ final class WorkspaceSearchController: NSObject {
     private var sources = SearchSources()
     private var providerFilter: Provider? = nil
     private var timeFilter: SearchTimeFilter = .any
-    private weak var previousKeyWindow: NSWindow?
+    private weak var activeHost: WorkspaceOverlayHost?
     private var terminalSnapshotProvider: ((SearchScope) -> [WorkspaceWindowController.TerminalSurfaceSnapshot])?
     private var webViewSnapshotProvider: ((SearchScope) async -> [WorkspaceWindowController.WebViewContentSnapshot])?
     private var onActivateTerminal: ((Workspace.ID, WorkspaceEntry.ID, PaneID) -> Void)?
@@ -303,35 +306,24 @@ final class WorkspaceSearchController: NSObject {
     private var workspaceTitleLookup: ((Workspace.ID) -> String?)?
 
     override init() {
-        let contentRect = NSRect(x: 0, y: 0, width: 720, height: 580)
-        panel = WorkspaceSearchPanel(
-            contentRect: contentRect,
-            styleMask: [.borderless, .nonactivatingPanel, .fullSizeContentView],
-            backing: .buffered,
-            defer: false
+        contentView = WorkspaceSearchContentView(
+            frame: NSRect(x: 0, y: 0, width: Self.contentWidth, height: Self.contentHeight)
         )
         super.init()
-
-        panel.isOpaque = false
-        panel.backgroundColor = .clear
-        panel.hasShadow = true
-        panel.level = .floating
-        panel.hidesOnDeactivate = true
-        panel.isMovableByWindowBackground = true
-
         setupViews()
+        contentView.onCancel = { [weak self] in self?.dismiss() }
     }
 
     func show(
         workspace: Workspace?,
-        over window: NSWindow?,
+        in host: WorkspaceOverlayHost?,
         terminalSnapshotProvider: ((SearchScope) -> [WorkspaceWindowController.TerminalSurfaceSnapshot])? = nil,
         webViewSnapshotProvider: ((SearchScope) async -> [WorkspaceWindowController.WebViewContentSnapshot])? = nil,
         onActivateTerminal: ((Workspace.ID, WorkspaceEntry.ID, PaneID) -> Void)? = nil,
         onActivateWebView: ((Workspace.ID, WorkspaceEntry.ID, PaneID, String?) -> Void)? = nil,
         workspaceTitleLookup: ((Workspace.ID) -> String?)? = nil
     ) {
-        previousKeyWindow = window
+        guard let host else { return }
         self.workspace = workspace
         workspaceURL = workspace?.rootFolder
         self.terminalSnapshotProvider = terminalSnapshotProvider
@@ -363,21 +355,10 @@ final class WorkspaceSearchController: NSObject {
         refreshResults()
         reloadWebViewSnapshots()
 
-        if let window {
-            let panelFrame = panel.frame
-            let target = NSRect(
-                x: window.frame.midX - panelFrame.width / 2,
-                y: window.frame.midY - panelFrame.height / 2 + 60,
-                width: panelFrame.width,
-                height: panelFrame.height
-            )
-            panel.setFrame(target, display: false)
-        } else {
-            panel.center()
-        }
-
-        panel.makeKeyAndOrderFront(nil)
-        panel.makeFirstResponder(searchField)
+        activeHost = host
+        host.onDismiss = { [weak self] in self?.handleHostDismiss() }
+        host.present(contentView, width: Self.contentWidth, height: Self.contentHeight)
+        host.window?.makeFirstResponder(searchField)
 
         // Subscribe to the shared cache: the first ⌘F triggers a scan; every
         // subsequent open gets the cached snapshot instantly. Cache entries
@@ -398,12 +379,15 @@ final class WorkspaceSearchController: NSObject {
     }
 
     func dismiss() {
+        activeHost?.dismiss()
+    }
+
+    private func handleHostDismiss() {
         WorkspaceSessionCache.shared.removeObserver(
             id: ObjectIdentifier(self).debugDescription,
             workspace: workspaceURL
         )
-        panel.orderOut(nil)
-        previousKeyWindow?.makeKey()
+        activeHost = nil
     }
 
     private func handleCacheUpdate(sessions: [Conversation], progress: String?) {
@@ -454,8 +438,6 @@ final class WorkspaceSearchController: NSObject {
     }
 
     private func setupViews() {
-        guard let contentView = panel.contentView else { return }
-
         contentView.wantsLayer = true
         contentView.layer?.cornerRadius = 12
         contentView.layer?.masksToBounds = true
@@ -1016,9 +998,18 @@ extension WorkspaceSearchController: NSTableViewDelegate {
     }
 }
 
-final class WorkspaceSearchPanel: NSPanel {
-    override var canBecomeKey: Bool { true }
-    override var canBecomeMain: Bool { false }
+/// Root content view for the Workspace Search. Escape and ⌘W are
+/// intercepted by the hosting `WorkspaceWindow` so this view only needs
+/// to be a plain first-responder-accepting container.
+@MainActor
+final class WorkspaceSearchContentView: NSView {
+    var onCancel: (() -> Void)?
+
+    override var acceptsFirstResponder: Bool { true }
+
+    override func cancelOperation(_ sender: Any?) {
+        onCancel?()
+    }
 }
 
 @MainActor
@@ -1136,14 +1127,14 @@ private final class WorkspaceSearchResultCellView: NSTableCellView {
             timeLabel.stringValue = Self.relativeTime(conv.endedAt ?? conv.startedAt)
         case .terminal(let hit):
             providerBadge.stringValue = " TERMINAL "
-            titleLabel.stringValue = hit.title.isEmpty ? "Terminal" : hit.title
+            titleLabel.stringValue = String.sanitizedForAppKit(hit.title.isEmpty ? "Terminal" : hit.title)
             setSnippet(hit.snippet, highlight: hit.matchRangeInSnippet)
             setWorkspaceChip(hit.workspaceTitle)
             timeLabel.stringValue = "live"
         case .webview(let hit):
             providerBadge.stringValue = " WEB "
             let fallback = hit.url?.host ?? "Web"
-            titleLabel.stringValue = hit.title.isEmpty ? fallback : hit.title
+            titleLabel.stringValue = String.sanitizedForAppKit(hit.title.isEmpty ? fallback : hit.title)
             setSnippet(hit.snippet, highlight: hit.matchRangeInSnippet)
             setWorkspaceChip(hit.workspaceTitle)
             timeLabel.stringValue = "live"
@@ -1152,7 +1143,7 @@ private final class WorkspaceSearchResultCellView: NSTableCellView {
 
     private func setWorkspaceChip(_ title: String?) {
         if let title, !title.isEmpty {
-            workspaceChip.stringValue = title
+            workspaceChip.stringValue = String.sanitizedForAppKit(title)
             workspaceChip.isHidden = false
         } else {
             workspaceChip.stringValue = ""

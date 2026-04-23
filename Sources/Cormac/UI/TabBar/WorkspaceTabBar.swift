@@ -216,7 +216,7 @@ private final class WorkspaceTabView: NSView {
     }
 
     private func configure() {
-        titleLabel.stringValue = item.title
+        titleLabel.stringValue = String.sanitizedForAppKit(item.title)
         titleLabel.textColor = item.isActive ? .labelColor : .secondaryLabelColor
 
         countLabel.stringValue = "\(item.entryCount)"

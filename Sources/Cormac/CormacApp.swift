@@ -500,7 +500,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate {
                 }
             }
         )
-        commandPalette.show(router: router, over: NSApp.keyWindow)
+        commandPalette.show(router: router, in: activeController()?.overlayHost)
     }
 
     /// ⌘R: reuses the command palette, pre-filtered to the recent-folders
@@ -518,7 +518,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate {
         )
         commandPalette.show(
             router: router,
-            over: NSApp.keyWindow,
+            in: activeController()?.overlayHost,
             restrictTo: .recent,
             placeholder: "Open recent folder…"
         )
@@ -528,7 +528,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate {
         let controller = activeController()
         workspaceSearch.show(
             workspace: controller?.workspace,
-            over: NSApp.keyWindow,
+            in: controller?.overlayHost,
             terminalSnapshotProvider: { [weak controller] scope in
                 guard let controller else { return [] }
                 switch scope {

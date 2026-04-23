@@ -2,80 +2,63 @@ import AppKit
 
 @MainActor
 final class CommandPaletteController: NSObject {
-    private let panel: CommandPalettePanel
-    private let background = NSVisualEffectView()
+    static let contentWidth: CGFloat = 600
+    static let contentHeight: CGFloat = 420
+
+    private let contentView: CommandPaletteContentView
     private let searchField = NSSearchField()
     private let scrollView = NSScrollView()
     private let tableView = NSTableView()
     private var router: CommandRouter?
     private var results: [Command] = []
-    private weak var previousKeyWindow: NSWindow?
+    private weak var activeHost: WorkspaceOverlayHost?
     private var restrictedSection: Command.Section?
 
     override init() {
-        let contentRect = NSRect(x: 0, y: 0, width: 600, height: 420)
-        panel = CommandPalettePanel(
-            contentRect: contentRect,
-            styleMask: [.borderless, .nonactivatingPanel, .fullSizeContentView],
-            backing: .buffered,
-            defer: false
+        contentView = CommandPaletteContentView(
+            frame: NSRect(x: 0, y: 0, width: Self.contentWidth, height: Self.contentHeight)
         )
         super.init()
-
-        panel.isOpaque = false
-        panel.backgroundColor = .clear
-        panel.hasShadow = true
-        panel.level = .floating
-        panel.hidesOnDeactivate = true
-        panel.isMovableByWindowBackground = true
-
         setupViews()
+
+        contentView.onCancel = { [weak self] in self?.dismiss() }
     }
 
     func show(
         router: CommandRouter,
-        over window: NSWindow?,
+        in host: WorkspaceOverlayHost?,
         restrictTo section: Command.Section? = nil,
         placeholder: String = "Type a command…"
     ) {
+        guard let host else { return }
         self.router = router
         self.restrictedSection = section
-        previousKeyWindow = window
         searchField.stringValue = ""
         searchField.placeholderString = placeholder
         refreshResults()
 
-        if let window {
-            let panelFrame = panel.frame
-            let target = NSRect(
-                x: window.frame.midX - panelFrame.width / 2,
-                y: window.frame.midY - panelFrame.height / 2 + 80,
-                width: panelFrame.width,
-                height: panelFrame.height
-            )
-            panel.setFrame(target, display: false)
-        } else {
-            panel.center()
-        }
-
-        panel.makeKeyAndOrderFront(nil)
-        panel.makeFirstResponder(searchField)
+        activeHost = host
+        host.onDismiss = { [weak self] in self?.handleHostDismiss() }
+        host.present(contentView, width: Self.contentWidth, height: Self.contentHeight)
+        host.window?.makeFirstResponder(searchField)
     }
 
     func dismiss() {
-        panel.orderOut(nil)
-        previousKeyWindow?.makeKey()
+        activeHost?.dismiss()
+    }
+
+    private func handleHostDismiss() {
         router = nil
         restrictedSection = nil
+        activeHost = nil
     }
 
     private func setupViews() {
-        guard let contentView = panel.contentView else { return }
-
         contentView.wantsLayer = true
         contentView.layer?.cornerRadius = 12
         contentView.layer?.masksToBounds = true
 
+        let background = NSVisualEffectView()
         background.material = .hudWindow
         background.state = .active
         background.blendingMode = .behindWindow
@@ -163,8 +146,9 @@ final class CommandPaletteController: NSObject {
         guard results.indices.contains(row) else { return }
         let command = results[row]
         dismiss()
-        // Dispatch to the next runloop turn so the panel fully dismisses
-        // before the action fires (some actions open their own sheets/panels).
+        // Dispatch to the next runloop turn so the overlay fully tears
+        // down before the action fires (some actions open their own
+        // sheets/panels).
         DispatchQueue.main.async {
             command.handler()
         }
@@ -215,9 +199,17 @@ extension CommandPaletteController: NSTableViewDelegate {
     }
 }
 
-final class CommandPalettePanel: NSPanel {
-    override var canBecomeKey: Bool { true }
-    override var canBecomeMain: Bool { false }
+/// Root content view for the Command Palette. Owns a single cancel hook so
+/// the overlay host's `cancelOperation` can reach the controller.
+@MainActor
+private final class CommandPaletteContentView: NSView {
+    var onCancel: (() -> Void)?
+
+    override func cancelOperation(_ sender: Any?) {
+        onCancel?()
+    }
+
+    override var acceptsFirstResponder: Bool { true }
 }
 
 @MainActor

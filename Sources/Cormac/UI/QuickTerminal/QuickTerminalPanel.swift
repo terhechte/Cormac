@@ -10,6 +10,7 @@ final class QuickTerminalPanel: NSView {
     static let handleHeight: CGFloat = 6
 
     private let handleView = QuickTerminalResizeHandle(frame: .zero)
+    private let closeButton = NSButton()
     private var runtime: GhosttyRuntime?
     private var configuration: GhosttySurfaceConfiguration = GhosttySurfaceConfiguration()
     private(set) var surfaceView: GhosttySurfaceView?
@@ -18,6 +19,7 @@ final class QuickTerminalPanel: NSView {
     var onResizeCommit: ((CGFloat) -> Void)?
     var onTitleChange: ((String) -> Void)?
     var onBecomeActive: (() -> Void)?
+    var onClose: (() -> Void)?
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
@@ -36,12 +38,32 @@ final class QuickTerminalPanel: NSView {
         }
         addSubview(handleView)
 
+        closeButton.title = "✕"
+        closeButton.font = NSFont.systemFont(ofSize: 12, weight: .medium)
+        closeButton.isBordered = false
+        closeButton.bezelStyle = .regularSquare
+        closeButton.focusRingType = .none
+        closeButton.contentTintColor = .secondaryLabelColor
+        closeButton.target = self
+        closeButton.action = #selector(closeButtonPressed(_:))
+        closeButton.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(closeButton, positioned: .above, relativeTo: handleView)
+
         NSLayoutConstraint.activate([
             handleView.leadingAnchor.constraint(equalTo: leadingAnchor),
             handleView.trailingAnchor.constraint(equalTo: trailingAnchor),
             handleView.topAnchor.constraint(equalTo: topAnchor),
             handleView.heightAnchor.constraint(equalToConstant: QuickTerminalPanel.handleHeight),
+
+            closeButton.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -8),
+            closeButton.topAnchor.constraint(equalTo: topAnchor, constant: 6),
+            closeButton.widthAnchor.constraint(equalToConstant: 20),
+            closeButton.heightAnchor.constraint(equalToConstant: 20),
         ])
+    }
+
+    @objc private func closeButtonPressed(_ sender: NSButton) {
+        onClose?()
     }
 
     required init?(coder: NSCoder) {

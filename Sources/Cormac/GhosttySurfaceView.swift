@@ -247,10 +247,18 @@ final class GhosttySurfaceView: NSView {
     }
 
     func updateTitle(_ title: String) {
-        let resolved = EntryContainerView.sanitizedForDisplay(title)
-        let final = resolved.isEmpty ? "Terminal" : resolved
-        currentTitle = final
-        onTitleChange?(final)
+        let resolved = String.sanitizedForAppKit(title)
+        // Empty means the runtime rejected the incoming title as garbage; keep
+        // whatever we had so the header doesn't flicker to "Terminal".
+        if resolved.isEmpty {
+            if currentTitle.isEmpty {
+                currentTitle = "Terminal"
+                onTitleChange?(currentTitle)
+            }
+            return
+        }
+        currentTitle = resolved
+        onTitleChange?(resolved)
     }
 
     func setSurfaceFocus(_ isFocused: Bool) {

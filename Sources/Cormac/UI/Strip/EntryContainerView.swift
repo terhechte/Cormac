@@ -65,36 +65,11 @@ final class EntryContainerView: NSView {
         headerLabel.stringValue = Self.sanitizedForDisplay(title)
     }
 
-    /// Strip characters that are known to crash `NSStringMeasurementCache`
-    /// (null bytes, other C0/C1 control chars, unpaired surrogates,
-    /// non-character codepoints) — Swift's UTF16 bridge trips a bounds
-    /// assertion on these when AppKit hashes the string for its measurement
-    /// cache. Terminal titles from Ghostty can include them. Uses raw value
-    /// ranges instead of `scalar.properties.*` because the property lookups
-    /// themselves fatal-error on some scalars (unknown general category).
+    /// Forwards to the shared `String.sanitizedForAppKit` helper. Kept as a
+    /// static entry point so existing call sites remain unchanged while the
+    /// scalar-filter logic lives in one place.
     static func sanitizedForDisplay(_ raw: String) -> String {
-        var out = String.UnicodeScalarView()
-        out.reserveCapacity(raw.unicodeScalars.count)
-        for scalar in raw.unicodeScalars {
-            let v = scalar.value
-            // C0 controls (0x00-0x1F) except tab (0x09); DEL (0x7F);
-            // C1 controls (0x80-0x9F).
-            if v == 0x09 {
-                out.append(scalar)
-                continue
-            }
-            if v < 0x20 || v == 0x7F { continue }
-            if v >= 0x80 && v <= 0x9F { continue }
-            // Unpaired surrogates (D800-DFFF) cannot appear in a valid
-            // Unicode.Scalar, but guard anyway.
-            if v >= 0xD800 && v <= 0xDFFF { continue }
-            // Non-characters: U+FDD0..U+FDEF, and last two code points of
-            // each plane (U+xxFFFE, U+xxFFFF).
-            if v >= 0xFDD0 && v <= 0xFDEF { continue }
-            if (v & 0xFFFF) == 0xFFFE || (v & 0xFFFF) == 0xFFFF { continue }
-            out.append(scalar)
-        }
-        return String(out)
+        String.sanitizedForAppKit(raw)
     }
 
     func setActive(_ active: Bool) {
