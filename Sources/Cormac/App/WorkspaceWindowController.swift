@@ -69,18 +69,6 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate {
         tabBarView.onReorderWorkspace = { [weak self] workspaceID, targetIndex in
             self?.store.moveWorkspace(workspaceID, to: targetIndex)
         }
-        tabBarView.onSearchTapped = {
-            NotificationCenter.default.post(name: .cormacTriggerSearch, object: nil)
-        }
-        tabBarView.onPaletteTapped = {
-            NotificationCenter.default.post(name: .cormacTriggerPalette, object: nil)
-        }
-        tabBarView.onSettingsTapped = {
-            SettingsWindowController.shared.toggle()
-        }
-        tabBarView.onMinimapTapped = { [weak self] in
-            self?.toggleMinimap()
-        }
 
         storeObserverToken = store.addObserver { [weak self] _ in
             self?.handleStoreChanged()
@@ -1040,12 +1028,9 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate {
     }
 
     private func updateContainerActivation(in workspaceID: Workspace.ID) {
-        guard let workspace = store.workspace(with: workspaceID) else { return }
-        let activeEntryID = workspace.activeEntryID
-        let activePaneID = workspace.activePaneID
+        let activeEntryID = store.workspace(with: workspaceID)?.activeEntryID
         for (entryID, container) in containersByWorkspace[workspaceID] ?? [:] {
             container.setActive(entryID == activeEntryID)
-            container.activePaneID = (entryID == activeEntryID) ? activePaneID : nil
         }
     }
 
@@ -1062,8 +1047,7 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate {
         rootContentView.autoresizingMask = [.width, .height]
         rootContentView.frame = window.frame
         rootContentView.wantsLayer = true
-        rootContentView.layer?.backgroundColor = Theme.canvas.cgColor
-        window.backgroundColor = Theme.canvas
+        rootContentView.layer?.backgroundColor = NSColor(calibratedWhite: 0.07, alpha: 1.0).cgColor
         window.contentView = rootContentView
 
         tabBarView.translatesAutoresizingMaskIntoConstraints = false
@@ -1071,30 +1055,37 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate {
 
         workspaceViewport.translatesAutoresizingMaskIntoConstraints = false
         workspaceViewport.wantsLayer = true
-        workspaceViewport.layer?.backgroundColor = Theme.canvas.cgColor
+        workspaceViewport.layer?.backgroundColor = NSColor(calibratedWhite: 0.07, alpha: 1.0).cgColor
         rootContentView.addSubview(workspaceViewport)
 
         let constraints = [
             tabBarView.leadingAnchor.constraint(equalTo: rootContentView.leadingAnchor, constant: 72),
-            tabBarView.trailingAnchor.constraint(equalTo: rootContentView.trailingAnchor, constant: 0),
-            tabBarView.topAnchor.constraint(equalTo: rootContentView.topAnchor, constant: 0),
-            tabBarView.heightAnchor.constraint(equalToConstant: 52),
+            tabBarView.trailingAnchor.constraint(equalTo: rootContentView.trailingAnchor, constant: -12),
+            tabBarView.topAnchor.constraint(equalTo: rootContentView.topAnchor, constant: 4),
+            tabBarView.heightAnchor.constraint(equalToConstant: 34),
             workspaceViewport.leadingAnchor.constraint(equalTo: rootContentView.leadingAnchor),
             workspaceViewport.trailingAnchor.constraint(equalTo: rootContentView.trailingAnchor),
             workspaceViewport.bottomAnchor.constraint(equalTo: rootContentView.bottomAnchor),
-            workspaceViewport.topAnchor.constraint(equalTo: tabBarView.bottomAnchor, constant: 0),
+            workspaceViewport.topAnchor.constraint(equalTo: tabBarView.bottomAnchor, constant: 6),
         ]
         NSLayoutConstraint.activate(constraints)
 
-        // The tab bar now hosts the indexing indicator in its status panel.
-        // We keep the old legacy view off-screen / hidden for backwards compat.
+        indexingIndicator.translatesAutoresizingMaskIntoConstraints = false
         indexingIndicator.isHidden = true
+        rootContentView.addSubview(indexingIndicator, positioned: .above, relativeTo: workspaceViewport)
+        NSLayoutConstraint.activate([
+            indexingIndicator.trailingAnchor.constraint(equalTo: rootContentView.trailingAnchor, constant: -12),
+            indexingIndicator.bottomAnchor.constraint(equalTo: rootContentView.bottomAnchor, constant: -10),
+        ])
 
         installMinimap()
 
+        // Subscribe to the shared startup indexer's progress. The block fires
+        // once synchronously with the current state, so we render the right
+        // thing whether the window opens before, during, or after the scan.
         indexingObserverToken = IndexingStatus.shared.addObserver { [weak self] active, message in
             guard let self else { return }
-            self.tabBarView.setIndexing(active: active, message: message)
+            self.indexingIndicator.configure(active: active, message: message)
         }
     }
 
@@ -1135,13 +1126,6 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate {
             emptyStateView.onOpenRecentFolder = { [weak self] url in
                 self?.activateWorkspace(workspace.id)
                 self?.rootActiveWorkspace(at: url)
-            }
-            emptyStateView.onResumeSession = {
-                NotificationCenter.default.post(name: .cormacTriggerSearch, object: nil)
-            }
-            emptyStateView.onCloneRepo = { [weak self] in
-                self?.activateWorkspace(workspace.id)
-                self?.openFolderForActiveWorkspace()
             }
             emptyStateViews[workspace.id] = emptyStateView
         }
@@ -1230,10 +1214,6 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate {
         }
         panel.onResizeCommit = { [weak self] newHeight in
             self?.commitQuickTerminalHeight(newHeight, for: workspaceID)
-        }
-        panel.onClose = { [weak self] in
-            self?.activateWorkspace(workspaceID)
-            self?.toggleQuickTerminal(nil)
         }
 
         quickTerminalPanels[workspaceID] = panel
@@ -1480,33 +1460,8 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate {
         container.onHistoryRequest = { [weak self] in
             self?.showHistory(for: entry.id, in: workspaceID)
         }
-        container.onActivatePane = { [weak self] paneID in
-            self?.activateWorkspace(workspaceID)
-            self?.activateEntry(entry.id, paneID: paneID, in: workspaceID, scroll: false)
-        }
-        container.onClosePane = { [weak self] paneID in
-            self?.closePane(paneID, entryID: entry.id, in: workspaceID)
-        }
-        container.onSplitPane = { [weak self] paneID in
-            self?.splitActivePane(axis: .vertical, in: workspaceID, entryID: entry.id)
-            _ = paneID
-        }
 
         return container
-    }
-
-    /// Close a single pane inside an entry. If it's the last pane the whole
-    /// entry is closed.
-    private func closePane(_ paneID: PaneID, entryID: WorkspaceEntry.ID, in workspaceID: Workspace.ID) {
-        guard let workspace = store.workspace(with: workspaceID),
-              let entry = workspace.entry(with: entryID) else { return }
-        let paneIDs = entry.splitTree.allPaneIDs()
-        if paneIDs.count <= 1 {
-            closeEntry(entryID, in: workspaceID)
-            return
-        }
-        closeActivePane(nil)
-        _ = paneID
     }
 
     private func entryHasHistory(_ entryID: WorkspaceEntry.ID, in workspaceID: Workspace.ID) -> Bool {
@@ -1603,16 +1558,10 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate {
     private func refreshRunningIndicator(entryID: WorkspaceEntry.ID, in workspaceID: Workspace.ID) {
         guard let workspace = store.workspace(with: workspaceID),
               let entry = workspace.entry(with: entryID) else { return }
-        var runningCount = 0
-        for paneID in entry.splitTree.allPaneIDs() {
-            if paneContentsByWorkspace[workspaceID]?[paneID]?.isProcessAlive == true {
-                runningCount += 1
-            }
+        let running = entry.splitTree.allPaneIDs().contains { paneID in
+            paneContentsByWorkspace[workspaceID]?[paneID]?.isProcessAlive == true
         }
-        containersByWorkspace[workspaceID]?[entryID]?.setRunningState(
-            anyPaneRunning: runningCount > 0,
-            runningCount: runningCount
-        )
+        containersByWorkspace[workspaceID]?[entryID]?.setRunningState(anyPaneRunning: running)
     }
 
     // MARK: - Splits
@@ -1801,65 +1750,17 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate {
     }
 
     private func updateTabBar() {
-        let items = store.workspaces.enumerated().map { index, workspace in
-            let runningCount = workspaceRunningProcessCount(workspace.id)
-            let subtitle = tabSubtitle(for: workspace, runningCount: runningCount)
-            return WorkspaceTabItem(
+        let items = store.workspaces.map { workspace in
+            WorkspaceTabItem(
                 id: workspace.id,
                 title: workspace.title,
-                subtitle: subtitle,
                 entryCount: workspace.entries.count,
                 accentColor: workspace.accentColor.nsColor,
-                hasRunningProcess: runningCount > 0,
-                runningCount: runningCount,
-                isActive: workspace.id == store.activeWorkspaceID,
-                index: index + 1
+                hasRunningProcess: workspaceHasRunningProcess(workspace.id),
+                isActive: workspace.id == store.activeWorkspaceID
             )
         }
         tabBarView.updateTabs(items)
-        tabBarView.updateStatus(statusPanelLine())
-    }
-
-    /// Right-side status panel content. Reflects the active workspace's
-    /// composition + any open drawer / scroll state the design asks for.
-    private func statusPanelLine() -> WorkspaceStatusLine? {
-        guard let workspace = store.activeWorkspace else { return nil }
-        let entryCount = workspace.entries.count
-        let runningCount = workspaceRunningProcessCount(workspace.id)
-        var primary = "\(entryCount) entr\(entryCount == 1 ? "y" : "ies")"
-        if runningCount > 0 {
-            primary += " · \(runningCount) running"
-        }
-
-        var extras: [String] = []
-        if workspace.quickTerminal.isOpen {
-            extras.append("quick bar open")
-        }
-        if let strip = stripViews[workspace.id] {
-            let totalEntries = workspace.entries.count
-            if totalEntries > 0,
-               let activeID = workspace.activeEntryID,
-               let activeIndex = workspace.entries.firstIndex(where: { $0.id == activeID })
-            {
-                extras.append("card \(activeIndex + 1)/\(totalEntries)")
-            }
-            _ = strip
-        }
-
-        return WorkspaceStatusLine(
-            primary: primary,
-            detail: extras.isEmpty ? nil : extras.joined(separator: " · ")
-        )
-    }
-
-    private func tabSubtitle(for workspace: Workspace, runningCount: Int) -> String {
-        if let folder = workspace.rootFolder {
-            return (folder.path as NSString).abbreviatingWithTildeInPath
-        }
-        if workspace.entries.count == 1, let entry = workspace.entries.first {
-            return entry.title.isEmpty ? EntryKindVisuals.label(for: entry.kind) : entry.title
-        }
-        return runningCount > 0 ? "\(runningCount) running" : "idle"
     }
 
     private func updateWindowTitleForActiveEntry() {
@@ -1896,12 +1797,6 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate {
 
     private func workspaceHasRunningProcess(_ workspaceID: Workspace.ID) -> Bool {
         (paneContentsByWorkspace[workspaceID] ?? [:]).values.contains { $0.isProcessAlive }
-    }
-
-    private func workspaceRunningProcessCount(_ workspaceID: Workspace.ID) -> Int {
-        (paneContentsByWorkspace[workspaceID] ?? [:]).values.reduce(0) { partial, content in
-            partial + (content.isProcessAlive ? 1 : 0)
-        }
     }
 
     private func nextWorkspaceTitle() -> String {
@@ -1949,10 +1844,6 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate {
                 return WorkspaceEntry.defaultWidth
             }
             return CGFloat(entry.width)
-        }
-        stripView.stripContent.onAppendEntry = { [weak self] in
-            self?.activateWorkspace(workspaceID)
-            self?.newEntryAtEnd(nil)
         }
         stripViews[workspaceID] = stripView
         return stripView
@@ -2203,13 +2094,6 @@ extension WorkspaceWindowController {
         guard let id = store.activeWorkspaceID else { return nil }
         return store.workspace(with: id)
     }
-}
-
-extension Notification.Name {
-    /// Top-bar icon cluster → app delegate bridge so the cluster doesn't need
-    /// a direct reference to the delegate.
-    static let cormacTriggerSearch = Notification.Name("cormacTriggerSearch")
-    static let cormacTriggerPalette = Notification.Name("cormacTriggerPalette")
 }
 
 private final class WorkspaceContentHostView: NSView {

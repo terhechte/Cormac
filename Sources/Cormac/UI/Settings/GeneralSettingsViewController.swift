@@ -10,8 +10,6 @@ final class GeneralSettingsViewController: NSViewController {
     override func loadView() {
         let root = NSView(frame: NSRect(x: 0, y: 0, width: 560, height: 440))
         root.autoresizingMask = [.width, .height]
-        root.wantsLayer = true
-        root.layer?.backgroundColor = Theme.canvas.cgColor
         self.view = root
 
         let grid = NSGridView()
@@ -61,8 +59,8 @@ final class GeneralSettingsViewController: NSViewController {
         ])
 
         let note = NSTextField(labelWithString: "Width applies to newly created entries. Height applies the next time the quick terminal is opened in a workspace.")
-        note.font = Typography.secondary(Typography.secondarySize, weight: .regular)
-        note.textColor = Theme.textTertiary
+        note.font = .systemFont(ofSize: 11)
+        note.textColor = .secondaryLabelColor
         note.maximumNumberOfLines = 3
         note.lineBreakMode = .byWordWrapping
         note.preferredMaxLayoutWidth = 480
@@ -80,15 +78,14 @@ final class GeneralSettingsViewController: NSViewController {
     private func makeLabel(_ text: String) -> NSTextField {
         let label = NSTextField(labelWithString: text)
         label.alignment = .right
-        label.font = Typography.body(Typography.bodySize, weight: .regular)
-        label.textColor = Theme.textPrimary
+        label.font = .systemFont(ofSize: 13)
         return label
     }
 
     private func makeUnitLabel(_ text: String) -> NSTextField {
         let label = NSTextField(labelWithString: text)
-        label.font = Typography.mono(Typography.monoSize, weight: .regular)
-        label.textColor = Theme.textTertiary
+        label.font = .systemFont(ofSize: 12)
+        label.textColor = .secondaryLabelColor
         return label
     }
 

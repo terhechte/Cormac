@@ -13,10 +13,9 @@ final class FileListContent: NSObject, WorkspaceEntryContent {
     let rootURL: URL
     private let containerView = NSView()
     private let toolbar = NSView()
-    private let pathBar = NSView()
     private let pathLabel = NSTextField(labelWithString: "")
-    private let upButton = IconButton(iconName: "arrow.up", size: 26)
-    private let openHereButton = IconButton(iconName: "terminal", size: 26)
+    private let upButton = NSButton(title: "↑", target: nil, action: nil)
+    private let openHereButton = NSButton(title: "Terminal Here", target: nil, action: nil)
     private let scrollView = NSScrollView()
     private let tableView = NSTableView()
 
@@ -40,41 +39,41 @@ final class FileListContent: NSObject, WorkspaceEntryContent {
     private func setupViews() {
         containerView.wantsLayer = true
         containerView.autoresizingMask = [.width, .height]
-        containerView.layer?.backgroundColor = Theme.canvas.cgColor
 
         toolbar.translatesAutoresizingMaskIntoConstraints = false
         toolbar.wantsLayer = true
-        toolbar.layer?.backgroundColor = Theme.tint(.fileList, alpha: 0.12).cgColor
+        toolbar.layer?.backgroundColor = NSColor.windowBackgroundColor.withAlphaComponent(0.6).cgColor
 
-        let toolbarDivider = HairlineDivider(color: Theme.borderQuiet)
-        toolbarDivider.translatesAutoresizingMaskIntoConstraints = false
-        toolbar.addSubview(toolbarDivider)
+        upButton.bezelStyle = .texturedRounded
+        upButton.isBordered = false
+        upButton.font = .systemFont(ofSize: 12, weight: .medium)
+        upButton.contentTintColor = .secondaryLabelColor
+        upButton.target = self
+        upButton.action = #selector(goUp)
 
-        upButton.tooltip = "Go up"
-        upButton.action = { [weak self] in self?.goUp() }
-        openHereButton.tooltip = "Open terminal here"
-        openHereButton.action = { [weak self] in self?.openTerminalHere() }
+        openHereButton.bezelStyle = .texturedRounded
+        openHereButton.isBordered = false
+        openHereButton.font = .systemFont(ofSize: 11, weight: .medium)
+        openHereButton.contentTintColor = .secondaryLabelColor
+        openHereButton.target = self
+        openHereButton.action = #selector(openTerminalHere)
 
-        pathBar.wantsLayer = true
-        pathBar.layer?.cornerRadius = Theme.Radius.tile
-        pathBar.layer?.cornerCurve = .continuous
-        pathBar.layer?.borderWidth = 1
-        pathBar.layer?.borderColor = Theme.borderQuiet.cgColor
-        pathBar.layer?.backgroundColor = Theme.surfaceInset.cgColor
-        pathBar.translatesAutoresizingMaskIntoConstraints = false
-
-        pathLabel.font = Typography.mono(Typography.monoSize, weight: .regular)
-        pathLabel.textColor = Theme.textPrimary
+        pathLabel.font = .systemFont(ofSize: 12, weight: .medium)
+        pathLabel.textColor = .secondaryLabelColor
         pathLabel.lineBreakMode = .byTruncatingMiddle
-        pathLabel.stringValue = (currentURL.path as NSString).abbreviatingWithTildeInPath
-        pathLabel.translatesAutoresizingMaskIntoConstraints = false
-        pathBar.addSubview(pathLabel)
+        pathLabel.stringValue = currentURL.path
 
-        upButton.translatesAutoresizingMaskIntoConstraints = false
-        openHereButton.translatesAutoresizingMaskIntoConstraints = false
-        toolbar.addSubview(upButton)
-        toolbar.addSubview(pathBar)
-        toolbar.addSubview(openHereButton)
+        let spacer = NSView()
+        spacer.translatesAutoresizingMaskIntoConstraints = false
+        spacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
+
+        let toolStack = NSStackView(views: [upButton, pathLabel, spacer, openHereButton])
+        toolStack.orientation = .horizontal
+        toolStack.spacing = 8
+        toolStack.alignment = .centerY
+        toolStack.distribution = .fill
+        toolStack.translatesAutoresizingMaskIntoConstraints = false
+        toolbar.addSubview(toolStack)
 
         tableView.usesAlternatingRowBackgroundColors = true
         tableView.rowHeight = 20
@@ -119,26 +118,11 @@ final class FileListContent: NSObject, WorkspaceEntryContent {
             toolbar.leadingAnchor.constraint(equalTo: containerView.leadingAnchor),
             toolbar.trailingAnchor.constraint(equalTo: containerView.trailingAnchor),
             toolbar.topAnchor.constraint(equalTo: containerView.topAnchor),
-            toolbar.heightAnchor.constraint(equalToConstant: 40),
+            toolbar.heightAnchor.constraint(equalToConstant: 30),
 
-            upButton.leadingAnchor.constraint(equalTo: toolbar.leadingAnchor, constant: 8),
-            upButton.centerYAnchor.constraint(equalTo: toolbar.centerYAnchor),
-
-            pathBar.leadingAnchor.constraint(equalTo: upButton.trailingAnchor, constant: 8),
-            pathBar.trailingAnchor.constraint(equalTo: openHereButton.leadingAnchor, constant: -8),
-            pathBar.centerYAnchor.constraint(equalTo: toolbar.centerYAnchor),
-            pathBar.heightAnchor.constraint(equalToConstant: 26),
-
-            pathLabel.leadingAnchor.constraint(equalTo: pathBar.leadingAnchor, constant: 10),
-            pathLabel.trailingAnchor.constraint(equalTo: pathBar.trailingAnchor, constant: -10),
-            pathLabel.centerYAnchor.constraint(equalTo: pathBar.centerYAnchor),
-
-            openHereButton.trailingAnchor.constraint(equalTo: toolbar.trailingAnchor, constant: -8),
-            openHereButton.centerYAnchor.constraint(equalTo: toolbar.centerYAnchor),
-
-            toolbarDivider.leadingAnchor.constraint(equalTo: toolbar.leadingAnchor),
-            toolbarDivider.trailingAnchor.constraint(equalTo: toolbar.trailingAnchor),
-            toolbarDivider.bottomAnchor.constraint(equalTo: toolbar.bottomAnchor),
+            toolStack.leadingAnchor.constraint(equalTo: toolbar.leadingAnchor, constant: 10),
+            toolStack.trailingAnchor.constraint(equalTo: toolbar.trailingAnchor, constant: -8),
+            toolStack.centerYAnchor.constraint(equalTo: toolbar.centerYAnchor),
 
             scrollView.leadingAnchor.constraint(equalTo: containerView.leadingAnchor),
             scrollView.trailingAnchor.constraint(equalTo: containerView.trailingAnchor),
@@ -167,7 +151,7 @@ final class FileListContent: NSObject, WorkspaceEntryContent {
         }
         applySort()
         tableView.reloadData()
-        pathLabel.stringValue = (currentURL.path as NSString).abbreviatingWithTildeInPath
+        pathLabel.stringValue = currentURL.path
 
         let newTitle = currentURL.lastPathComponent.isEmpty ? currentURL.path : currentURL.lastPathComponent
         if newTitle != title {
@@ -301,26 +285,12 @@ extension FileListContent: NSTableViewDelegate {
 
         switch id {
         case "name":
-            let prefix = entry.isDirectory ? "\u{f07b}" : "\u{f016}"
-            _ = prefix
-            // Use a leading SF Symbol rendered as an attributed string for a
-            // cleaner look than the emoji fallback.
-            let symbol = entry.isDirectory ? "folder.fill" : "doc"
-            let tint = entry.isDirectory ? Theme.accent(.fileList) : Theme.textTertiary
-            cellView.textField?.attributedStringValue = Self.nameAttributed(
-                symbol: symbol,
-                tint: tint,
-                text: entry.name
-            )
+            cellView.textField?.stringValue = (entry.isDirectory ? "📁 " : "") + entry.name
             cellView.textField?.alignment = .left
         case "size":
-            cellView.textField?.font = Typography.mono(Typography.monoSize, weight: .regular)
-            cellView.textField?.textColor = Theme.textTertiary
             cellView.textField?.stringValue = entry.isDirectory ? "—" : Self.byteFormatter.string(fromByteCount: entry.size ?? 0)
             cellView.textField?.alignment = .right
         case "date":
-            cellView.textField?.font = Typography.mono(Typography.monoSize, weight: .regular)
-            cellView.textField?.textColor = Theme.textTertiary
             if let date = entry.modificationDate {
                 cellView.textField?.stringValue = Self.dateFormatter.string(from: date)
             } else {
@@ -331,24 +301,5 @@ extension FileListContent: NSTableViewDelegate {
             cellView.textField?.stringValue = ""
         }
         return cellView
-    }
-
-    /// Build "[icon] name" as an attributed string with a tinted SF Symbol.
-    private static func nameAttributed(symbol: String, tint: NSColor, text: String) -> NSAttributedString {
-        let result = NSMutableAttributedString()
-        if let image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?
-            .withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: 11, weight: .medium))
-        {
-            let attachment = NSTextAttachment()
-            attachment.image = image.tinted(tint)
-            let imgString = NSAttributedString(attachment: attachment)
-            result.append(imgString)
-            result.append(NSAttributedString(string: "  "))
-        }
-        result.append(NSAttributedString(string: text, attributes: [
-            .font: Typography.body(12, weight: .regular),
-            .foregroundColor: Theme.textPrimary,
-        ]))
-        return result
     }
 }
