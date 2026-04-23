@@ -6,10 +6,13 @@ final class WebViewContent: NSObject, WorkspaceEntryContent, WKNavigationDelegat
     private let containerView = NSView()
     private let webView: WKWebView
     private let toolbar = NSView()
+    private let urlBar = NSView()
     private let urlField = NSTextField()
-    private let backButton = NSButton(title: "◀", target: nil, action: nil)
-    private let forwardButton = NSButton(title: "▶", target: nil, action: nil)
-    private let reloadButton = NSButton(title: "⟳", target: nil, action: nil)
+    private let secureIcon = NSImageView()
+    private let bookmarkButton = IconButton(iconName: "star", size: 26)
+    private let backButton = IconButton(iconName: "chevron.left", size: 26)
+    private let forwardButton = IconButton(iconName: "chevron.right", size: 26)
+    private let reloadButton = IconButton(iconName: "arrow.clockwise", size: 26)
 
     private(set) var title: String
     private var currentURL: URL?
@@ -48,27 +51,44 @@ final class WebViewContent: NSObject, WorkspaceEntryContent, WKNavigationDelegat
     private func setupViews() {
         containerView.autoresizingMask = [.width, .height]
         containerView.wantsLayer = true
+        containerView.layer?.backgroundColor = Theme.canvas.cgColor
 
         toolbar.translatesAutoresizingMaskIntoConstraints = false
         toolbar.wantsLayer = true
-        toolbar.layer?.backgroundColor = NSColor.windowBackgroundColor.withAlphaComponent(0.6).cgColor
+        toolbar.layer?.backgroundColor = Theme.tint(.web, alpha: 0.12).cgColor
 
-        for button in [backButton, forwardButton, reloadButton] {
-            button.bezelStyle = .texturedRounded
-            button.isBordered = false
-            button.font = .systemFont(ofSize: 12, weight: .medium)
-            button.contentTintColor = .secondaryLabelColor
-            button.translatesAutoresizingMaskIntoConstraints = false
-        }
-        backButton.target = self
-        backButton.action = #selector(goBack)
-        forwardButton.target = self
-        forwardButton.action = #selector(goForward)
-        reloadButton.target = self
-        reloadButton.action = #selector(reload)
+        let toolbarDivider = HairlineDivider(color: Theme.borderQuiet)
+        toolbarDivider.translatesAutoresizingMaskIntoConstraints = false
+        toolbar.addSubview(toolbarDivider)
 
-        urlField.font = .systemFont(ofSize: 12)
-        urlField.bezelStyle = .roundedBezel
+        backButton.tooltip = "Back"
+        backButton.action = { [weak self] in self?.goBack() }
+        forwardButton.tooltip = "Forward"
+        forwardButton.action = { [weak self] in self?.goForward() }
+        reloadButton.tooltip = "Reload"
+        reloadButton.action = { [weak self] in self?.reload() }
+        bookmarkButton.tooltip = "Bookmark"
+
+        // URL bar styled as a rounded bordered well housing a secure icon +
+        // editable field.
+        urlBar.wantsLayer = true
+        urlBar.layer?.cornerRadius = Theme.Radius.tile
+        urlBar.layer?.cornerCurve = .continuous
+        urlBar.layer?.borderWidth = 1
+        urlBar.layer?.borderColor = Theme.borderQuiet.cgColor
+        urlBar.layer?.backgroundColor = Theme.surfaceInset.cgColor
+        urlBar.translatesAutoresizingMaskIntoConstraints = false
+
+        let lockConfig = NSImage.SymbolConfiguration(pointSize: 11, weight: .medium)
+        secureIcon.image = NSImage(systemSymbolName: "globe", accessibilityDescription: nil)?
+            .withSymbolConfiguration(lockConfig)
+        secureIcon.contentTintColor = Theme.accent(.web)
+        secureIcon.translatesAutoresizingMaskIntoConstraints = false
+
+        urlField.font = Typography.mono(Typography.monoSize, weight: .regular)
+        urlField.textColor = Theme.textPrimary
+        urlField.isBordered = false
+        urlField.drawsBackground = false
         urlField.focusRingType = .none
         urlField.target = self
         urlField.action = #selector(commitURL)
@@ -76,37 +96,76 @@ final class WebViewContent: NSObject, WorkspaceEntryContent, WKNavigationDelegat
         urlField.placeholderString = "Enter a URL"
         urlField.stringValue = currentURL?.absoluteString ?? ""
 
-        let navStack = NSStackView(views: [backButton, forwardButton, reloadButton, urlField])
-        navStack.orientation = .horizontal
-        navStack.spacing = 6
-        navStack.alignment = .centerY
-        navStack.translatesAutoresizingMaskIntoConstraints = false
+        urlBar.addSubview(secureIcon)
+        urlBar.addSubview(urlField)
 
-        toolbar.addSubview(navStack)
+        toolbar.addSubview(backButton)
+        toolbar.addSubview(forwardButton)
+        toolbar.addSubview(reloadButton)
+        toolbar.addSubview(urlBar)
+        toolbar.addSubview(bookmarkButton)
         containerView.addSubview(toolbar)
 
         webView.translatesAutoresizingMaskIntoConstraints = false
+        webView.setValue(Theme.canvas, forKey: "backgroundColor")
         containerView.addSubview(webView)
+
+        backButton.translatesAutoresizingMaskIntoConstraints = false
+        forwardButton.translatesAutoresizingMaskIntoConstraints = false
+        reloadButton.translatesAutoresizingMaskIntoConstraints = false
+        bookmarkButton.translatesAutoresizingMaskIntoConstraints = false
 
         NSLayoutConstraint.activate([
             toolbar.leadingAnchor.constraint(equalTo: containerView.leadingAnchor),
             toolbar.trailingAnchor.constraint(equalTo: containerView.trailingAnchor),
             toolbar.topAnchor.constraint(equalTo: containerView.topAnchor),
-            toolbar.heightAnchor.constraint(equalToConstant: 32),
+            toolbar.heightAnchor.constraint(equalToConstant: 40),
 
-            navStack.leadingAnchor.constraint(equalTo: toolbar.leadingAnchor, constant: 8),
-            navStack.trailingAnchor.constraint(equalTo: toolbar.trailingAnchor, constant: -8),
-            navStack.centerYAnchor.constraint(equalTo: toolbar.centerYAnchor),
+            backButton.leadingAnchor.constraint(equalTo: toolbar.leadingAnchor, constant: 8),
+            backButton.centerYAnchor.constraint(equalTo: toolbar.centerYAnchor),
+            forwardButton.leadingAnchor.constraint(equalTo: backButton.trailingAnchor, constant: 2),
+            forwardButton.centerYAnchor.constraint(equalTo: toolbar.centerYAnchor),
+            reloadButton.leadingAnchor.constraint(equalTo: forwardButton.trailingAnchor, constant: 2),
+            reloadButton.centerYAnchor.constraint(equalTo: toolbar.centerYAnchor),
 
-            backButton.widthAnchor.constraint(equalToConstant: 24),
-            forwardButton.widthAnchor.constraint(equalToConstant: 24),
-            reloadButton.widthAnchor.constraint(equalToConstant: 24),
+            urlBar.leadingAnchor.constraint(equalTo: reloadButton.trailingAnchor, constant: 8),
+            urlBar.trailingAnchor.constraint(equalTo: bookmarkButton.leadingAnchor, constant: -6),
+            urlBar.centerYAnchor.constraint(equalTo: toolbar.centerYAnchor),
+            urlBar.heightAnchor.constraint(equalToConstant: 26),
+
+            secureIcon.leadingAnchor.constraint(equalTo: urlBar.leadingAnchor, constant: 10),
+            secureIcon.centerYAnchor.constraint(equalTo: urlBar.centerYAnchor),
+            secureIcon.widthAnchor.constraint(equalToConstant: 13),
+            secureIcon.heightAnchor.constraint(equalToConstant: 13),
+
+            urlField.leadingAnchor.constraint(equalTo: secureIcon.trailingAnchor, constant: 8),
+            urlField.trailingAnchor.constraint(equalTo: urlBar.trailingAnchor, constant: -10),
+            urlField.centerYAnchor.constraint(equalTo: urlBar.centerYAnchor),
+
+            bookmarkButton.trailingAnchor.constraint(equalTo: toolbar.trailingAnchor, constant: -8),
+            bookmarkButton.centerYAnchor.constraint(equalTo: toolbar.centerYAnchor),
+
+            toolbarDivider.leadingAnchor.constraint(equalTo: toolbar.leadingAnchor),
+            toolbarDivider.trailingAnchor.constraint(equalTo: toolbar.trailingAnchor),
+            toolbarDivider.bottomAnchor.constraint(equalTo: toolbar.bottomAnchor),
 
             webView.leadingAnchor.constraint(equalTo: containerView.leadingAnchor),
             webView.trailingAnchor.constraint(equalTo: containerView.trailingAnchor),
             webView.topAnchor.constraint(equalTo: toolbar.bottomAnchor),
             webView.bottomAnchor.constraint(equalTo: containerView.bottomAnchor),
         ])
+
+        refreshSecureIcon(for: currentURL)
+    }
+
+    private func refreshSecureIcon(for url: URL?) {
+        let symbol = (url?.scheme == "https") ? "lock.fill" : "globe"
+        let config = NSImage.SymbolConfiguration(pointSize: 11, weight: .medium)
+        secureIcon.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?
+            .withSymbolConfiguration(config)
+        secureIcon.contentTintColor = (url?.scheme == "https")
+            ? Theme.accent(.terminal)
+            : Theme.accent(.web)
     }
 
     // MARK: - WorkspaceEntryContent
@@ -187,6 +246,7 @@ final class WebViewContent: NSObject, WorkspaceEntryContent, WKNavigationDelegat
     private func load(_ url: URL) {
         currentURL = url
         urlField.stringValue = url.absoluteString
+        refreshSecureIcon(for: url)
         webView.load(URLRequest(url: url))
     }
 
@@ -220,6 +280,7 @@ final class WebViewContent: NSObject, WorkspaceEntryContent, WKNavigationDelegat
             if let url = webView.url {
                 self.currentURL = url
                 self.urlField.stringValue = url.absoluteString
+                self.refreshSecureIcon(for: url)
             }
         }
     }

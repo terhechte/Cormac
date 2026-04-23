@@ -43,6 +43,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        Typography.register()
         SharedShortcutManagerAccessor.register(shortcutManager)
         shortcutManager.onChange = { [weak self] in
             self?.configureMenus()
@@ -51,6 +52,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate {
         installShortcutMonitor()
         installGhosttyActionObservers()
         installPreferencesObserver()
+        installTopBarBridge()
         openInitialWindow()
         NSApp.activate(ignoringOtherApps: true)
         startEagerSessionIndexing()
@@ -87,6 +89,31 @@ private final class AppDelegate: NSObject, NSApplicationDelegate {
             )
         }
         NSApp.terminate(nil)
+    }
+
+    private func installTopBarBridge() {
+        observers.append(
+            NotificationCenter.default.addObserver(
+                forName: .cormacTriggerSearch,
+                object: nil,
+                queue: .main
+            ) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    self?.showWorkspaceSearch()
+                }
+            }
+        )
+        observers.append(
+            NotificationCenter.default.addObserver(
+                forName: .cormacTriggerPalette,
+                object: nil,
+                queue: .main
+            ) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    self?.showCommandPalette()
+                }
+            }
+        )
     }
 
     private func installPreferencesObserver() {

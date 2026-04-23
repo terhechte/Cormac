@@ -37,7 +37,7 @@ final class EntryResizeHandle: NSView {
         debugLog("mouseDown startX=\(format(dragStartLocationX)) currentWidth=\(format(currentWidth()))")
 
         let guide = CAShapeLayer()
-        guide.strokeColor = NSColor.controlAccentColor.cgColor
+        guide.strokeColor = Theme.accent(.terminal).cgColor
         guide.fillColor = NSColor.clear.cgColor
         guide.lineWidth = 2
         guide.lineDashPattern = [4, 4]

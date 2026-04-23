@@ -142,11 +142,11 @@ final class KeyRecorderView: NSView {
 
     private func updateAppearance() {
         if isRecording {
-            layer?.backgroundColor = NSColor.selectedControlColor.withAlphaComponent(0.3).cgColor
-            layer?.borderColor = NSColor.controlAccentColor.cgColor
+            layer?.backgroundColor = Theme.tint(.search, alpha: 0.20).cgColor
+            layer?.borderColor = Theme.accent(.search).cgColor
         } else {
-            layer?.backgroundColor = NSColor.textBackgroundColor.withAlphaComponent(0.5).cgColor
-            layer?.borderColor = NSColor.separatorColor.cgColor
+            layer?.backgroundColor = Theme.surfaceInset.cgColor
+            layer?.borderColor = Theme.borderQuiet.cgColor
         }
     }
 }

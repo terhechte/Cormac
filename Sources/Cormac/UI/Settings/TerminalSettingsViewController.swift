@@ -12,6 +12,8 @@ final class TerminalSettingsViewController: NSViewController {
     override func loadView() {
         let root = NSView(frame: NSRect(x: 0, y: 0, width: 560, height: 440))
         root.autoresizingMask = [.width, .height]
+        root.wantsLayer = true
+        root.layer?.backgroundColor = Theme.canvas.cgColor
         self.view = root
 
         let stack = NSStackView()

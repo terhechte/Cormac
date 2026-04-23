@@ -4,26 +4,36 @@ import AppKit
 /// resize handle. Owns the WorkspaceEntryContent for one entry.
 @MainActor
 final class EntryContainerView: NSView {
-    static let headerHeight: CGFloat = 28
-    static let cardInset: CGFloat = 6
-    private static let headerButtonSize = NSSize(width: 18, height: 18)
+    static let headerHeight: CGFloat = 40
+    static let cardInset: CGFloat = 8
 
     private let entryID: WorkspaceEntry.ID
-    private let cardDecorationView = NSView()
-    private let headerLabel = NSTextField(labelWithString: "")
-    private let indexLabel = NSTextField(labelWithString: "")
-    private let runningIndicator = NSView()
-    private let kindDot = NSView()
+    private let kind: EntryKind
+
+    private let cardDecorationView = CardView()
     private let headerView = NSView()
+    private let kindBadge = KindBadge()
+    private let statusDot = StatusDot()
+    private let titleLabel = NSTextField(labelWithString: "")
+    private let subtitleLabel = NSTextField(labelWithString: "")
+    private let indexBadge = ChipView(style: .outline, mono: true)
+    private let paneCountChip = ChipView(style: .neutral, mono: true)
+    private let splitDepthChip = ChipView(style: .outline, mono: true)
+    private let runningChip = ChipView(style: .accent(.terminalRunning), mono: true)
+    private let historyButton = IconButton(iconName: "clock.arrow.circlepath", size: 22)
+    private let splitButton = IconButton(iconName: "rectangle.split.2x1", size: 22)
+    private let closeButton = IconButton(iconName: "xmark", size: 22)
+    private let headerDivider = HairlineDivider(color: Theme.borderQuiet)
     private let contentContainer = NSView()
     private let splitTreeView = SplitTreeView()
-    private let splitButton = NSButton(title: "▤", target: nil, action: nil)
-    private let closeButton = NSButton(title: "✕", target: nil, action: nil)
-    private let historyButton = NSButton(title: "⏱", target: nil, action: nil)
     private let resizeHandle = EntryResizeHandle(frame: .zero)
     private var isActive = false
     private var isAnyPaneRunning = false
+    private var runningCount: Int = 0
+    private var paneCount: Int = 1
+    private var splitDepth: Int = 0
     private var hasHistory = false
+    private var rawTitle: String = ""
 
     var onResizeCommit: ((CGFloat) -> Void)?
     var onActivate: (() -> Void)?
@@ -40,61 +50,111 @@ final class EntryContainerView: NSView {
         didSet { splitTreeView.onDividerDrag = onDividerDrag }
     }
 
+    /// Forwarded to the inner split tree so mini-headers can highlight the
+    /// active pane.
+    var activePaneID: PaneID? {
+        didSet { splitTreeView.activePaneID = activePaneID }
+    }
+    /// Fires when a leaf mini-header close control is pressed.
+    var onClosePane: ((PaneID) -> Void)? {
+        didSet { splitTreeView.onClosePane = onClosePane }
+    }
+    /// Fires when a leaf mini-header is clicked to activate a pane.
+    var onActivatePane: ((PaneID) -> Void)? {
+        didSet { splitTreeView.onActivatePane = onActivatePane }
+    }
+    /// Fires when a leaf mini-header split affordance is pressed.
+    var onSplitPane: ((PaneID) -> Void)? {
+        didSet { splitTreeView.onRequestSplit = onSplitPane }
+    }
+
     init(entryID: WorkspaceEntry.ID, kind: EntryKind, title: String, index: Int) {
         self.entryID = entryID
+        self.kind = kind
+        self.rawTitle = title
         super.init(frame: .zero)
 
         setupCardDecoration()
-        setupHeader(title: title, index: index, kind: kind)
+        setupHeader(kind: kind)
         setupContent()
         setupResizeHandle()
+        updateTitle(title)
+        updateIndex(index)
         applyActiveStyling()
     }
 
-    required init?(coder: NSCoder) {
-        fatalError("init(coder:) has not been implemented")
-    }
+    required init?(coder: NSCoder) { fatalError() }
 
     var entryIdentifier: WorkspaceEntry.ID { entryID }
 
     func updateIndex(_ index: Int) {
-        indexLabel.stringValue = String(format: "%02d", index + 1)
+        indexBadge.text = String(format: "%02d", index + 1)
     }
 
     func updateTitle(_ title: String) {
-        headerLabel.stringValue = Self.sanitizedForDisplay(title)
+        rawTitle = title
+        let sanitized = Self.sanitizedForDisplay(title)
+        let parts = Self.splitTitle(sanitized, kind: kind)
+        titleLabel.stringValue = parts.primary
+        if let secondary = parts.secondary {
+            subtitleLabel.stringValue = secondary
+            subtitleLabel.isHidden = false
+        } else {
+            subtitleLabel.stringValue = Self.defaultSubtitle(for: kind)
+            subtitleLabel.isHidden = false
+        }
+        needsLayout = true
     }
 
-    /// Strip characters that are known to crash `NSStringMeasurementCache`
-    /// (null bytes, other C0/C1 control chars, unpaired surrogates,
-    /// non-character codepoints) — Swift's UTF16 bridge trips a bounds
-    /// assertion on these when AppKit hashes the string for its measurement
-    /// cache. Terminal titles from Ghostty can include them. Uses raw value
-    /// ranges instead of `scalar.properties.*` because the property lookups
-    /// themselves fatal-error on some scalars (unknown general category).
+    /// Strip characters that crash NSStringMeasurementCache. Terminal titles
+    /// from Ghostty can include null bytes, C0/C1 controls, surrogates, and
+    /// non-character codepoints; AppKit fatally asserts on those while
+    /// measuring. Uses raw value ranges instead of `scalar.properties.*` since
+    /// property lookups themselves fatal-error on some scalars.
     static func sanitizedForDisplay(_ raw: String) -> String {
         var out = String.UnicodeScalarView()
         out.reserveCapacity(raw.unicodeScalars.count)
         for scalar in raw.unicodeScalars {
             let v = scalar.value
-            // C0 controls (0x00-0x1F) except tab (0x09); DEL (0x7F);
-            // C1 controls (0x80-0x9F).
-            if v == 0x09 {
-                out.append(scalar)
-                continue
-            }
+            if v == 0x09 { out.append(scalar); continue }
             if v < 0x20 || v == 0x7F { continue }
             if v >= 0x80 && v <= 0x9F { continue }
-            // Unpaired surrogates (D800-DFFF) cannot appear in a valid
-            // Unicode.Scalar, but guard anyway.
             if v >= 0xD800 && v <= 0xDFFF { continue }
-            // Non-characters: U+FDD0..U+FDEF, and last two code points of
-            // each plane (U+xxFFFE, U+xxFFFF).
             if v >= 0xFDD0 && v <= 0xFDEF { continue }
             if (v & 0xFFFF) == 0xFFFE || (v & 0xFFFF) == 0xFFFF { continue }
             out.append(scalar)
         }
         return String(out)
+    }
+
+    /// Split a raw entry title into a two-line primary/secondary pair when it
+    /// matches a known pattern (`name — subtitle`, `name - subtitle`).
+    private static func splitTitle(_ raw: String, kind: EntryKind) -> (primary: String, secondary: String?) {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.isEmpty {
+            return (EntryKindVisuals.label(for: kind), nil)
+        }
+        let separators: [String] = [" — ", " – ", " - ", " · "]
+        for sep in separators {
+            if let range = trimmed.range(of: sep) {
+                let primary = String(trimmed[..<range.lowerBound])
+                let secondary = String(trimmed[range.upperBound...])
+                if !primary.isEmpty && !secondary.isEmpty {
+                    return (primary, secondary)
+                }
+            }
+        }
+        return (trimmed, nil)
+    }
+
+    private static func defaultSubtitle(for kind: EntryKind) -> String {
+        switch kind {
+        case .terminal: return "Terminal"
+        case .webView(let url): return url.host ?? url.absoluteString
+        case .image(let url): return url.lastPathComponent
+        case .fileList(let url):
+            return (url.path as NSString).abbreviatingWithTildeInPath
+        }
     }
 
     func setActive(_ active: Bool) {
@@ -105,11 +165,21 @@ final class EntryContainerView: NSView {
 
     func setTree(_ tree: SplitTree) {
         splitTreeView.setTree(tree)
+        paneCount = tree.leafCount()
+        splitDepth = tree.maximumDepth()
+        refreshHeaderState()
+        needsLayout = true
     }
 
-    func setRunningState(anyPaneRunning: Bool) {
-        isAnyPaneRunning = anyPaneRunning
+    func setRunningState(anyPaneRunning: Bool, runningCount: Int) {
+        self.isAnyPaneRunning = anyPaneRunning
+        self.runningCount = runningCount
         refreshHeaderState()
+    }
+
+    // Back-compat wrapper: callers may still pass a single bool.
+    func setRunningState(anyPaneRunning: Bool) {
+        setRunningState(anyPaneRunning: anyPaneRunning, runningCount: anyPaneRunning ? 1 : 0)
     }
 
     func viewportDidChange() {
@@ -119,9 +189,8 @@ final class EntryContainerView: NSView {
     }
 
     override func hitTest(_ point: NSPoint) -> NSView? {
-        // Ensure clicks in the header still focus the entry.
         let hit = super.hitTest(point)
-        if hit === self || hit === headerView || hit === headerLabel || hit === indexLabel || hit === kindDot {
+        if hit === self || hit === headerView || hit === titleLabel || hit === subtitleLabel {
             onActivate?()
         }
         return hit
@@ -158,7 +227,6 @@ final class EntryContainerView: NSView {
         splitTreeView.frame = contentContainer.bounds
 
         refreshHeaderState()
-        layoutHeaderSubviews()
 
         resizeHandle.frame = NSRect(
             x: bounds.maxX - handleWidth - EntryContainerView.cardInset,
@@ -178,49 +246,131 @@ final class EntryContainerView: NSView {
     // MARK: - Setup
 
     private func setupCardDecoration() {
-        cardDecorationView.wantsLayer = true
-        cardDecorationView.layer?.cornerRadius = 6
-        cardDecorationView.layer?.borderWidth = 1
+        cardDecorationView.cornerRadius = Theme.Radius.card
+        cardDecorationView.fill = Theme.surfaceElevated
+        cardDecorationView.borderColor = Theme.borderQuiet
+        cardDecorationView.borderWidth = 1
+        cardDecorationView.cardShadow = Theme.Shadows.card
         addSubview(cardDecorationView)
     }
 
-    private func setupHeader(title: String, index: Int, kind: EntryKind) {
+    private func setupHeader(kind: EntryKind) {
+        let role = EntryKindVisuals.role(for: kind)
         headerView.wantsLayer = true
-        headerView.layer?.backgroundColor = NSColor.black.withAlphaComponent(0.35).cgColor
+        headerView.layer?.backgroundColor = Theme.surfaceElevated.cgColor
         addSubview(headerView)
 
-        kindDot.wantsLayer = true
-        kindDot.layer?.cornerRadius = 4
-        kindDot.layer?.backgroundColor = color(for: kind).cgColor
-        headerView.addSubview(kindDot)
+        kindBadge.configure(role: role, systemName: EntryKindVisuals.symbol(for: kind))
+        headerView.addSubview(kindBadge)
 
-        headerLabel.stringValue = Self.sanitizedForDisplay(title)
-        headerLabel.font = NSFont.systemFont(ofSize: 11, weight: .medium)
-        headerLabel.textColor = .labelColor
-        headerLabel.lineBreakMode = .byTruncatingTail
-        headerLabel.isBordered = false
-        headerLabel.drawsBackground = false
-        headerView.addSubview(headerLabel)
+        statusDot.color = Theme.accent(.terminalIdle)
+        statusDot.diameter = 7
+        headerView.addSubview(statusDot)
 
-        indexLabel.stringValue = String(format: "%02d", index + 1)
-        indexLabel.font = NSFont.monospacedDigitSystemFont(ofSize: 10, weight: .regular)
-        indexLabel.textColor = .tertiaryLabelColor
-        indexLabel.isBordered = false
-        indexLabel.drawsBackground = false
-        headerView.addSubview(indexLabel)
+        titleLabel.font = Typography.body(Typography.bodySize, weight: .semibold)
+        titleLabel.textColor = Theme.textPrimary
+        titleLabel.lineBreakMode = .byTruncatingTail
+        titleLabel.isBordered = false
+        titleLabel.drawsBackground = false
+        titleLabel.translatesAutoresizingMaskIntoConstraints = false
+        headerView.addSubview(titleLabel)
 
-        runningIndicator.wantsLayer = true
-        runningIndicator.layer?.cornerRadius = 3
-        headerView.addSubview(runningIndicator)
+        subtitleLabel.font = Typography.mono(Typography.technicalSize, weight: .regular)
+        subtitleLabel.textColor = Theme.textTertiary
+        subtitleLabel.lineBreakMode = .byTruncatingTail
+        subtitleLabel.isBordered = false
+        subtitleLabel.drawsBackground = false
+        subtitleLabel.translatesAutoresizingMaskIntoConstraints = false
+        headerView.addSubview(subtitleLabel)
 
-        configureHeaderButton(splitButton, action: #selector(splitButtonPressed(_:)))
-        configureHeaderButton(closeButton, action: #selector(closeButtonPressed(_:)))
-        configureHeaderButton(historyButton, action: #selector(historyButtonPressed(_:)))
-        historyButton.toolTip = "Show last session's scrollback"
+        indexBadge.translatesAutoresizingMaskIntoConstraints = false
+        paneCountChip.translatesAutoresizingMaskIntoConstraints = false
+        splitDepthChip.translatesAutoresizingMaskIntoConstraints = false
+        runningChip.translatesAutoresizingMaskIntoConstraints = false
+        runningChip.iconName = "circle.fill"
+        paneCountChip.iconName = "square.split.2x1"
+        splitDepthChip.iconName = "square.grid.2x2"
+        runningChip.isHidden = true
+        paneCountChip.isHidden = true
+        splitDepthChip.isHidden = true
+        headerView.addSubview(runningChip)
+        headerView.addSubview(paneCountChip)
+        headerView.addSubview(splitDepthChip)
+        headerView.addSubview(indexBadge)
+
+        historyButton.tooltip = "Show last session's scrollback"
+        historyButton.action = { [weak self] in self?.onHistoryRequest?() }
         historyButton.isHidden = true
+
+        splitButton.tooltip = "Split pane"
+        splitButton.action = { [weak self] in self?.onSplitRequest?() }
+
+        closeButton.tooltip = "Close entry"
+        closeButton.action = { [weak self] in self?.onCloseRequest?() }
+
+        headerView.addSubview(historyButton)
         headerView.addSubview(splitButton)
         headerView.addSubview(closeButton)
-        headerView.addSubview(historyButton)
+
+        headerDivider.translatesAutoresizingMaskIntoConstraints = false
+        headerView.addSubview(headerDivider)
+
+        configureHeaderLayout()
+    }
+
+    private func configureHeaderLayout() {
+        let stackLeading: CGFloat = 12
+        let stackTrailing: CGFloat = 10
+
+        kindBadge.translatesAutoresizingMaskIntoConstraints = false
+        statusDot.translatesAutoresizingMaskIntoConstraints = false
+        historyButton.translatesAutoresizingMaskIntoConstraints = false
+        splitButton.translatesAutoresizingMaskIntoConstraints = false
+        closeButton.translatesAutoresizingMaskIntoConstraints = false
+
+        NSLayoutConstraint.activate([
+            kindBadge.leadingAnchor.constraint(equalTo: headerView.leadingAnchor, constant: stackLeading),
+            kindBadge.centerYAnchor.constraint(equalTo: headerView.centerYAnchor),
+
+            statusDot.leadingAnchor.constraint(equalTo: kindBadge.trailingAnchor, constant: 8),
+            statusDot.centerYAnchor.constraint(equalTo: headerView.centerYAnchor),
+            statusDot.widthAnchor.constraint(equalToConstant: 8),
+            statusDot.heightAnchor.constraint(equalToConstant: 8),
+
+            titleLabel.leadingAnchor.constraint(equalTo: statusDot.trailingAnchor, constant: 8),
+            titleLabel.topAnchor.constraint(equalTo: headerView.topAnchor, constant: 5),
+
+            subtitleLabel.leadingAnchor.constraint(equalTo: titleLabel.leadingAnchor),
+            subtitleLabel.topAnchor.constraint(equalTo: titleLabel.bottomAnchor, constant: 1),
+
+            closeButton.trailingAnchor.constraint(equalTo: headerView.trailingAnchor, constant: -stackTrailing),
+            closeButton.centerYAnchor.constraint(equalTo: headerView.centerYAnchor),
+
+            splitButton.trailingAnchor.constraint(equalTo: closeButton.leadingAnchor, constant: -2),
+            splitButton.centerYAnchor.constraint(equalTo: headerView.centerYAnchor),
+
+            historyButton.trailingAnchor.constraint(equalTo: splitButton.leadingAnchor, constant: -2),
+            historyButton.centerYAnchor.constraint(equalTo: headerView.centerYAnchor),
+
+            indexBadge.trailingAnchor.constraint(equalTo: historyButton.leadingAnchor, constant: -6),
+            indexBadge.centerYAnchor.constraint(equalTo: headerView.centerYAnchor),
+
+            runningChip.trailingAnchor.constraint(equalTo: indexBadge.leadingAnchor, constant: -6),
+            runningChip.centerYAnchor.constraint(equalTo: headerView.centerYAnchor),
+
+            paneCountChip.trailingAnchor.constraint(equalTo: runningChip.leadingAnchor, constant: -6),
+            paneCountChip.centerYAnchor.constraint(equalTo: headerView.centerYAnchor),
+
+            splitDepthChip.trailingAnchor.constraint(equalTo: paneCountChip.leadingAnchor, constant: -6),
+            splitDepthChip.centerYAnchor.constraint(equalTo: headerView.centerYAnchor),
+
+            titleLabel.trailingAnchor.constraint(lessThanOrEqualTo: splitDepthChip.leadingAnchor, constant: -8),
+            subtitleLabel.trailingAnchor.constraint(lessThanOrEqualTo: splitDepthChip.leadingAnchor, constant: -8),
+
+            headerDivider.leadingAnchor.constraint(equalTo: headerView.leadingAnchor),
+            headerDivider.trailingAnchor.constraint(equalTo: headerView.trailingAnchor),
+            headerDivider.bottomAnchor.constraint(equalTo: headerView.bottomAnchor),
+        ])
     }
 
     private func setupContent() {
@@ -248,128 +398,96 @@ final class EntryContainerView: NSView {
         addSubview(resizeHandle)
     }
 
-    private func layoutHeaderSubviews() {
-        let inset: CGFloat = 10
-        let dotSize: CGFloat = 8
-        let buttonSpacing: CGFloat = 6
-        let buttonSize = EntryContainerView.headerButtonSize
-
-        kindDot.frame = NSRect(
-            x: headerView.bounds.origin.x + inset,
-            y: (headerView.bounds.height - dotSize) / 2,
-            width: dotSize,
-            height: dotSize
-        )
-
-        closeButton.frame = NSRect(
-            x: headerView.bounds.maxX - inset - buttonSize.width,
-            y: (headerView.bounds.height - buttonSize.height) / 2,
-            width: buttonSize.width,
-            height: buttonSize.height
-        )
-
-        splitButton.frame = NSRect(
-            x: closeButton.frame.minX - buttonSpacing - buttonSize.width,
-            y: closeButton.frame.minY,
-            width: buttonSize.width,
-            height: buttonSize.height
-        )
-
-        if hasHistory {
-            historyButton.isHidden = false
-            historyButton.frame = NSRect(
-                x: splitButton.frame.minX - buttonSpacing - buttonSize.width,
-                y: closeButton.frame.minY,
-                width: buttonSize.width,
-                height: buttonSize.height
-            )
-        } else {
-            historyButton.isHidden = true
-            historyButton.frame = .zero
-        }
-
-        let runningIndicatorAnchorX = hasHistory ? historyButton.frame.minX : splitButton.frame.minX
-        let runningIndicatorSize: CGFloat = 6
-        runningIndicator.frame = NSRect(
-            x: runningIndicatorAnchorX - buttonSpacing - runningIndicatorSize,
-            y: (headerView.bounds.height - runningIndicatorSize) / 2,
-            width: runningIndicatorSize,
-            height: runningIndicatorSize
-        )
-
-        let indexSize = indexLabel.intrinsicContentSize
-        indexLabel.frame = NSRect(
-            x: runningIndicator.frame.minX - 8 - indexSize.width,
-            y: (headerView.bounds.height - indexSize.height) / 2,
-            width: indexSize.width,
-            height: indexSize.height
-        )
-
-        let labelX = kindDot.frame.maxX + 8
-        let labelWidth = indexLabel.frame.minX - labelX - 8
-        let labelSize = headerLabel.intrinsicContentSize
-        headerLabel.frame = NSRect(
-            x: labelX,
-            y: (headerView.bounds.height - labelSize.height) / 2,
-            width: max(0, labelWidth),
-            height: labelSize.height
-        )
-    }
-
     private func applyActiveStyling() {
-        cardDecorationView.layer?.backgroundColor = NSColor.black.cgColor
+        let role = EntryKindVisuals.role(for: kind)
+        cardDecorationView.fill = Theme.surfaceElevated
         if isActive {
-            cardDecorationView.layer?.borderColor = NSColor.controlAccentColor.withAlphaComponent(0.9).cgColor
+            cardDecorationView.borderColor = Theme.accent(role).withAlphaComponent(0.8)
+            cardDecorationView.borderWidth = Theme.Stroke.active
+            cardDecorationView.cardShadow = Theme.Shadows.card
         } else {
-            cardDecorationView.layer?.borderColor = NSColor.separatorColor.withAlphaComponent(0.4).cgColor
+            cardDecorationView.borderColor = Theme.borderQuiet
+            cardDecorationView.borderWidth = Theme.Stroke.hairline
+            cardDecorationView.cardShadow = nil
         }
     }
 
     private func refreshHeaderState() {
-        runningIndicator.isHidden = !isAnyPaneRunning
-        runningIndicator.layer?.backgroundColor = NSColor.systemGreen.cgColor
-        closeButton.contentTintColor = isAnyPaneRunning ? .systemRed : .tertiaryLabelColor
-    }
+        // Status dot
+        if isAnyPaneRunning {
+            statusDot.color = Theme.accent(.terminalRunning)
+            statusDot.shape = .circle
+        } else {
+            switch kind {
+            case .terminal:
+                statusDot.color = Theme.accent(.terminalIdle)
+                statusDot.shape = .circle
+            case .webView:
+                statusDot.color = Theme.accent(.web)
+                statusDot.shape = .circle
+            case .image:
+                statusDot.color = Theme.accent(.image)
+                statusDot.shape = .circle
+            case .fileList:
+                statusDot.color = Theme.accent(.fileList)
+                statusDot.shape = .circle
+            }
+        }
+        statusDot.needsDisplay = true
 
-    private func configureHeaderButton(_ button: NSButton, action: Selector) {
-        button.target = self
-        button.action = action
-        button.setButtonType(.momentaryPushIn)
-        button.bezelStyle = .texturedRounded
-        button.isBordered = false
-        button.focusRingType = .none
-        button.font = NSFont.systemFont(ofSize: 11, weight: .medium)
-        button.contentTintColor = .secondaryLabelColor
-    }
+        // Pane count
+        if paneCount > 1 {
+            paneCountChip.text = "\(paneCount)×"
+            paneCountChip.isHidden = false
+        } else {
+            paneCountChip.isHidden = true
+        }
 
-    @objc private func splitButtonPressed(_ sender: Any?) {
-        onSplitRequest?()
-    }
+        // Split depth
+        if splitDepth >= 2 {
+            splitDepthChip.text = "lvl \(splitDepth)"
+            splitDepthChip.isHidden = false
+        } else {
+            splitDepthChip.isHidden = true
+        }
 
-    @objc private func closeButtonPressed(_ sender: Any?) {
-        onCloseRequest?()
-    }
+        // Running chip
+        if runningCount > 0 {
+            runningChip.text = "\(runningCount)"
+            runningChip.isHidden = false
+        } else {
+            runningChip.isHidden = true
+        }
 
-    @objc private func historyButtonPressed(_ sender: Any?) {
-        onHistoryRequest?()
+        historyButton.isHidden = !hasHistory
     }
 
     func setHasHistory(_ value: Bool) {
         guard value != hasHistory else { return }
         hasHistory = value
+        refreshHeaderState()
         needsLayout = true
     }
+}
 
-    private func color(for kind: EntryKind) -> NSColor {
-        switch kind {
-        case .terminal:
-            return NSColor.systemGreen
-        case .webView:
-            return NSColor.systemBlue
-        case .image:
-            return NSColor.systemPurple
-        case .fileList:
-            return NSColor.systemTeal
+// MARK: - SplitTree helpers
+
+extension SplitTree {
+    /// Count of leaf panes in this tree.
+    func leafCount() -> Int {
+        switch self {
+        case .leaf: return 1
+        case .split(_, let children):
+            return children.reduce(0) { $0 + $1.tree.leafCount() }
+        }
+    }
+
+    /// Maximum nesting depth. A single leaf is 0; a single split is 1.
+    func maximumDepth() -> Int {
+        switch self {
+        case .leaf: return 0
+        case .split(_, let children):
+            return 1 + (children.map { $0.tree.maximumDepth() }.max() ?? 0)
         }
     }
 }

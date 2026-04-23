@@ -111,6 +111,13 @@ All model types are `Codable` and (where possible) `Sendable` value types so `Wo
 - `PaneHistory.swift` — captured scrollback for a pane, surfaced as a "Session History" button until the entry closes.
 - `WorkspaceStore.swift` — `@MainActor` store holding `[Workspace]` + `activeWorkspaceID`. Exposes `addObserver` / `removeObserver` (UUID tokens) and mutation methods that call `notify()` once per mutation. `replaceAll` exists so File → Reset State doesn't fan out N notifications.
 - `WorkspaceStatePersistence.swift` — atomic write (temp file + `replaceItemAt`) with a 0.5 s debounce. Snapshot schema has a `version` integer; unknown versions are rejected so load returns nil. Default path: `~/Library/Application Support/Cormac/state.json`. Constructor accepts a custom `fileURL` — that is how `--state` redirects the load/write.
+  - Current schema version: **2**. `WorkspaceStateSnapshot { version, workspaces, activeWorkspaceID, ui: UIState }` where `UIState` bundles every ephemeral UI surface worth surviving a relaunch:
+    - `windowFrame: CGRect?` — encoded as `[[x,y],[w,h]]` (the default `CGRect` Codable shape, not a dict). Tracked via `NSWindow.didMove/didResize` observers in `AppDelegate.presentController`.
+    - `minimapPinned: Bool` — sourced from `WorkspaceWindowController.isMinimapPinned`; restored via `restoreMinimapPinned` without firing the save callback.
+    - `stripScrollOffsets: [StripScrollOffset]` — one per workspace whose strip has been materialized (`EntryStripView.horizontalScrollOffset`). Restored via `setHorizontalScrollOffset` which clamps to the live content size.
+    - `searchModal: SearchModalState?` / `commandPalette: CommandPaletteState?` / `settingsWindow: SettingsWindowState?` — each is non-nil only when its window/panel is visible at snapshot time. Each controller exposes a `persistedState` computed property and an `onStateChanged` callback that `AppDelegate.installUIStateObservers` wires into `scheduleStateSave`.
+  - Restore runs in two passes inside `AppDelegate.applyUIState(_:)`: **sync** (window frame + minimap) immediately after `presentController`, then **async** on the main queue (strip scroll, search modal, command palette, settings window) so the first layout has settled before floating panels are summoned.
+  - Backwards compatibility: **none**. v1 files are rejected on load. This was a deliberate choice when extending the schema.
 
 ## Window Controller Layer (`Sources/Cormac/App`)
 
@@ -174,12 +181,13 @@ Separate library target that scans local AI-coding-agent session logs and feeds 
 | What                                 | Where                                                      | Triggered by                                         |
 | ------------------------------------ | ---------------------------------------------------------- | ---------------------------------------------------- |
 | Full workspace/store snapshot        | `~/Library/Application Support/Cormac/state.json`          | `WorkspaceStore.notify` → debounced + terminate flush |
+| UI state (window frame, minimap pinned, strip scroll, open palette/search/settings) | `ui` field of the same `state.json` | Any of: store mutation, window move/resize, minimap toggle, strip scroll, palette/search/settings show/dismiss/change |
 | User shortcut overrides              | `ShortcutManager` via UserDefaults (`shortcuts.json` key)  | Settings → Shortcuts edits                           |
 | Typed preferences (font size, etc.)  | `AppPreferences` over `UserDefaults`                       | Settings panes                                       |
 | GridLinked conversation cache        | Disk cache file managed by `SessionDiskCache`              | Launch scan + prune                                  |
 | Pane scrollback (last session)       | Inline under `Workspace.paneHistories` in `state.json`     | `captureAllPaneHistories` on terminate               |
 
-`--state` overrides only the first row. It does not rebind shortcuts, preferences, or the GridLinked cache — those stay in their normal locations.
+`--state` overrides only the first two rows (they share the same file). It does not rebind shortcuts, preferences, or the GridLinked cache — those stay in their normal locations.
 
 ## Where To Start For Common Tasks
 
@@ -187,7 +195,8 @@ Separate library target that scans local AI-coding-agent session logs and feeds 
 - Add a new shortcut → new `ShortcutCommand` case, default in `ShortcutManager`, handler in `AppDelegate.performShortcut`, menu entry in `configureMenus`.
 - Add a new search scope → extend `WorkspaceSearchController` scope enum and the snapshot providers in `WorkspaceWindowController`.
 - Change state schema → bump `WorkspaceStateSnapshot.currentVersion` and decide whether old files should be rejected or migrated (today they're rejected).
-- Screenshot a UI state → check in a `state.json` fixture, run the app with `--state` + `--output` as described above.
+- Persist a new UI surface in the snapshot → add a field to `UIState` with a tolerant `init(from decoder:)`, expose `persistedState` + `onStateChanged` on the controller, wire it in `AppDelegate.installUIStateObservers` + `currentUIState` + `applyUIState`. Choose sync vs async restore based on whether it's a window-chrome property (sync) or a floating panel / scroll-dependent call (async).
+- Screenshot a UI state → check in a `state.json` fixture, run the app with `--state` + `--output` as described above. `CGRect` fields encode as `[[x,y],[w,h]]`, not a dict — get this wrong and the field silently decodes as nil.
 
 ## Do Not Assume
 
