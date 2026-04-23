@@ -206,7 +206,7 @@ public final class SyncCacheHandle: @unchecked Sendable {
     }
 
     public func lookup(path: String, mtime: Date) -> Conversation? {
-        var out: Conversation?
+        nonisolated(unsafe) var out: Conversation?
         let sem = DispatchSemaphore(value: 0)
         Task.detached { [cache] in
             out = await cache.entry(for: path, mtime: mtime)
