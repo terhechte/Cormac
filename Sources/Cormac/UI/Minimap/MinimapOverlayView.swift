@@ -14,6 +14,14 @@ import AppKit
 ///      again after a short grace period.
 @MainActor
 final class MinimapOverlayView: NSView {
+    /// Target per-tile width when the workspace has room for everyone.
+    /// Tiles shrink below this when there are more cards than fit; they
+    /// never grow larger. With 1 card the minimap is ~162 pt wide
+    /// (one tile + insets), not the full window width.
+    static let targetTileWidth: CGFloat = 150
+    static let tileSpacing: CGFloat = 8
+    static let horizontalInset: CGFloat = 10
+
     private let background = NSVisualEffectView()
     private let stackView = NSStackView()
     private var tileViews: [WorkspaceEntry.ID: MinimapTileView] = [:]
@@ -24,6 +32,17 @@ final class MinimapOverlayView: NSView {
     /// controller uses this to extend or cancel the auto-hide grace when
     /// the minimap is in hover-summoned mode.
     var onMouseInside: ((Bool) -> Void)?
+
+    /// Width that fits every tile at its target size plus insets. The
+    /// controller caps this to the available viewport width before
+    /// applying it.
+    var idealWidth: CGFloat {
+        guard !tileViews.isEmpty else { return 0 }
+        let count = CGFloat(tileViews.count)
+        return count * Self.targetTileWidth
+            + (count - 1) * Self.tileSpacing
+            + Self.horizontalInset * 2
+    }
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
@@ -50,8 +69,8 @@ final class MinimapOverlayView: NSView {
         stackView.orientation = .horizontal
         stackView.alignment = .centerY
         stackView.distribution = .fillEqually
-        stackView.spacing = 8
-        stackView.edgeInsets = NSEdgeInsets(top: 8, left: 10, bottom: 8, right: 10)
+        stackView.spacing = Self.tileSpacing
+        stackView.edgeInsets = NSEdgeInsets(top: 8, left: Self.horizontalInset, bottom: 8, right: Self.horizontalInset)
         stackView.translatesAutoresizingMaskIntoConstraints = false
         addSubview(stackView)
 
@@ -261,7 +280,7 @@ private final class PaneRowView: NSView {
 
         label.font = NSFont.monospacedSystemFont(ofSize: 10, weight: .regular)
         label.textColor = isAlive ? .labelColor : .secondaryLabelColor
-        label.stringValue = title.isEmpty ? "Untitled" : title
+        label.stringValue = title.isEmpty ? "Untitled" : String.sanitizedForAppKit(title)
         label.lineBreakMode = .byTruncatingTail
         label.translatesAutoresizingMaskIntoConstraints = false
         addSubview(label)

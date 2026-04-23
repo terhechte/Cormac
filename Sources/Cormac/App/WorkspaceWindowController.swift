@@ -3,7 +3,7 @@ import Foundation
 import GhosttyKit
 
 @MainActor
-final class WorkspaceWindowController: NSWindowController, NSWindowDelegate {
+final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSMenuItemValidation {
     private let runtime: GhosttyRuntime
     private let store: WorkspaceStore
 
@@ -28,6 +28,9 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate {
     private let minimapHoverEdge = MinimapHoverEdgeView()
     private var minimapRefreshTimer: Timer?
     private var minimapPinned = false
+    fileprivate var minimapWidthConstraint: NSLayoutConstraint?
+
+    let overlayHost = WorkspaceOverlayHost()
     private var minimapAutoHideWorkItem: DispatchWorkItem?
     private static let minimapHeight: CGFloat = 92
     private static let minimapRefreshInterval: TimeInterval = 0.333
@@ -52,6 +55,9 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate {
         window.delegate = self
         window.firstResponderDidChange = { [weak self] responder in
             self?.handleFirstResponderChange(responder)
+        }
+        window.overlayKeyInterceptor = { [weak self] event in
+            self?.interceptOverlayKey(event) ?? false
         }
 
         tabBarView.onSelectWorkspace = { [weak self] workspaceID in
@@ -471,6 +477,10 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate {
     /// its surface so the next open spawns a fresh process.
     func closeQuickTerminal() {
         guard let workspaceID = store.activeWorkspaceID else { return }
+        closeQuickTerminal(for: workspaceID)
+    }
+
+    func closeQuickTerminal(for workspaceID: Workspace.ID) {
         store.update(workspaceID) { ws in
             ws.quickTerminal.isOpen = false
         }
@@ -1009,6 +1019,34 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate {
         updateWindowTitleForActiveEntry()
     }
 
+    /// Called from `WorkspaceWindow.sendEvent` for every keyDown while the
+    /// window is up. Returns true when the event has been handled (dismiss
+    /// the overlay) so the window suppresses normal dispatch — covers
+    /// Escape. ⌘W leaks straight through to the main menu's
+    /// `Close Entry` item and bypasses `sendEvent`, so `validateMenuItem`
+    /// below handles that case by disabling the action while an overlay
+    /// is presented.
+    private func interceptOverlayKey(_ event: NSEvent) -> Bool {
+        guard overlayHost.isPresenting else { return false }
+        if event.keyCode == 0x35 { // Escape
+            overlayHost.dismiss()
+            return true
+        }
+        return false
+    }
+
+    func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
+        // While the palette / search overlay is up, every command that
+        // routes through this controller should behave as if the workspace
+        // is inert — notably `Close Entry` (⌘W) should not consume the
+        // shortcut. Return false here so the menu item is disabled and
+        // its key-equivalent doesn't fire.
+        if overlayHost.isPresenting {
+            return false
+        }
+        return true
+    }
+
     private func handleFirstResponderChange(_ responder: NSResponder?) {
         guard let responder else { return }
 
@@ -1079,6 +1117,15 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate {
         ])
 
         installMinimap()
+
+        overlayHost.translatesAutoresizingMaskIntoConstraints = false
+        rootContentView.addSubview(overlayHost, positioned: .above, relativeTo: nil)
+        NSLayoutConstraint.activate([
+            overlayHost.leadingAnchor.constraint(equalTo: rootContentView.leadingAnchor),
+            overlayHost.trailingAnchor.constraint(equalTo: rootContentView.trailingAnchor),
+            overlayHost.topAnchor.constraint(equalTo: rootContentView.topAnchor),
+            overlayHost.bottomAnchor.constraint(equalTo: rootContentView.bottomAnchor),
+        ])
 
         // Subscribe to the shared startup indexer's progress. The block fires
         // once synchronously with the current state, so we render the right
@@ -1214,6 +1261,9 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate {
         }
         panel.onResizeCommit = { [weak self] newHeight in
             self?.commitQuickTerminalHeight(newHeight, for: workspaceID)
+        }
+        panel.onClose = { [weak self] in
+            self?.closeQuickTerminal(for: workspaceID)
         }
 
         quickTerminalPanels[workspaceID] = panel
@@ -1775,7 +1825,7 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate {
         } else {
             title = workspace.title
         }
-        window?.title = title
+        window?.title = String.sanitizedForAppKit(title)
     }
 
     private func installErrorView(in window: NSWindow, message: String) {
@@ -1877,6 +1927,10 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate {
 
     // MARK: - NSWindowDelegate
 
+    func windowDidResize(_ notification: Notification) {
+        updateMinimapWidth()
+    }
+
     func windowWillClose(_ notification: Notification) {
         if let storeObserverToken {
             store.removeObserver(storeObserverToken)
@@ -1954,11 +2008,19 @@ extension WorkspaceWindowController {
         minimapOverlay.translatesAutoresizingMaskIntoConstraints = false
         minimapOverlay.isHidden = true
         rootContentView.addSubview(minimapOverlay, positioned: .above, relativeTo: workspaceViewport)
+        // Center horizontally and let the width flex: the overlay grows
+        // from one compact tile on up to the viewport width minus a 16pt
+        // margin on each side. The actual width constant is refreshed in
+        // `updateMinimapWidth()` whenever the tile count or viewport
+        // changes.
+        let widthConstraint = minimapOverlay.widthAnchor.constraint(equalToConstant: 0)
+        widthConstraint.priority = .required
+        minimapWidthConstraint = widthConstraint
         NSLayoutConstraint.activate([
-            minimapOverlay.leadingAnchor.constraint(equalTo: rootContentView.leadingAnchor, constant: 16),
-            minimapOverlay.trailingAnchor.constraint(equalTo: rootContentView.trailingAnchor, constant: -16),
+            minimapOverlay.centerXAnchor.constraint(equalTo: rootContentView.centerXAnchor),
             minimapOverlay.bottomAnchor.constraint(equalTo: workspaceViewport.bottomAnchor, constant: -6),
             minimapOverlay.heightAnchor.constraint(equalToConstant: Self.minimapHeight),
+            widthConstraint,
         ])
 
         minimapHoverEdge.translatesAutoresizingMaskIntoConstraints = false
@@ -2063,6 +2125,7 @@ extension WorkspaceWindowController {
     private func updateMinimapContent() {
         guard let workspace = currentMinimapWorkspace() else {
             minimapOverlay.update([])
+            updateMinimapWidth()
             return
         }
         let panes = paneContentsByWorkspace[workspace.id] ?? [:]
@@ -2083,6 +2146,17 @@ extension WorkspaceWindowController {
             )
         }
         minimapOverlay.update(tiles)
+        updateMinimapWidth()
+    }
+
+    /// Resize the minimap so it matches its tile count (target 150 pt per
+    /// tile), clamped to the workspace viewport. Called whenever tiles
+    /// change or the window resizes.
+    fileprivate func updateMinimapWidth() {
+        guard let constraint = minimapWidthConstraint else { return }
+        let ideal = minimapOverlay.idealWidth
+        let available = max(0, rootContentView.bounds.width - 32)
+        constraint.constant = min(ideal, available)
     }
 
     private func refreshMinimapPreviews() {

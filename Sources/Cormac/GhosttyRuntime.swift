@@ -364,17 +364,34 @@ final class GhosttyRuntime {
         }
     }
 
+    /// Decode a Ghostty-provided C title string into a string safe to hand
+    /// to AppKit. Ghostty hands us UTF-8 but OSC-originated titles can
+    /// include embedded control bytes or truncated multibyte sequences.
+    /// `String(cString:)` already substitutes `U+FFFD` for invalid UTF-8;
+    /// we then strip those along with control chars via the shared
+    /// sanitizer, and reject titles that are mostly garbage so the user
+    /// sees the previous title (or the kind-derived default) instead of
+    /// mojibake. Returns `""` for mostly-garbage input — `GhosttySurfaceView`
+    /// is responsible for keeping the prior title when the incoming one is
+    /// empty.
+    static func decodeGhosttyTitle(_ pointer: UnsafePointer<CChar>?) -> String {
+        guard let pointer else { return "" }
+        let raw = String(cString: pointer)
+        if String.isMostlyGarbage(raw) { return "" }
+        return String.sanitizedForAppKit(raw)
+    }
+
     private func handle(action target: ghostty_target_s, action: ghostty_action_s) -> Bool {
         let resolvedSurfaceView = resolvedSurfaceView(for: target)
 
         switch action.tag {
         case GHOSTTY_ACTION_SET_TITLE:
-            let title = action.action.set_title.title.map { String(cString: $0) } ?? "Cormac"
+            let title = Self.decodeGhosttyTitle(action.action.set_title.title)
             resolvedSurfaceView?.updateTitle(title)
             return true
 
         case GHOSTTY_ACTION_SET_TAB_TITLE:
-            let title = action.action.set_tab_title.title.map { String(cString: $0) } ?? "Cormac"
+            let title = Self.decodeGhosttyTitle(action.action.set_tab_title.title)
             resolvedSurfaceView?.updateTitle(title)
             return true
 
