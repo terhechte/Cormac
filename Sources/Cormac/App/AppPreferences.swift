@@ -22,6 +22,7 @@ final class AppPreferences {
         case useDefaultGhostyConfig = "Cormac.preferences.useDefaultGhostyConfig"
         case ghostyConfigOverridePath = "Cormac.preferences.ghostyConfigOverridePath"
         case shortcutOverrides = "Cormac.preferences.shortcutOverrides"
+        case skipCloseConfirmation = "Cormac.preferences.skipCloseConfirmation"
     }
 
     private let defaults: UserDefaults
@@ -109,6 +110,21 @@ final class AppPreferences {
                 defaults.removeObject(forKey: Key.ghostyConfigOverridePath.rawValue)
             }
             post(.ghostyConfigOverridePath)
+        }
+    }
+
+    // MARK: - Skip close confirmation
+
+    /// When true, closing an entry, pane, or workspace with a running
+    /// process skips the `Close X?` confirmation alert and closes
+    /// immediately. Default `false` — users who want the keyboard-fast
+    /// path opt in explicitly so accidents during onboarding don't nuke
+    /// their running shells.
+    var skipCloseConfirmation: Bool {
+        get { defaults.bool(forKey: Key.skipCloseConfirmation.rawValue) }
+        set {
+            defaults.set(newValue, forKey: Key.skipCloseConfirmation.rawValue)
+            post(.skipCloseConfirmation)
         }
     }
 

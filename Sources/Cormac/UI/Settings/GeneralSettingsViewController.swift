@@ -6,6 +6,11 @@ final class GeneralSettingsViewController: NSViewController {
     private let widthStepper = NSStepper()
     private let heightField = NSTextField()
     private let heightStepper = NSStepper()
+    private let skipConfirmCheckbox = NSButton(
+        checkboxWithTitle: "Close cards and terminals without confirming",
+        target: nil,
+        action: nil
+    )
 
     override func loadView() {
         let root = NSView(frame: NSRect(x: 0, y: 0, width: 560, height: 440))
@@ -58,10 +63,18 @@ final class GeneralSettingsViewController: NSViewController {
             horizontalStack([heightField, heightStepper, makeUnitLabel("pt"), heightReset])
         ])
 
-        let note = NSTextField(labelWithString: "Width applies to newly created entries. Height applies the next time the quick terminal is opened in a workspace.")
+        skipConfirmCheckbox.state = AppPreferences.shared.skipCloseConfirmation ? .on : .off
+        skipConfirmCheckbox.target = self
+        skipConfirmCheckbox.action = #selector(skipConfirmChanged(_:))
+        grid.addRow(with: [
+            makeLabel("Closing:"),
+            skipConfirmCheckbox
+        ])
+
+        let note = NSTextField(labelWithString: "Width applies to newly created entries. Height applies the next time the quick terminal is opened in a workspace. When closing is unconfirmed, ⌘W and the close button skip the \"process is still running\" alert.")
         note.font = .systemFont(ofSize: 11)
         note.textColor = .secondaryLabelColor
-        note.maximumNumberOfLines = 3
+        note.maximumNumberOfLines = 4
         note.lineBreakMode = .byWordWrapping
         note.preferredMaxLayoutWidth = 480
         note.translatesAutoresizingMaskIntoConstraints = false
@@ -171,5 +184,9 @@ final class GeneralSettingsViewController: NSViewController {
         AppPreferences.shared.quickTerminalDefaultHeight = QuickTerminalState.defaultHeight
         heightField.doubleValue = QuickTerminalState.defaultHeight
         heightStepper.doubleValue = QuickTerminalState.defaultHeight
+    }
+
+    @objc private func skipConfirmChanged(_ sender: NSButton) {
+        AppPreferences.shared.skipCloseConfirmation = sender.state == .on
     }
 }
