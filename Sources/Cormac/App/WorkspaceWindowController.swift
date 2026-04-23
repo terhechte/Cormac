@@ -29,6 +29,15 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
     private var minimapRefreshTimer: Timer?
     private var minimapPinned = false
     fileprivate var minimapWidthConstraint: NSLayoutConstraint?
+    /// Set when the user presses a card's letter and that card has more
+    /// than one pane — we're now waiting for a 1..9/0 keystroke to pick
+    /// the pane. Cleared on Escape, on pane pick, or when the minimap is
+    /// unpinned.
+    private var minimapPendingEntryID: WorkspaceEntry.ID?
+    /// The responder that held focus when the pinned minimap took over,
+    /// so Escape / pane select can hand it back if the user bails out
+    /// without picking anything.
+    private weak var minimapPreviousResponder: NSResponder?
 
     let overlayHost = WorkspaceOverlayHost()
     private var minimapAutoHideWorkItem: DispatchWorkItem?
@@ -141,14 +150,16 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
     }
 
     /// Toggle the minimap's pinned state (⌘.). A pinned minimap stays open
-    /// until toggled off, overriding the hover-summon behavior.
+    /// until toggled off, overriding the hover-summon behavior. Pinning
+    /// also flips the minimap into keyboard-input mode so the user can
+    /// jump between cards and panes by typing letters and digits.
     func toggleMinimap() {
         if minimapPinned {
-            minimapPinned = false
-            hideMinimap()
+            dismissPinnedMinimap(restoreFocus: true)
         } else {
             minimapPinned = true
             showMinimap()
+            activateMinimapKeyInput()
         }
     }
 
@@ -2161,24 +2172,57 @@ extension WorkspaceWindowController {
             return
         }
         let panes = paneContentsByWorkspace[workspace.id] ?? [:]
+        let pendingID = minimapPendingEntryID
+        // When no pending card is set, digits belong to the currently
+        // focused entry so ⌘. then "1" still jumps somewhere useful
+        // without a letter hop.
+        let digitOwner = pendingID ?? workspace.activeEntryID
+
         let tiles: [MinimapTileData] = workspace.entries.enumerated().map { (idx, entry) in
-            let paneRows: [MinimapTileData.PaneInfo] = entry.splitTree.allPaneIDs().map { paneID in
+            let paneIDs = entry.splitTree.allPaneIDs()
+            let showsDigits = entry.id == digitOwner && paneIDs.count > 1
+            let paneRows: [MinimapTileData.PaneInfo] = paneIDs.enumerated().map { (pidx, paneID) in
                 let content = panes[paneID]
                 return MinimapTileData.PaneInfo(
                     title: content?.title ?? "",
-                    isAlive: content?.isProcessAlive ?? false
+                    isAlive: content?.isProcessAlive ?? false,
+                    digit: showsDigits ? Self.digitLabel(for: pidx) : nil
                 )
             }
             return MinimapTileData(
                 entryID: entry.id,
                 index: idx + 1,
+                letter: Self.letterLabel(for: idx),
                 kind: entry.kind,
                 panes: paneRows,
-                isActive: entry.id == workspace.activeEntryID
+                isActive: entry.id == workspace.activeEntryID,
+                isPending: entry.id == pendingID
             )
         }
         minimapOverlay.update(tiles)
         updateMinimapWidth()
+    }
+
+    /// Letter assigned to the Nth entry — `"a"` through `"z"`, then `"A"`
+    /// through `"Z"`. Returns `nil` for N ≥ 52 (we've run out of letters
+    /// but the mouse still works).
+    static func letterLabel(for index: Int) -> String? {
+        if index < 0 { return nil }
+        if index < 26 {
+            return String(UnicodeScalar(UInt8(Character("a").asciiValue! + UInt8(index))))
+        }
+        if index < 52 {
+            return String(UnicodeScalar(UInt8(Character("A").asciiValue! + UInt8(index - 26))))
+        }
+        return nil
+    }
+
+    /// Digit assigned to the Nth pane — `"1"` through `"9"`, then `"0"`
+    /// for the tenth pane. `nil` beyond that.
+    static func digitLabel(for index: Int) -> String? {
+        if index < 0 || index > 9 { return nil }
+        if index == 9 { return "0" }
+        return String(index + 1)
     }
 
     /// Resize the minimap so it matches its tile count (target 150 pt per
@@ -2199,6 +2243,113 @@ extension WorkspaceWindowController {
     private func currentMinimapWorkspace() -> Workspace? {
         guard let id = store.activeWorkspaceID else { return nil }
         return store.workspace(with: id)
+    }
+
+    // MARK: - Pinned-minimap keyboard input
+
+    /// Wire the overlay as first responder and install the key handler so
+    /// pinned-mode keystrokes jump between cards and panes.
+    fileprivate func activateMinimapKeyInput() {
+        minimapOverlay.setKeyInputEnabled(true)
+        minimapOverlay.onKey = { [weak self] event in
+            self?.handleMinimapKeyDown(event) ?? false
+        }
+        minimapPreviousResponder = window?.firstResponder
+        _ = window?.makeFirstResponder(minimapOverlay)
+    }
+
+    /// Tear down pinned-mode state and optionally move focus back to the
+    /// responder that held it before the minimap took over (the common
+    /// case when the user hits Escape).
+    fileprivate func dismissPinnedMinimap(restoreFocus: Bool) {
+        minimapPinned = false
+        minimapPendingEntryID = nil
+        minimapOverlay.setKeyInputEnabled(false)
+        minimapOverlay.onKey = nil
+        hideMinimap()
+
+        if restoreFocus,
+           let previous = minimapPreviousResponder as? NSView,
+           previous.window === window,
+           window?.firstResponder === minimapOverlay {
+            _ = window?.makeFirstResponder(previous)
+        }
+        minimapPreviousResponder = nil
+    }
+
+    /// Dispatch a single keystroke while the minimap is pinned. Returns
+    /// `true` to swallow the event, `false` to let the responder chain
+    /// have it (e.g. Tab-like navigation keys we don't want to eat).
+    fileprivate func handleMinimapKeyDown(_ event: NSEvent) -> Bool {
+        if event.keyCode == 0x35 { // Escape
+            dismissPinnedMinimap(restoreFocus: true)
+            return true
+        }
+        guard let chars = event.charactersIgnoringModifiers, chars.count == 1 else {
+            return false
+        }
+        let ch = chars.first!
+        if let paneIndex = Self.digitIndex(for: ch) {
+            return handleMinimapDigit(paneIndex: paneIndex)
+        }
+        if let entryIndex = Self.letterIndex(for: ch) {
+            return handleMinimapLetter(entryIndex: entryIndex)
+        }
+        return false
+    }
+
+    private func handleMinimapLetter(entryIndex: Int) -> Bool {
+        guard let workspaceID = store.activeWorkspaceID,
+              let workspace = store.workspace(with: workspaceID) else { return true }
+        let entries = workspace.entries
+        guard entryIndex < entries.count else { return true } // eat but ignore
+        let entry = entries[entryIndex]
+        let paneIDs = entry.splitTree.allPaneIDs()
+
+        if paneIDs.count <= 1 {
+            // Single-pane (or non-terminal) card: jump straight to it.
+            focusEntry(entry.id, in: workspaceID)
+            dismissPinnedMinimap(restoreFocus: false)
+            return true
+        }
+
+        // Multi-pane card: mark it pending and redraw so its pane rows
+        // show their digits. The next digit keystroke picks the pane.
+        minimapPendingEntryID = entry.id
+        updateMinimapContent()
+        return true
+    }
+
+    private func handleMinimapDigit(paneIndex: Int) -> Bool {
+        guard let workspaceID = store.activeWorkspaceID,
+              let workspace = store.workspace(with: workspaceID) else { return true }
+        let targetEntryID = minimapPendingEntryID ?? workspace.activeEntryID
+        guard let entryID = targetEntryID,
+              let entry = workspace.entry(with: entryID) else { return true }
+        let paneIDs = entry.splitTree.allPaneIDs()
+        guard paneIndex < paneIDs.count else { return true } // eat but ignore
+
+        focusPane(entryID: entryID, paneID: paneIDs[paneIndex], in: workspaceID)
+        dismissPinnedMinimap(restoreFocus: false)
+        return true
+    }
+
+    /// Inverse of `letterLabel(for:)`: 0..25 for a-z, 26..51 for A-Z,
+    /// `nil` for anything else. Private because only the key dispatcher
+    /// consumes this.
+    private static func letterIndex(for ch: Character) -> Int? {
+        guard let ascii = ch.asciiValue else { return nil }
+        if ascii >= 0x61 && ascii <= 0x7A { return Int(ascii - 0x61) }        // 'a'..'z'
+        if ascii >= 0x41 && ascii <= 0x5A { return Int(ascii - 0x41) + 26 }   // 'A'..'Z'
+        return nil
+    }
+
+    /// Inverse of `digitLabel(for:)`: `"1"..."9"` → 0..8, `"0"` → 9.
+    private static func digitIndex(for ch: Character) -> Int? {
+        guard let ascii = ch.asciiValue else { return nil }
+        if ascii == 0x30 { return 9 }                                          // '0' → tenth pane
+        if ascii >= 0x31 && ascii <= 0x39 { return Int(ascii - 0x31) }         // '1'..'9'
+        return nil
     }
 }
 
