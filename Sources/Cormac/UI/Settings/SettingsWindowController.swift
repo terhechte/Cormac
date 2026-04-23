@@ -54,12 +54,15 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
         toolbar.displayMode = .iconAndLabel
         toolbar.allowsUserCustomization = false
         toolbar.autosavesConfiguration = false
-        window.toolbar = toolbar
-        window.toolbarStyle = .preference
 
         super.init(window: window)
         window.delegate = self
+        // Delegate must be wired BEFORE the toolbar is attached to the
+        // window — otherwise the first render happens with no delegate to
+        // ask for items and the toolbar stays empty on subsequent shows.
         toolbar.delegate = self
+        window.toolbar = toolbar
+        window.toolbarStyle = .preference
         toolbar.selectedItemIdentifier = NSToolbarItem.Identifier(Tab.general.rawValue)
 
         let container = NSView(frame: contentRect)

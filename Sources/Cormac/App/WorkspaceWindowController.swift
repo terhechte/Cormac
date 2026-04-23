@@ -94,6 +94,10 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
         store.activeWorkspace
     }
 
+    var workspaceCount: Int {
+        store.workspaces.count
+    }
+
     func showWindow() {
         showWindow(nil)
         window?.makeKeyAndOrderFront(nil)
@@ -448,7 +452,11 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
     }
 
     @objc func focusNextPane(_ sender: Any?) {
-        focusNextPaneInActiveEntry()
+        focusNextPaneInActiveEntry(forward: true)
+    }
+
+    @objc func focusPreviousPane(_ sender: Any?) {
+        focusNextPaneInActiveEntry(forward: false)
     }
 
     @objc func toggleQuickTerminal(_ sender: Any?) {
@@ -1042,6 +1050,27 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
         // shortcut. Return false here so the menu item is disabled and
         // its key-equivalent doesn't fire.
         if overlayHost.isPresenting {
+            return false
+        }
+
+        // Disable entry-dependent commands when the active workspace has no
+        // entry to operate on. Without this, ⌘W on an empty workspace
+        // silently no-ops at the controller, but still consumes the
+        // keystroke so nothing else can claim it.
+        guard let action = menuItem.action else { return true }
+        let requiresActiveEntry: Set<Selector> = [
+            #selector(closeActiveEntry(_:)),
+            #selector(closeActivePane(_:)),
+            #selector(splitActivePaneVertical(_:)),
+            #selector(splitActivePaneHorizontal(_:)),
+            #selector(focusNextEntry(_:)),
+            #selector(focusPreviousEntry(_:)),
+            #selector(moveActiveEntryRight(_:)),
+            #selector(moveActiveEntryLeft(_:)),
+            #selector(focusNextPane(_:)),
+            #selector(focusPreviousPane(_:)),
+        ]
+        if requiresActiveEntry.contains(action), activeEntryID() == nil {
             return false
         }
         return true
@@ -1729,15 +1758,17 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
         }
     }
 
-    private func focusNextPaneInActiveEntry() {
+    private func focusNextPaneInActiveEntry(forward: Bool = true) {
         guard let workspace,
               let entryID = workspace.activeEntryID,
               let entry = workspace.entry(with: entryID) else { return }
         let panes = entry.splitTree.allPaneIDs()
         guard panes.count > 1 else { return }
         let currentPaneID = workspace.activePaneID ?? entry.splitTree.firstPaneID
-        guard let nextPaneID = entry.splitTree.nextPaneID(after: currentPaneID) else { return }
-        activateEntry(entryID, paneID: nextPaneID, in: workspace.id, scroll: false)
+        guard let currentIndex = panes.firstIndex(of: currentPaneID) else { return }
+        let step = forward ? 1 : (panes.count - 1)
+        let nextIndex = (currentIndex + step) % panes.count
+        activateEntry(entryID, paneID: panes[nextIndex], in: workspace.id, scroll: false)
     }
 
     private func applyResize(entryID: WorkspaceEntry.ID, in workspaceID: Workspace.ID, delta: CGFloat) {
