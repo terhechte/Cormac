@@ -12,6 +12,14 @@
 
 ## Build
 
+After cloning, fetch the vendored Ghostty source (tracked as a git submodule):
+
+```bash
+git submodule update --init --recursive
+```
+
+If you forgot `--recurse-submodules` on the original clone, the command above populates `Vendor/ghostty` in place.
+
 1. Build `GhosttyKit.xcframework`:
 
 ```bash
