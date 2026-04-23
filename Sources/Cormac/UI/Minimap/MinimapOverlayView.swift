@@ -2,17 +2,27 @@ import AppKit
 
 /// Compact snapshot of the workspace's entries, floating along the bottom of
 /// the workspace viewport. Tiles divide the available width equally (no
-/// horizontal scroll — everything is always visible at once). Each tile is
-/// built as a miniature card summary with a kind chip, index pill, pane
-/// status rows, and a scroll-position progress bar.
+/// horizontal scroll — everything is always visible at once), and each tile
+/// shows a kind-colored top bar, an entry index badge, and a short list of
+/// pane rows (colored dot + pane title). The active tile gets an accent
+/// outline.
+///
+/// Summoned two ways:
+///   1. ⌘. pins the minimap open until toggled off.
+///   2. Hovering the very bottom of the workspace viewport opens it in
+///      "auto" mode; leaving the combined hover band + minimap collapses it
+///      again after a short grace period.
 @MainActor
 final class MinimapOverlayView: NSView {
-    private let container = CardView()
+    private let background = NSVisualEffectView()
     private let stackView = NSStackView()
     private var tileViews: [WorkspaceEntry.ID: MinimapTileView] = [:]
     private var trackingArea: NSTrackingArea?
 
     var onSelect: ((WorkspaceEntry.ID) -> Void)?
+    /// Called whenever the mouse enters or leaves the minimap panel. The
+    /// controller uses this to extend or cancel the auto-hide grace when
+    /// the minimap is in hover-summoned mode.
     var onMouseInside: ((Bool) -> Void)?
 
     override init(frame frameRect: NSRect) {
@@ -20,38 +30,41 @@ final class MinimapOverlayView: NSView {
         setupViews()
     }
 
-    required init?(coder: NSCoder) { fatalError() }
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
 
     private func setupViews() {
         wantsLayer = true
-        layer?.masksToBounds = false
+        layer?.cornerRadius = 10
+        layer?.masksToBounds = true
+        layer?.borderWidth = 1
+        layer?.borderColor = NSColor.white.withAlphaComponent(0.06).cgColor
 
-        container.fill = Theme.surfaceElevated.withAlphaComponent(0.92)
-        container.cornerRadius = Theme.Radius.panel
-        container.borderColor = Theme.borderQuiet
-        container.borderWidth = 1
-        container.cardShadow = Theme.Shadows.overlay
-        container.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(container)
+        background.material = .hudWindow
+        background.state = .active
+        background.blendingMode = .withinWindow
+        background.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(background)
 
         stackView.orientation = .horizontal
-        stackView.alignment = .top
+        stackView.alignment = .centerY
         stackView.distribution = .fillEqually
         stackView.spacing = 8
         stackView.edgeInsets = NSEdgeInsets(top: 8, left: 10, bottom: 8, right: 10)
         stackView.translatesAutoresizingMaskIntoConstraints = false
-        container.addSubview(stackView)
+        addSubview(stackView)
 
         NSLayoutConstraint.activate([
-            container.leadingAnchor.constraint(equalTo: leadingAnchor),
-            container.trailingAnchor.constraint(equalTo: trailingAnchor),
-            container.topAnchor.constraint(equalTo: topAnchor),
-            container.bottomAnchor.constraint(equalTo: bottomAnchor),
+            background.leadingAnchor.constraint(equalTo: leadingAnchor),
+            background.trailingAnchor.constraint(equalTo: trailingAnchor),
+            background.topAnchor.constraint(equalTo: topAnchor),
+            background.bottomAnchor.constraint(equalTo: bottomAnchor),
 
-            stackView.leadingAnchor.constraint(equalTo: container.leadingAnchor),
-            stackView.trailingAnchor.constraint(equalTo: container.trailingAnchor),
-            stackView.topAnchor.constraint(equalTo: container.topAnchor),
-            stackView.bottomAnchor.constraint(equalTo: container.bottomAnchor),
+            stackView.leadingAnchor.constraint(equalTo: leadingAnchor),
+            stackView.trailingAnchor.constraint(equalTo: trailingAnchor),
+            stackView.topAnchor.constraint(equalTo: topAnchor),
+            stackView.bottomAnchor.constraint(equalTo: bottomAnchor),
         ])
     }
 
@@ -88,7 +101,8 @@ final class MinimapOverlayView: NSView {
         let area = NSTrackingArea(
             rect: bounds,
             options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect],
-            owner: self
+            owner: self,
+            userInfo: nil
         )
         addTrackingArea(area)
         trackingArea = area
@@ -98,8 +112,8 @@ final class MinimapOverlayView: NSView {
     override func mouseExited(with event: NSEvent) { onMouseInside?(false) }
 }
 
-// MARK: - MinimapTileData
-
+/// Snapshot of a single entry for the minimap. Pre-computed by the controller
+/// so `MinimapOverlayView` stays display-only.
 struct MinimapTileData {
     let entryID: WorkspaceEntry.ID
     /// 1-based index into the workspace's entry list (`01`, `02`, …).
@@ -107,9 +121,6 @@ struct MinimapTileData {
     let kind: EntryKind
     let panes: [PaneInfo]
     let isActive: Bool
-    /// Horizontal scroll progress for this entry (0…1). `nil` when we don't
-    /// have a meaningful scroll position to show (e.g. empty pane).
-    var scrollProgress: CGFloat? = nil
 
     struct PaneInfo {
         let title: String
@@ -117,20 +128,13 @@ struct MinimapTileData {
     }
 }
 
-// MARK: - MinimapTileView
-
 @MainActor
-final class MinimapTileView: HoverableView {
+final class MinimapTileView: NSView {
     let entryID: WorkspaceEntry.ID
-
-    private let kindBadge = KindBadge()
-    private let kindLabel = NSTextField(labelWithString: "")
-    private let indexPill = ChipView(style: .outline, mono: true)
+    private let kindBar = NSView()
+    private let indexLabel = NSTextField(labelWithString: "")
     private let panesStack = NSStackView()
-    private let progressBar = ProgressBarView()
-    private let divider = HairlineDivider(color: Theme.borderQuiet)
     private var isActive = false
-    private var kind: EntryKind = .terminal
 
     var onClick: (() -> Void)?
 
@@ -140,80 +144,59 @@ final class MinimapTileView: HoverableView {
         setupViews()
     }
 
-    required init?(coder: NSCoder) { fatalError() }
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
 
     private func setupViews() {
         wantsLayer = true
-        layer?.cornerRadius = Theme.Radius.tile
+        layer?.cornerRadius = 6
         layer?.masksToBounds = true
         layer?.borderWidth = 1
-        layer?.borderColor = Theme.borderQuiet.cgColor
-        layer?.backgroundColor = Theme.surfaceInset.cgColor
+        layer?.borderColor = NSColor.white.withAlphaComponent(0.08).cgColor
+        layer?.backgroundColor = NSColor(calibratedWhite: 0.15, alpha: 0.6).cgColor
 
-        kindBadge.translatesAutoresizingMaskIntoConstraints = false
-        kindLabel.font = Typography.mono(Typography.technicalSize, weight: .semibold)
-        kindLabel.textColor = Theme.textTertiary
-        kindLabel.translatesAutoresizingMaskIntoConstraints = false
+        kindBar.wantsLayer = true
+        kindBar.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(kindBar)
 
-        indexPill.translatesAutoresizingMaskIntoConstraints = false
+        indexLabel.font = NSFont.monospacedSystemFont(ofSize: 9, weight: .regular)
+        indexLabel.textColor = .tertiaryLabelColor
+        indexLabel.alignment = .right
+        indexLabel.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(indexLabel)
 
         panesStack.orientation = .vertical
         panesStack.alignment = .leading
         panesStack.spacing = 2
+        panesStack.distribution = .fillProportionally
         panesStack.translatesAutoresizingMaskIntoConstraints = false
-
-        progressBar.translatesAutoresizingMaskIntoConstraints = false
-        divider.translatesAutoresizingMaskIntoConstraints = false
-
-        addSubview(kindBadge)
-        addSubview(kindLabel)
-        addSubview(indexPill)
-        addSubview(divider)
         addSubview(panesStack)
-        addSubview(progressBar)
 
         NSLayoutConstraint.activate([
-            kindBadge.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 6),
-            kindBadge.topAnchor.constraint(equalTo: topAnchor, constant: 6),
-            kindBadge.widthAnchor.constraint(equalToConstant: 18),
-            kindBadge.heightAnchor.constraint(equalToConstant: 18),
+            kindBar.leadingAnchor.constraint(equalTo: leadingAnchor),
+            kindBar.trailingAnchor.constraint(equalTo: trailingAnchor),
+            kindBar.topAnchor.constraint(equalTo: topAnchor),
+            kindBar.heightAnchor.constraint(equalToConstant: 4),
 
-            kindLabel.leadingAnchor.constraint(equalTo: kindBadge.trailingAnchor, constant: 6),
-            kindLabel.centerYAnchor.constraint(equalTo: kindBadge.centerYAnchor),
+            indexLabel.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -6),
+            indexLabel.topAnchor.constraint(equalTo: kindBar.bottomAnchor, constant: 2),
+            indexLabel.widthAnchor.constraint(greaterThanOrEqualToConstant: 20),
 
-            indexPill.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -6),
-            indexPill.centerYAnchor.constraint(equalTo: kindBadge.centerYAnchor),
-
-            divider.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 6),
-            divider.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -6),
-            divider.topAnchor.constraint(equalTo: kindBadge.bottomAnchor, constant: 6),
-
-            panesStack.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 6),
-            panesStack.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -6),
-            panesStack.topAnchor.constraint(equalTo: divider.bottomAnchor, constant: 4),
-
-            progressBar.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 6),
-            progressBar.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -6),
-            progressBar.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -4),
-            progressBar.heightAnchor.constraint(equalToConstant: 3),
+            panesStack.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 8),
+            panesStack.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -8),
+            panesStack.topAnchor.constraint(equalTo: kindBar.bottomAnchor, constant: 4),
+            panesStack.bottomAnchor.constraint(lessThanOrEqualTo: bottomAnchor, constant: -6),
         ])
-
-        onHoverChange = { [weak self] hovering in
-            guard let self else { return }
-            if !self.isActive {
-                self.layer?.backgroundColor = (hovering ? Theme.surfaceHover : Theme.surfaceInset).cgColor
-            }
-        }
     }
 
     func configure(with data: MinimapTileData) {
-        kind = data.kind
-        let role = EntryKindVisuals.role(for: data.kind)
-        kindBadge.configure(role: role, systemName: EntryKindVisuals.symbol(for: data.kind))
-        kindLabel.stringValue = EntryKindVisuals.label(for: data.kind).uppercased()
-        kindLabel.textColor = Theme.accent(role)
-        indexPill.text = String(format: "%02d", data.index)
+        kindBar.layer?.backgroundColor = Self.color(for: data.kind).cgColor
+        indexLabel.stringValue = String(format: "%02d", data.index)
 
+        // Swap out the pane rows. Cheap enough at this scale to rebuild from
+        // scratch — tiles themselves are reused across refreshes so the
+        // visible flicker stays minimal.
         for view in panesStack.arrangedSubviews {
             panesStack.removeArrangedSubview(view)
             view.removeFromSuperview()
@@ -221,27 +204,25 @@ final class MinimapTileView: HoverableView {
         if data.panes.isEmpty {
             panesStack.addArrangedSubview(PaneRowView(title: "—", isAlive: false))
         } else {
-            for pane in data.panes {
+            for (idx, pane) in data.panes.enumerated() {
+                if idx > 0 {
+                    panesStack.addArrangedSubview(SeparatorView())
+                }
                 panesStack.addArrangedSubview(PaneRowView(title: pane.title, isAlive: pane.isAlive))
             }
         }
 
-        progressBar.progress = data.scrollProgress ?? 0
-        progressBar.isHidden = data.scrollProgress == nil
-
         isActive = data.isActive
-        updateActiveAppearance(role: role)
+        updateActiveAppearance()
     }
 
-    private func updateActiveAppearance(role: Theme.AccentRole) {
+    private func updateActiveAppearance() {
         if isActive {
-            layer?.borderColor = Theme.accent(role).withAlphaComponent(0.8).cgColor
-            layer?.borderWidth = Theme.Stroke.active
-            layer?.backgroundColor = Theme.tint(role, alpha: 0.15).cgColor
+            layer?.borderColor = NSColor.systemOrange.withAlphaComponent(0.9).cgColor
+            layer?.borderWidth = 2
         } else {
-            layer?.borderColor = Theme.borderQuiet.cgColor
-            layer?.borderWidth = Theme.Stroke.hairline
-            layer?.backgroundColor = Theme.surfaceInset.cgColor
+            layer?.borderColor = NSColor.white.withAlphaComponent(0.08).cgColor
+            layer?.borderWidth = 1
         }
     }
 
@@ -252,9 +233,16 @@ final class MinimapTileView: HoverableView {
     override func resetCursorRects() {
         addCursorRect(bounds, cursor: .pointingHand)
     }
-}
 
-// MARK: - Helpers
+    private static func color(for kind: EntryKind) -> NSColor {
+        switch kind {
+        case .terminal: return .systemGreen
+        case .webView: return .systemBlue
+        case .image: return .systemPurple
+        case .fileList: return .systemTeal
+        }
+    }
+}
 
 @MainActor
 private final class PaneRowView: NSView {
@@ -266,15 +254,13 @@ private final class PaneRowView: NSView {
         wantsLayer = true
 
         dot.wantsLayer = true
-        dot.layer?.backgroundColor = (isAlive
-            ? Theme.accent(.terminalRunning)
-            : Theme.textMuted).cgColor
+        dot.layer?.backgroundColor = (isAlive ? NSColor.systemGreen : NSColor.tertiaryLabelColor).cgColor
         dot.layer?.cornerRadius = 3
         dot.translatesAutoresizingMaskIntoConstraints = false
         addSubview(dot)
 
-        label.font = Typography.mono(Typography.technicalSize, weight: .regular)
-        label.textColor = isAlive ? Theme.textPrimary : Theme.textTertiary
+        label.font = NSFont.monospacedSystemFont(ofSize: 10, weight: .regular)
+        label.textColor = isAlive ? .labelColor : .secondaryLabelColor
         label.stringValue = title.isEmpty ? "Untitled" : title
         label.lineBreakMode = .byTruncatingTail
         label.translatesAutoresizingMaskIntoConstraints = false
@@ -294,34 +280,23 @@ private final class PaneRowView: NSView {
         ])
     }
 
-    required init?(coder: NSCoder) { fatalError() }
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
 }
 
 @MainActor
-private final class ProgressBarView: NSView {
-    var progress: CGFloat = 0 { didSet { needsDisplay = true } }
-    private let track = NSView()
-    private let fill = NSView()
-
+private final class SeparatorView: NSView {
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
         wantsLayer = true
-        track.wantsLayer = true
-        track.layer?.cornerRadius = 1.5
-        track.layer?.backgroundColor = Theme.borderQuiet.cgColor
-        fill.wantsLayer = true
-        fill.layer?.cornerRadius = 1.5
-        fill.layer?.backgroundColor = Theme.accent(.search).cgColor
-        addSubview(track)
-        addSubview(fill)
+        layer?.backgroundColor = NSColor.white.withAlphaComponent(0.08).cgColor
+        translatesAutoresizingMaskIntoConstraints = false
+        heightAnchor.constraint(equalToConstant: 1).isActive = true
     }
-    required init?(coder: NSCoder) { fatalError() }
 
-    override func layout() {
-        super.layout()
-        track.frame = bounds
-        let clamped = max(0, min(1, progress))
-        fill.frame = NSRect(x: 0, y: 0, width: bounds.width * clamped, height: bounds.height)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
     }
 }
 
@@ -340,7 +315,8 @@ final class MinimapHoverEdgeView: NSView {
         let area = NSTrackingArea(
             rect: bounds,
             options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect],
-            owner: self
+            owner: self,
+            userInfo: nil
         )
         addTrackingArea(area)
         trackingArea = area
@@ -349,5 +325,6 @@ final class MinimapHoverEdgeView: NSView {
     override func mouseEntered(with event: NSEvent) { onEnter?() }
     override func mouseExited(with event: NSEvent) { onExit?() }
 
+    /// Don't swallow clicks — pass them through to whatever's underneath.
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
 }

@@ -269,18 +269,16 @@ enum WorkspaceSearchRow {
 @MainActor
 final class WorkspaceSearchController: NSObject {
     private let panel: WorkspaceSearchPanel
-    private let overlay = CardView()
-    private let searchIcon = NSImageView()
-    private let searchField = NSTextField()
-    private let queryHintBadge = KeybindBadge(keyEquivalent: "⌘F")
-    private let scopeControl = ScopePillSelector()
-    private let liveTerminalsToggle = FilterPillToggle(title: "Live terminals")
-    private let webViewsToggle = FilterPillToggle(title: "Web views")
-    private let pastSessionsToggle = FilterPillToggle(title: "Past agent sessions")
-    private let providerChip = FilterPopupChip(title: "All providers")
-    private let timeChip = FilterPopupChip(title: "Any time")
+    private let background = NSVisualEffectView()
+    private let searchField = NSSearchField()
+    private let scopeControl = NSSegmentedControl()
+    private let liveTerminalsToggle = NSButton(checkboxWithTitle: "Live terminals", target: nil, action: nil)
+    private let webViewsToggle = NSButton(checkboxWithTitle: "Web views", target: nil, action: nil)
+    private let pastSessionsToggle = NSButton(checkboxWithTitle: "Past agent sessions", target: nil, action: nil)
+    private let providerChip = NSPopUpButton(frame: .zero, pullsDown: false)
+    private let timeChip = NSPopUpButton(frame: .zero, pullsDown: false)
     private let statusLabel = NSTextField(labelWithString: "")
-    private let footerHints = FooterHintRow()
+    private let keyHintLabel = NSTextField(labelWithString: "↵ jump  ·  ⎋ close")
     private let scrollView = NSScrollView()
     private let tableView = NSTableView()
     private var results: [WorkspaceSearchRow] = []
@@ -346,11 +344,11 @@ final class WorkspaceSearchController: NSObject {
         providerFilter = nil
         timeFilter = .any
         scopeControl.selectedSegment = scope.rawValue
-        liveTerminalsToggle.isOn = sources.liveTerminals
-        webViewsToggle.isOn = sources.webViews
-        pastSessionsToggle.isOn = sources.pastSessions
-        providerChip.menuTitle = "All providers"
-        timeChip.menuTitle = "Any time"
+        liveTerminalsToggle.state = sources.liveTerminals ? .on : .off
+        webViewsToggle.state = sources.webViews ? .on : .off
+        pastSessionsToggle.state = sources.pastSessions ? .on : .off
+        providerChip.selectItem(at: 0)
+        timeChip.selectItem(at: 0)
         // Capture a snapshot of every live terminal in scope once on
         // open. Reads are cheap (a few MB total), no need to cache, and the
         // user expects "what's on screen right now."
@@ -459,90 +457,99 @@ final class WorkspaceSearchController: NSObject {
         guard let contentView = panel.contentView else { return }
 
         contentView.wantsLayer = true
-        contentView.layer?.backgroundColor = NSColor.clear.cgColor
+        contentView.layer?.cornerRadius = 12
+        contentView.layer?.masksToBounds = true
 
-        overlay.fill = Theme.surfaceElevated
-        overlay.cornerRadius = Theme.Radius.panel
-        overlay.borderColor = Theme.accent(.search).withAlphaComponent(0.85)
-        overlay.borderWidth = Theme.Stroke.active
-        overlay.cardShadow = Theme.Shadows.overlay
-        overlay.translatesAutoresizingMaskIntoConstraints = false
-        contentView.addSubview(overlay)
-
-        // --- Query row ---
-        let searchIconConfig = NSImage.SymbolConfiguration(pointSize: 15, weight: .medium)
-        searchIcon.image = NSImage(systemSymbolName: "magnifyingglass", accessibilityDescription: nil)?
-            .withSymbolConfiguration(searchIconConfig)
-        searchIcon.contentTintColor = Theme.accent(.search)
-        searchIcon.translatesAutoresizingMaskIntoConstraints = false
-        overlay.addSubview(searchIcon)
+        background.material = .hudWindow
+        background.state = .active
+        background.blendingMode = .behindWindow
+        background.translatesAutoresizingMaskIntoConstraints = false
+        contentView.addSubview(background)
 
         searchField.placeholderString = "Search live terminals and past agent sessions…"
-        searchField.font = Typography.title(16, weight: .semibold)
-        searchField.textColor = Theme.textPrimary
+        searchField.font = NSFont.systemFont(ofSize: 15)
         searchField.isBordered = false
         searchField.focusRingType = .none
         searchField.drawsBackground = false
         searchField.delegate = self
         searchField.translatesAutoresizingMaskIntoConstraints = false
-        overlay.addSubview(searchField)
+        contentView.addSubview(searchField)
 
-        queryHintBadge.translatesAutoresizingMaskIntoConstraints = false
-        overlay.addSubview(queryHintBadge)
-
-        let queryDivider = HairlineDivider(color: Theme.borderQuiet)
-        queryDivider.translatesAutoresizingMaskIntoConstraints = false
-        overlay.addSubview(queryDivider)
-
-        // --- Scope control ---
-        scopeControl.setSegments(SearchScope.allCases.map { (title: $0.title, subtitle: nil) })
+        scopeControl.segmentStyle = .rounded
+        scopeControl.segmentDistribution = .fillEqually
+        scopeControl.trackingMode = .selectOne
+        scopeControl.segmentCount = SearchScope.allCases.count
+        for scope in SearchScope.allCases {
+            scopeControl.setLabel(scope.title, forSegment: scope.rawValue)
+        }
         scopeControl.selectedSegment = SearchScope.thisWorkspace.rawValue
         scopeControl.target = self
         scopeControl.action = #selector(scopeChanged)
-        overlay.addSubview(scopeControl)
+        scopeControl.translatesAutoresizingMaskIntoConstraints = false
+        contentView.addSubview(scopeControl)
 
-        // --- Filter chips ---
-        liveTerminalsToggle.translatesAutoresizingMaskIntoConstraints = false
-        webViewsToggle.translatesAutoresizingMaskIntoConstraints = false
-        pastSessionsToggle.translatesAutoresizingMaskIntoConstraints = false
-        liveTerminalsToggle.onChange = { [weak self] _ in self?.sourcesChanged(nil) }
-        webViewsToggle.onChange = { [weak self] _ in self?.sourcesChanged(nil) }
-        pastSessionsToggle.onChange = { [weak self] _ in self?.sourcesChanged(nil) }
-        overlay.addSubview(liveTerminalsToggle)
-        overlay.addSubview(webViewsToggle)
-        overlay.addSubview(pastSessionsToggle)
+        for toggle in [liveTerminalsToggle, webViewsToggle, pastSessionsToggle] {
+            toggle.target = self
+            toggle.action = #selector(sourcesChanged(_:))
+            toggle.state = .on
+            toggle.font = NSFont.systemFont(ofSize: 11)
+            toggle.translatesAutoresizingMaskIntoConstraints = false
+            contentView.addSubview(toggle)
+        }
 
-        providerChip.translatesAutoresizingMaskIntoConstraints = false
-        providerChip.addItem(title: "All providers", representedObject: nil)
+        providerChip.bezelStyle = .roundRect
+        providerChip.font = NSFont.systemFont(ofSize: 11)
+        providerChip.addItem(withTitle: "All providers")
         for provider in Provider.allCases {
-            providerChip.addItem(title: Self.providerLabel(provider), representedObject: provider)
+            let item = NSMenuItem(title: Self.providerLabel(provider), action: nil, keyEquivalent: "")
+            item.representedObject = provider
+            providerChip.menu?.addItem(item)
         }
-        providerChip.onSelect = { [weak self] obj in
-            self?.providerFilter = obj as? Provider
-            self?.refreshResults()
-        }
-        overlay.addSubview(providerChip)
+        providerChip.target = self
+        providerChip.action = #selector(providerFilterChanged)
+        providerChip.translatesAutoresizingMaskIntoConstraints = false
+        contentView.addSubview(providerChip)
 
-        timeChip.translatesAutoresizingMaskIntoConstraints = false
+        timeChip.bezelStyle = .roundRect
+        timeChip.font = NSFont.systemFont(ofSize: 11)
         for filter in SearchTimeFilter.allCases {
-            timeChip.addItem(title: filter.title, representedObject: filter)
+            let item = NSMenuItem(title: filter.title, action: nil, keyEquivalent: "")
+            item.representedObject = filter
+            timeChip.menu?.addItem(item)
         }
-        timeChip.onSelect = { [weak self] obj in
-            self?.timeFilter = (obj as? SearchTimeFilter) ?? .any
-            self?.refreshResults()
-        }
-        overlay.addSubview(timeChip)
+        timeChip.target = self
+        timeChip.action = #selector(timeFilterChanged)
+        timeChip.translatesAutoresizingMaskIntoConstraints = false
+        contentView.addSubview(timeChip)
 
-        let filtersDivider = HairlineDivider(color: Theme.borderQuiet)
-        filtersDivider.translatesAutoresizingMaskIntoConstraints = false
-        overlay.addSubview(filtersDivider)
+        statusLabel.font = NSFont.systemFont(ofSize: 11, weight: .regular)
+        statusLabel.textColor = .tertiaryLabelColor
+        statusLabel.alignment = .left
+        statusLabel.lineBreakMode = .byTruncatingTail
+        statusLabel.translatesAutoresizingMaskIntoConstraints = false
+        contentView.addSubview(statusLabel)
 
-        // --- Results table ---
+        keyHintLabel.font = NSFont.monospacedSystemFont(ofSize: 10, weight: .regular)
+        keyHintLabel.textColor = .tertiaryLabelColor
+        keyHintLabel.alignment = .right
+        keyHintLabel.translatesAutoresizingMaskIntoConstraints = false
+        contentView.addSubview(keyHintLabel)
+
+        let topDivider = NSBox()
+        topDivider.boxType = .separator
+        topDivider.translatesAutoresizingMaskIntoConstraints = false
+        contentView.addSubview(topDivider)
+
+        let bottomDivider = NSBox()
+        bottomDivider.boxType = .separator
+        bottomDivider.translatesAutoresizingMaskIntoConstraints = false
+        contentView.addSubview(bottomDivider)
+
         tableView.headerView = nil
         tableView.backgroundColor = .clear
         tableView.selectionHighlightStyle = .regular
         tableView.intercellSpacing = NSSize(width: 0, height: 2)
-        tableView.rowHeight = 62
+        tableView.rowHeight = 56
         tableView.allowsEmptySelection = false
         tableView.allowsMultipleSelection = false
         tableView.target = self
@@ -560,88 +567,60 @@ final class WorkspaceSearchController: NSObject {
         scrollView.drawsBackground = false
         scrollView.backgroundColor = .clear
         scrollView.translatesAutoresizingMaskIntoConstraints = false
-        overlay.addSubview(scrollView)
-
-        let footerDivider = HairlineDivider(color: Theme.borderQuiet)
-        footerDivider.translatesAutoresizingMaskIntoConstraints = false
-        overlay.addSubview(footerDivider)
-
-        statusLabel.font = Typography.mono(Typography.technicalSize, weight: .regular)
-        statusLabel.textColor = Theme.textTertiary
-        statusLabel.alignment = .left
-        statusLabel.lineBreakMode = .byTruncatingTail
-        statusLabel.translatesAutoresizingMaskIntoConstraints = false
-        overlay.addSubview(statusLabel)
-
-        footerHints.translatesAutoresizingMaskIntoConstraints = false
-        footerHints.setHints([
-            ("↵", "jump"),
-            ("⌘↵", "open"),
-            ("⎋", "close"),
-        ])
-        overlay.addSubview(footerHints)
+        contentView.addSubview(scrollView)
 
         NSLayoutConstraint.activate([
-            overlay.leadingAnchor.constraint(equalTo: contentView.leadingAnchor),
-            overlay.trailingAnchor.constraint(equalTo: contentView.trailingAnchor),
-            overlay.topAnchor.constraint(equalTo: contentView.topAnchor),
-            overlay.bottomAnchor.constraint(equalTo: contentView.bottomAnchor),
+            background.leadingAnchor.constraint(equalTo: contentView.leadingAnchor),
+            background.trailingAnchor.constraint(equalTo: contentView.trailingAnchor),
+            background.topAnchor.constraint(equalTo: contentView.topAnchor),
+            background.bottomAnchor.constraint(equalTo: contentView.bottomAnchor),
 
-            searchIcon.leadingAnchor.constraint(equalTo: overlay.leadingAnchor, constant: 18),
-            searchIcon.centerYAnchor.constraint(equalTo: searchField.centerYAnchor),
-            searchIcon.widthAnchor.constraint(equalToConstant: 18),
-            searchIcon.heightAnchor.constraint(equalToConstant: 18),
+            searchField.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 16),
+            searchField.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -16),
+            searchField.topAnchor.constraint(equalTo: contentView.topAnchor, constant: 14),
+            searchField.heightAnchor.constraint(equalToConstant: 32),
 
-            searchField.leadingAnchor.constraint(equalTo: searchIcon.trailingAnchor, constant: 10),
-            searchField.trailingAnchor.constraint(equalTo: queryHintBadge.leadingAnchor, constant: -10),
-            searchField.topAnchor.constraint(equalTo: overlay.topAnchor, constant: 18),
-            searchField.heightAnchor.constraint(equalToConstant: 34),
+            scopeControl.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 16),
+            scopeControl.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -16),
+            scopeControl.topAnchor.constraint(equalTo: searchField.bottomAnchor, constant: 10),
+            scopeControl.heightAnchor.constraint(equalToConstant: 24),
 
-            queryHintBadge.trailingAnchor.constraint(equalTo: overlay.trailingAnchor, constant: -18),
-            queryHintBadge.centerYAnchor.constraint(equalTo: searchField.centerYAnchor),
+            liveTerminalsToggle.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 16),
+            liveTerminalsToggle.topAnchor.constraint(equalTo: scopeControl.bottomAnchor, constant: 10),
 
-            queryDivider.leadingAnchor.constraint(equalTo: overlay.leadingAnchor),
-            queryDivider.trailingAnchor.constraint(equalTo: overlay.trailingAnchor),
-            queryDivider.topAnchor.constraint(equalTo: searchField.bottomAnchor, constant: 14),
-
-            scopeControl.leadingAnchor.constraint(equalTo: overlay.leadingAnchor, constant: 16),
-            scopeControl.trailingAnchor.constraint(equalTo: overlay.trailingAnchor, constant: -16),
-            scopeControl.topAnchor.constraint(equalTo: queryDivider.bottomAnchor, constant: 14),
-
-            liveTerminalsToggle.leadingAnchor.constraint(equalTo: overlay.leadingAnchor, constant: 16),
-            liveTerminalsToggle.topAnchor.constraint(equalTo: scopeControl.bottomAnchor, constant: 12),
-
-            webViewsToggle.leadingAnchor.constraint(equalTo: liveTerminalsToggle.trailingAnchor, constant: 6),
+            webViewsToggle.leadingAnchor.constraint(equalTo: liveTerminalsToggle.trailingAnchor, constant: 12),
             webViewsToggle.centerYAnchor.constraint(equalTo: liveTerminalsToggle.centerYAnchor),
 
-            pastSessionsToggle.leadingAnchor.constraint(equalTo: webViewsToggle.trailingAnchor, constant: 6),
+            pastSessionsToggle.leadingAnchor.constraint(equalTo: webViewsToggle.trailingAnchor, constant: 12),
             pastSessionsToggle.centerYAnchor.constraint(equalTo: liveTerminalsToggle.centerYAnchor),
 
-            timeChip.trailingAnchor.constraint(equalTo: overlay.trailingAnchor, constant: -16),
+            timeChip.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -16),
             timeChip.centerYAnchor.constraint(equalTo: liveTerminalsToggle.centerYAnchor),
 
             providerChip.trailingAnchor.constraint(equalTo: timeChip.leadingAnchor, constant: -6),
             providerChip.centerYAnchor.constraint(equalTo: liveTerminalsToggle.centerYAnchor),
 
-            filtersDivider.leadingAnchor.constraint(equalTo: overlay.leadingAnchor),
-            filtersDivider.trailingAnchor.constraint(equalTo: overlay.trailingAnchor),
-            filtersDivider.topAnchor.constraint(equalTo: liveTerminalsToggle.bottomAnchor, constant: 12),
+            topDivider.leadingAnchor.constraint(equalTo: contentView.leadingAnchor),
+            topDivider.trailingAnchor.constraint(equalTo: contentView.trailingAnchor),
+            topDivider.topAnchor.constraint(equalTo: liveTerminalsToggle.bottomAnchor, constant: 10),
+            topDivider.heightAnchor.constraint(equalToConstant: 1),
 
-            scrollView.leadingAnchor.constraint(equalTo: overlay.leadingAnchor),
-            scrollView.trailingAnchor.constraint(equalTo: overlay.trailingAnchor),
-            scrollView.topAnchor.constraint(equalTo: filtersDivider.bottomAnchor),
-            scrollView.bottomAnchor.constraint(equalTo: footerDivider.topAnchor),
+            scrollView.leadingAnchor.constraint(equalTo: contentView.leadingAnchor),
+            scrollView.trailingAnchor.constraint(equalTo: contentView.trailingAnchor),
+            scrollView.topAnchor.constraint(equalTo: topDivider.bottomAnchor),
+            scrollView.bottomAnchor.constraint(equalTo: bottomDivider.topAnchor),
 
-            footerDivider.leadingAnchor.constraint(equalTo: overlay.leadingAnchor),
-            footerDivider.trailingAnchor.constraint(equalTo: overlay.trailingAnchor),
-            footerDivider.bottomAnchor.constraint(equalTo: statusLabel.topAnchor, constant: -10),
+            bottomDivider.leadingAnchor.constraint(equalTo: contentView.leadingAnchor),
+            bottomDivider.trailingAnchor.constraint(equalTo: contentView.trailingAnchor),
+            bottomDivider.bottomAnchor.constraint(equalTo: statusLabel.topAnchor, constant: -6),
+            bottomDivider.heightAnchor.constraint(equalToConstant: 1),
 
-            statusLabel.leadingAnchor.constraint(equalTo: overlay.leadingAnchor, constant: 16),
-            statusLabel.trailingAnchor.constraint(lessThanOrEqualTo: footerHints.leadingAnchor, constant: -10),
-            statusLabel.bottomAnchor.constraint(equalTo: overlay.bottomAnchor, constant: -14),
+            statusLabel.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 16),
+            statusLabel.trailingAnchor.constraint(lessThanOrEqualTo: keyHintLabel.leadingAnchor, constant: -8),
+            statusLabel.bottomAnchor.constraint(equalTo: contentView.bottomAnchor, constant: -10),
 
-            footerHints.trailingAnchor.constraint(equalTo: overlay.trailingAnchor, constant: -16),
-            footerHints.centerYAnchor.constraint(equalTo: statusLabel.centerYAnchor),
+            keyHintLabel.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -16),
+            keyHintLabel.centerYAnchor.constraint(equalTo: statusLabel.centerYAnchor),
         ])
     }
 
@@ -660,15 +639,10 @@ final class WorkspaceSearchController: NSObject {
         refreshResults()
     }
 
-    // Deprecated stubs kept in case anything still reaches for them from an
-    // older callsite — new flow uses FilterPopupChip callbacks directly.
-    @objc private func providerFilterChanged() {}
-    @objc private func timeFilterChanged() {}
-
-    private func sourcesChanged(_ sender: Any?) {
-        sources.liveTerminals = liveTerminalsToggle.isOn
-        sources.webViews = webViewsToggle.isOn
-        sources.pastSessions = pastSessionsToggle.isOn
+    @objc private func sourcesChanged(_ sender: NSButton) {
+        sources.liveTerminals = liveTerminalsToggle.state == .on
+        sources.webViews = webViewsToggle.state == .on
+        sources.pastSessions = pastSessionsToggle.state == .on
         refreshResults()
     }
 
@@ -687,6 +661,20 @@ final class WorkspaceSearchController: NSObject {
             self.webViewSnapshots = snaps
             self.refreshResults()
         }
+    }
+
+    @objc private func providerFilterChanged() {
+        providerFilter = providerChip.selectedItem?.representedObject as? Provider
+        refreshResults()
+    }
+
+    @objc private func timeFilterChanged() {
+        if let filter = timeChip.selectedItem?.representedObject as? SearchTimeFilter {
+            timeFilter = filter
+        } else {
+            timeFilter = .any
+        }
+        refreshResults()
     }
 
     private static func providerLabel(_ provider: Provider) -> String {
@@ -923,30 +911,23 @@ final class WorkspaceSearchController: NSObject {
         }
     }
 
-    /// Update the footer hint row based on the selected row type.
+    /// Update the footer hint to reflect what Enter / ⌘↵ do for the
+    /// currently selected row.
     private func updateKeyHint() {
         let row = tableView.selectedRow
         guard results.indices.contains(row) else {
-            footerHints.setHints([("↵", "jump"), ("⎋", "close")])
+            keyHintLabel.stringValue = "↵ jump  ·  ⎋ close"
             return
         }
         switch results[row] {
         case .header:
-            footerHints.setHints([("⎋", "close")])
+            keyHintLabel.stringValue = "⎋ close"
         case .terminal:
-            footerHints.setHints([("↵", "jump to pane"), ("⎋", "close")])
+            keyHintLabel.stringValue = "↵ jump to pane  ·  ⎋ close"
         case .webview:
-            footerHints.setHints([
-                ("↵", "jump to page"),
-                ("⌘↵", "open in browser"),
-                ("⎋", "close"),
-            ])
+            keyHintLabel.stringValue = "↵ jump to page  ·  ⌘↵ open in browser  ·  ⎋ close"
         case .session:
-            footerHints.setHints([
-                ("↵", "reveal in Finder"),
-                ("⌘↵", "open file"),
-                ("⎋", "close"),
-            ])
+            keyHintLabel.stringValue = "↵ reveal in Finder  ·  ⌘↵ open file  ·  ⎋ close"
         }
     }
 
@@ -1006,13 +987,7 @@ extension WorkspaceSearchController: NSTableViewDelegate {
         switch results[row] {
         case .header(let title):
             let header = WorkspaceSearchGroupHeaderView()
-            var count = 0
-            var i = row + 1
-            while i < results.count, !results[i].isHeader {
-                count += 1
-                i += 1
-            }
-            header.configure(title: title, count: count)
+            header.configure(title: title)
             return header
         case .session, .terminal, .webview:
             let cell = WorkspaceSearchResultCellView()
@@ -1049,121 +1024,102 @@ final class WorkspaceSearchPanel: NSPanel {
 @MainActor
 private final class WorkspaceSearchGroupHeaderView: NSView {
     private let label = NSTextField(labelWithString: "")
-    private let countLabel = NSTextField(labelWithString: "")
-    private let divider = HairlineDivider(color: Theme.borderQuiet)
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
-        wantsLayer = true
-        label.font = Typography.mono(Typography.technicalSize, weight: .semibold)
-        label.textColor = Theme.textMuted
+        label.font = NSFont.monospacedSystemFont(ofSize: 10, weight: .bold)
+        label.textColor = .tertiaryLabelColor
         label.translatesAutoresizingMaskIntoConstraints = false
-        countLabel.font = Typography.mono(Typography.technicalSize, weight: .medium)
-        countLabel.textColor = Theme.textTertiary
-        countLabel.translatesAutoresizingMaskIntoConstraints = false
-        divider.translatesAutoresizingMaskIntoConstraints = false
         addSubview(label)
-        addSubview(countLabel)
-        addSubview(divider)
         NSLayoutConstraint.activate([
             label.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 16),
-            label.centerYAnchor.constraint(equalTo: centerYAnchor, constant: 4),
-            countLabel.leadingAnchor.constraint(equalTo: label.trailingAnchor, constant: 8),
-            countLabel.centerYAnchor.constraint(equalTo: label.centerYAnchor),
-            divider.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 16),
-            divider.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -16),
-            divider.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -3),
+            label.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -16),
+            label.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -4),
         ])
     }
 
-    required init?(coder: NSCoder) { fatalError() }
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
 
-    func configure(title: String, count: Int? = nil) {
+    func configure(title: String) {
         label.stringValue = title
-        if let count {
-            countLabel.stringValue = "· \(count)"
-            countLabel.isHidden = false
-        } else {
-            countLabel.isHidden = true
-        }
     }
 }
 
 @MainActor
 private final class WorkspaceSearchResultCellView: NSTableCellView {
-    private let kindIconWell = NSView()
-    private let kindIcon = NSImageView()
+    private let providerBadge = NSTextField(labelWithString: "")
     private let titleLabel = NSTextField(labelWithString: "")
     private let workspaceChip = NSTextField(labelWithString: "")
     private let snippetLabel = NSTextField(labelWithString: "")
     private let timeLabel = NSTextField(labelWithString: "")
+    private var workspaceChipWidth: NSLayoutConstraint?
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
         setupViews()
     }
 
-    required init?(coder: NSCoder) { fatalError() }
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
 
     private func setupViews() {
-        kindIconWell.wantsLayer = true
-        kindIconWell.layer?.cornerRadius = Theme.Radius.tile
-        kindIconWell.layer?.cornerCurve = .continuous
-        kindIconWell.layer?.borderWidth = 1
-        kindIconWell.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(kindIconWell)
+        providerBadge.font = NSFont.monospacedSystemFont(ofSize: 10, weight: .semibold)
+        providerBadge.textColor = .secondaryLabelColor
+        providerBadge.alignment = .center
+        providerBadge.wantsLayer = true
+        providerBadge.layer?.cornerRadius = 4
+        providerBadge.layer?.backgroundColor = NSColor.secondaryLabelColor.withAlphaComponent(0.15).cgColor
+        providerBadge.drawsBackground = false
+        providerBadge.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(providerBadge)
 
-        kindIcon.translatesAutoresizingMaskIntoConstraints = false
-        kindIconWell.addSubview(kindIcon)
-
-        titleLabel.font = Typography.body(Typography.bodySize, weight: .semibold)
-        titleLabel.textColor = Theme.textPrimary
+        titleLabel.font = NSFont.systemFont(ofSize: 13, weight: .semibold)
+        titleLabel.textColor = .labelColor
         titleLabel.lineBreakMode = .byTruncatingTail
         titleLabel.translatesAutoresizingMaskIntoConstraints = false
         addSubview(titleLabel)
 
-        workspaceChip.font = Typography.mono(Typography.technicalSize, weight: .regular)
-        workspaceChip.textColor = Theme.textTertiary
+        workspaceChip.font = NSFont.systemFont(ofSize: 10, weight: .regular)
+        workspaceChip.textColor = .tertiaryLabelColor
         workspaceChip.lineBreakMode = .byTruncatingTail
         workspaceChip.translatesAutoresizingMaskIntoConstraints = false
         addSubview(workspaceChip)
 
-        snippetLabel.font = Typography.body(Typography.secondarySize, weight: .regular)
-        snippetLabel.textColor = Theme.textSecondary
+        snippetLabel.font = NSFont.systemFont(ofSize: 11, weight: .regular)
+        snippetLabel.textColor = .secondaryLabelColor
         snippetLabel.lineBreakMode = .byTruncatingTail
         snippetLabel.translatesAutoresizingMaskIntoConstraints = false
         addSubview(snippetLabel)
 
-        timeLabel.font = Typography.mono(Typography.technicalSize, weight: .regular)
-        timeLabel.textColor = Theme.textTertiary
+        timeLabel.font = NSFont.systemFont(ofSize: 11, weight: .regular)
+        timeLabel.textColor = .tertiaryLabelColor
         timeLabel.alignment = .right
         timeLabel.translatesAutoresizingMaskIntoConstraints = false
         addSubview(timeLabel)
 
         NSLayoutConstraint.activate([
-            kindIconWell.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 14),
-            kindIconWell.centerYAnchor.constraint(equalTo: centerYAnchor),
-            kindIconWell.widthAnchor.constraint(equalToConstant: 30),
-            kindIconWell.heightAnchor.constraint(equalToConstant: 30),
+            providerBadge.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 16),
+            providerBadge.topAnchor.constraint(equalTo: topAnchor, constant: 10),
+            providerBadge.widthAnchor.constraint(greaterThanOrEqualToConstant: 48),
+            providerBadge.heightAnchor.constraint(equalToConstant: 16),
 
-            kindIcon.centerXAnchor.constraint(equalTo: kindIconWell.centerXAnchor),
-            kindIcon.centerYAnchor.constraint(equalTo: kindIconWell.centerYAnchor),
-            kindIcon.widthAnchor.constraint(equalToConstant: 16),
-            kindIcon.heightAnchor.constraint(equalToConstant: 16),
-
-            titleLabel.leadingAnchor.constraint(equalTo: kindIconWell.trailingAnchor, constant: 12),
-            titleLabel.topAnchor.constraint(equalTo: topAnchor, constant: 10),
+            titleLabel.leadingAnchor.constraint(equalTo: providerBadge.trailingAnchor, constant: 8),
+            titleLabel.topAnchor.constraint(equalTo: topAnchor, constant: 8),
             titleLabel.trailingAnchor.constraint(lessThanOrEqualTo: workspaceChip.leadingAnchor, constant: -8),
 
             workspaceChip.centerYAnchor.constraint(equalTo: titleLabel.centerYAnchor),
-            workspaceChip.trailingAnchor.constraint(equalTo: timeLabel.leadingAnchor, constant: -10),
+            workspaceChip.trailingAnchor.constraint(equalTo: timeLabel.leadingAnchor, constant: -8),
 
             snippetLabel.leadingAnchor.constraint(equalTo: titleLabel.leadingAnchor),
-            snippetLabel.topAnchor.constraint(equalTo: titleLabel.bottomAnchor, constant: 4),
+            snippetLabel.topAnchor.constraint(equalTo: titleLabel.bottomAnchor, constant: 3),
             snippetLabel.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -16),
 
             timeLabel.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -16),
             timeLabel.centerYAnchor.constraint(equalTo: titleLabel.centerYAnchor),
+            timeLabel.widthAnchor.constraint(greaterThanOrEqualToConstant: 70),
         ])
     }
 
@@ -1173,19 +1129,19 @@ private final class WorkspaceSearchResultCellView: NSTableCellView {
             return
         case .session(let match):
             let conv = match.conversation
-            applyKind(role: .agent, systemName: "sparkles")
+            providerBadge.stringValue = " \(Self.shortName(for: conv.provider)) "
             titleLabel.stringValue = conv.title ?? conv.sourcePath.lastPathComponent
             setSnippet(match.snippet, highlight: match.matchRangeInSnippet)
-            setWorkspaceChip(Self.providerName(for: conv.provider))
+            setWorkspaceChip(nil)
             timeLabel.stringValue = Self.relativeTime(conv.endedAt ?? conv.startedAt)
         case .terminal(let hit):
-            applyKind(role: .terminalRunning, systemName: "terminal")
+            providerBadge.stringValue = " TERMINAL "
             titleLabel.stringValue = hit.title.isEmpty ? "Terminal" : hit.title
             setSnippet(hit.snippet, highlight: hit.matchRangeInSnippet)
             setWorkspaceChip(hit.workspaceTitle)
             timeLabel.stringValue = "live"
         case .webview(let hit):
-            applyKind(role: .web, systemName: "globe")
+            providerBadge.stringValue = " WEB "
             let fallback = hit.url?.host ?? "Web"
             titleLabel.stringValue = hit.title.isEmpty ? fallback : hit.title
             setSnippet(hit.snippet, highlight: hit.matchRangeInSnippet)
@@ -1194,52 +1150,43 @@ private final class WorkspaceSearchResultCellView: NSTableCellView {
         }
     }
 
-    private func applyKind(role: Theme.AccentRole, systemName: String) {
-        kindIconWell.layer?.backgroundColor = Theme.tint(role, alpha: 0.18).cgColor
-        kindIconWell.layer?.borderColor = Theme.accent(role).withAlphaComponent(0.5).cgColor
-        let config = NSImage.SymbolConfiguration(pointSize: 13, weight: .semibold)
-        kindIcon.image = NSImage(systemSymbolName: systemName, accessibilityDescription: nil)?
-            .withSymbolConfiguration(config)
-        kindIcon.contentTintColor = Theme.accent(role)
-    }
-
     private func setWorkspaceChip(_ title: String?) {
         if let title, !title.isEmpty {
             workspaceChip.stringValue = title
             workspaceChip.isHidden = false
         } else {
+            workspaceChip.stringValue = ""
             workspaceChip.isHidden = true
         }
     }
 
     private func setSnippet(_ text: String, highlight range: NSRange?) {
-        let font = Typography.body(Typography.secondarySize, weight: .regular)
         guard let range, range.location != NSNotFound,
               range.location >= 0, range.location + range.length <= (text as NSString).length
         else {
             snippetLabel.attributedStringValue = NSAttributedString(string: text, attributes: [
-                .font: font,
-                .foregroundColor: Theme.textSecondary,
+                .font: NSFont.systemFont(ofSize: 11, weight: .regular),
+                .foregroundColor: NSColor.secondaryLabelColor,
             ])
             return
         }
         let attr = NSMutableAttributedString(string: text, attributes: [
-            .font: font,
-            .foregroundColor: Theme.textSecondary,
+            .font: NSFont.systemFont(ofSize: 11, weight: .regular),
+            .foregroundColor: NSColor.secondaryLabelColor,
         ])
         attr.addAttributes([
-            .foregroundColor: Theme.textPrimary,
-            .backgroundColor: Theme.accent(.search).withAlphaComponent(0.45),
+            .foregroundColor: NSColor.labelColor,
+            .backgroundColor: NSColor.systemYellow.withAlphaComponent(0.35),
         ], range: range)
         snippetLabel.attributedStringValue = attr
     }
 
-    private static func providerName(for provider: Provider) -> String {
+    private static func shortName(for provider: Provider) -> String {
         switch provider {
-        case .claudeCode: return "Claude Code"
-        case .codex: return "Codex"
-        case .piAgent: return "Pi"
-        case .openCode: return "OpenCode"
+        case .claudeCode: return "CLAUDE"
+        case .codex: return "CODEX"
+        case .piAgent: return "PI"
+        case .openCode: return "OPENCODE"
         }
     }
 

@@ -48,7 +48,6 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
         )
         window.title = "Settings"
         window.isReleasedWhenClosed = false
-        window.backgroundColor = Theme.canvas
         window.center()
 
         toolbar = NSToolbar(identifier: "Cormac.SettingsToolbar")
