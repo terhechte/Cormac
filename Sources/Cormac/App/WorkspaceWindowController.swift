@@ -530,7 +530,7 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
 
     private func closeWorkspace(_ workspaceID: Workspace.ID) {
         guard let workspace = store.workspace(with: workspaceID) else { return }
-        if workspaceHasRunningProcess(workspaceID) {
+        if workspaceHasRunningProcess(workspaceID), !AppPreferences.shared.skipCloseConfirmation {
             confirmCloseWorkspace(workspace)
             return
         }
@@ -880,7 +880,7 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
             paneContentsByWorkspace[workspaceID]?[paneID]?.isProcessAlive == true
         }
 
-        if shouldConfirmClose {
+        if shouldConfirmClose, !AppPreferences.shared.skipCloseConfirmation {
             confirmCloseEntry(entryID, in: workspaceID)
             return
         }
@@ -1704,7 +1704,8 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
 
         let workspaceID = workspace.id
 
-        if paneContentsByWorkspace[workspaceID]?[paneID]?.isProcessAlive == true {
+        if paneContentsByWorkspace[workspaceID]?[paneID]?.isProcessAlive == true,
+           !AppPreferences.shared.skipCloseConfirmation {
             confirmClosePane(paneID: paneID, entryID: entryID, in: workspaceID)
             return
         }
