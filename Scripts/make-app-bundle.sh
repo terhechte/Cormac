@@ -26,6 +26,14 @@ cp "${EXECUTABLE_PATH}" "${MACOS_DIR}/Cormac"
 cp -R "${ROOT_DIR}/Vendor/ghostty/zig-out/share/terminfo" "${RESOURCES_DIR}/terminfo"
 cp -R "${ROOT_DIR}/Vendor/ghostty/zig-out/share/ghostty" "${RESOURCES_DIR}/ghostty"
 
+# SPM's `Bundle.module` looks for `Cormac_Cormac.bundle` next to the binary.
+# Copy it alongside the executable inside MacOS/ so `Bundle.module` resolves
+# at runtime (bundled app) and the Inconsolata UI font registers.
+RESOURCE_BUNDLE="${BIN_DIR}/Cormac_Cormac.bundle"
+if [[ -d "${RESOURCE_BUNDLE}" ]]; then
+  cp -R "${RESOURCE_BUNDLE}" "${MACOS_DIR}/Cormac_Cormac.bundle"
+fi
+
 cat > "${CONTENTS_DIR}/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">

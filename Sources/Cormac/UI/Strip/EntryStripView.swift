@@ -8,8 +8,9 @@ final class EntryStripView: NSView {
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
         wantsLayer = true
-        layer?.backgroundColor = NSColor(calibratedWhite: 0.08, alpha: 1.0).cgColor
+        layer?.backgroundColor = Theme.canvas.cgColor
         setupScrollView()
+        FadeMaskView.install(on: scrollView, leading: 20, trailing: 36)
     }
 
     required init?(coder: NSCoder) {

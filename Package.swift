@@ -15,6 +15,9 @@ let package = Package(
         .executableTarget(
             name: "Cormac",
             dependencies: ["GhosttyKit", "GridLinked"],
+            resources: [
+                .copy("Resources/fonts/Inconsolata.ttf"),
+            ],
             linkerSettings: [
                 .linkedFramework("ApplicationServices"),
                 .linkedFramework("Carbon"),
