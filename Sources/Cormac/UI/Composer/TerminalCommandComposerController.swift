@@ -3,48 +3,49 @@ import CormacAI
 
 @MainActor
 final class TerminalCommandComposerController: NSObject {
-    static let contentWidth: CGFloat = 640
-    static let contentHeight: CGFloat = 420
+    private enum Mode {
+        case editing
+        case generating
+        case result
+    }
 
-    private let contentView = TerminalCommandComposerContentView(
-        frame: NSRect(
-            x: 0,
-            y: 0,
-            width: TerminalCommandComposerController.contentWidth,
-            height: TerminalCommandComposerController.contentHeight
-        )
-    )
-    private let promptTextView = NSTextView()
+    private let contentView = TerminalCommandComposerContentView()
+    private let promptScroll = NSScrollView()
+    private let promptTextView = TerminalCommandPromptTextView()
+    private let responseBox = NSView()
     private let commandField = NSTextField(labelWithString: "")
     private let explanationLabel = NSTextField(labelWithString: "")
     private let statusLabel = NSTextField(labelWithString: "")
     private let progressIndicator = NSProgressIndicator()
-    private let generateButton = NSButton(title: "Generate", target: nil, action: nil)
     private let acceptButton = NSButton(title: "Accept", target: nil, action: nil)
-    private let cancelButton = NSButton(title: "Cancel", target: nil, action: nil)
+    private let reviseButton = NSButton(title: "Revise", target: nil, action: nil)
+    private let closeButton = NSButton(title: "×", target: nil, action: nil)
 
-    private weak var activeHost: WorkspaceOverlayHost?
+    private weak var activeTargetView: NSView?
+    private var installedConstraints: [NSLayoutConstraint] = []
+    private var heightConstraint: NSLayoutConstraint?
     private var modelLocation: LocalAIModelLocation?
     private var terminalContext = ""
     private var suggestion: TerminalCommandSuggestion?
     private var onAccept: ((String) -> Void)?
     private var task: Task<Void, Never>?
+    private var mode: Mode = .editing
+    private weak var defaultButtonWindow: NSWindow?
     private let suggester: any TerminalCommandSuggesting
 
     init(suggester: any TerminalCommandSuggesting = MLXTerminalCommandSuggester.shared) {
         self.suggester = suggester
         super.init()
         setupViews()
-        contentView.onCancel = { [weak self] in self?.dismiss() }
     }
 
     func show(
-        in host: WorkspaceOverlayHost?,
+        attachedTo targetView: NSView,
         modelLocation: LocalAIModelLocation,
         terminalContext: String,
         onAccept: @escaping (String) -> Void
     ) {
-        guard let host else { return }
+        task?.cancel()
         self.modelLocation = modelLocation
         self.terminalContext = terminalContext
         self.onAccept = onAccept
@@ -52,159 +53,289 @@ final class TerminalCommandComposerController: NSObject {
         promptTextView.string = ""
         commandField.stringValue = ""
         explanationLabel.stringValue = ""
-        statusLabel.stringValue = "Using \(modelLocation.model.displayName)"
-        setGenerating(false)
-        updateAcceptState()
+        statusLabel.stringValue = ""
 
-        activeHost = host
-        host.onDismiss = { [weak self] in self?.handleHostDismiss() }
-        host.present(contentView, width: Self.contentWidth, height: Self.contentHeight)
-        host.window?.makeFirstResponder(promptTextView)
+        install(on: targetView)
+        setMode(.editing)
+
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            self.promptTextView.window?.makeFirstResponder(self.promptTextView)
+        }
     }
 
     func dismiss() {
-        activeHost?.dismiss()
-    }
-
-    private func handleHostDismiss() {
         task?.cancel()
         task = nil
-        activeHost = nil
+        clearDefaultButton()
         modelLocation = nil
+        terminalContext = ""
+        suggestion = nil
         onAccept = nil
+        activeTargetView = nil
+        NSLayoutConstraint.deactivate(installedConstraints)
+        installedConstraints.removeAll()
+        heightConstraint = nil
+        contentView.removeFromSuperview()
+    }
+
+    func interceptKeyDown(_ event: NSEvent) -> Bool {
+        guard contentView.superview != nil else { return false }
+        if event.keyCode == 0x35 { // Escape
+            dismiss()
+            return true
+        }
+        guard mode == .result,
+              event.modifierFlags.intersection([.command, .control, .option, .shift]).isEmpty,
+              (event.keyCode == 0x24 || event.keyCode == 0x4C) else {
+            return false
+        }
+        accept(nil)
+        return true
     }
 
     private func setupViews() {
         contentView.wantsLayer = true
-        contentView.layer?.cornerRadius = 12
-        contentView.layer?.masksToBounds = true
+        contentView.layer?.cornerRadius = 18
+        contentView.layer?.borderWidth = 1
+        contentView.layer?.borderColor = NSColor.separatorColor.withAlphaComponent(0.65).cgColor
+        contentView.layer?.backgroundColor = NSColor.windowBackgroundColor.withAlphaComponent(0.92).cgColor
+        contentView.layer?.shadowColor = NSColor.black.cgColor
+        contentView.layer?.shadowOpacity = 0.25
+        contentView.layer?.shadowRadius = 18
+        contentView.layer?.shadowOffset = NSSize(width: 0, height: -4)
+        contentView.onCancel = { [weak self] in self?.dismiss() }
+        contentView.onAccept = { [weak self] in
+            guard self?.mode == .result else { return }
+            self?.accept(nil)
+        }
 
-        let background = NSVisualEffectView()
-        background.material = .hudWindow
-        background.state = .active
-        background.blendingMode = .behindWindow
-        background.translatesAutoresizingMaskIntoConstraints = false
-        contentView.addSubview(background)
+        configurePromptScroll()
+        configureResponseBox()
+        configureStatus()
+        configureButtons()
 
-        let titleLabel = NSTextField(labelWithString: "Command Composer")
-        titleLabel.font = .systemFont(ofSize: 17, weight: .semibold)
-        titleLabel.translatesAutoresizingMaskIntoConstraints = false
-        contentView.addSubview(titleLabel)
+        [promptScroll, responseBox, statusLabel, progressIndicator, acceptButton, reviseButton, closeButton].forEach {
+            $0.translatesAutoresizingMaskIntoConstraints = false
+            contentView.addSubview($0)
+        }
 
-        let promptScroll = NSScrollView()
-        promptScroll.hasVerticalScroller = true
+        NSLayoutConstraint.activate([
+            closeButton.topAnchor.constraint(equalTo: contentView.topAnchor, constant: 10),
+            closeButton.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -12),
+            closeButton.widthAnchor.constraint(equalToConstant: 28),
+            closeButton.heightAnchor.constraint(equalToConstant: 28),
+
+            promptScroll.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 18),
+            promptScroll.trailingAnchor.constraint(equalTo: closeButton.leadingAnchor, constant: -12),
+            promptScroll.topAnchor.constraint(equalTo: contentView.topAnchor, constant: 16),
+            promptScroll.heightAnchor.constraint(equalToConstant: 74),
+
+            responseBox.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 18),
+            responseBox.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -18),
+            responseBox.topAnchor.constraint(equalTo: promptScroll.bottomAnchor, constant: 12),
+            responseBox.heightAnchor.constraint(equalToConstant: 78),
+
+            progressIndicator.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 20),
+            progressIndicator.topAnchor.constraint(equalTo: promptScroll.bottomAnchor, constant: 14),
+
+            statusLabel.leadingAnchor.constraint(equalTo: progressIndicator.trailingAnchor, constant: 8),
+            statusLabel.centerYAnchor.constraint(equalTo: progressIndicator.centerYAnchor),
+            statusLabel.trailingAnchor.constraint(lessThanOrEqualTo: contentView.trailingAnchor, constant: -18),
+
+            acceptButton.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 18),
+            acceptButton.topAnchor.constraint(equalTo: responseBox.bottomAnchor, constant: 12),
+            acceptButton.widthAnchor.constraint(equalToConstant: 110),
+            acceptButton.heightAnchor.constraint(equalToConstant: 32),
+
+            reviseButton.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -18),
+            reviseButton.centerYAnchor.constraint(equalTo: acceptButton.centerYAnchor),
+            reviseButton.widthAnchor.constraint(equalToConstant: 110),
+            reviseButton.heightAnchor.constraint(equalTo: acceptButton.heightAnchor),
+        ])
+    }
+
+    private func configurePromptScroll() {
         promptScroll.drawsBackground = false
-        promptScroll.translatesAutoresizingMaskIntoConstraints = false
+        promptScroll.hasVerticalScroller = true
+        promptScroll.borderType = .noBorder
+        promptScroll.wantsLayer = true
+        promptScroll.layer?.cornerRadius = 12
+        promptScroll.layer?.backgroundColor = NSColor.textBackgroundColor.withAlphaComponent(0.28).cgColor
+        promptScroll.layer?.borderWidth = 1
+        promptScroll.layer?.borderColor = NSColor.separatorColor.withAlphaComponent(0.5).cgColor
+
         promptTextView.minSize = NSSize(width: 0, height: 0)
         promptTextView.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
         promptTextView.isVerticallyResizable = true
         promptTextView.isHorizontallyResizable = false
         promptTextView.autoresizingMask = [.width]
-        promptTextView.textContainer?.containerSize = NSSize(width: promptScroll.contentSize.width, height: CGFloat.greatestFiniteMagnitude)
+        promptTextView.textContainerInset = NSSize(width: 12, height: 10)
+        promptTextView.textContainer?.containerSize = NSSize(width: 0, height: CGFloat.greatestFiniteMagnitude)
         promptTextView.textContainer?.widthTracksTextView = true
-        promptTextView.font = .systemFont(ofSize: 14)
+        promptTextView.font = .systemFont(ofSize: 15)
+        promptTextView.textColor = .labelColor
+        promptTextView.drawsBackground = false
         promptTextView.delegate = self
+        promptTextView.onSubmit = { [weak self] in self?.submitPrompt() }
         promptScroll.documentView = promptTextView
-        contentView.addSubview(promptScroll)
+    }
 
-        commandField.font = .monospacedSystemFont(ofSize: 13, weight: .medium)
+    private func configureResponseBox() {
+        responseBox.wantsLayer = true
+        responseBox.layer?.cornerRadius = 12
+        responseBox.layer?.backgroundColor = NSColor.controlBackgroundColor.withAlphaComponent(0.78).cgColor
+
+        commandField.font = .monospacedSystemFont(ofSize: 15, weight: .regular)
         commandField.textColor = .labelColor
         commandField.lineBreakMode = .byTruncatingMiddle
         commandField.maximumNumberOfLines = 2
         commandField.translatesAutoresizingMaskIntoConstraints = false
-        contentView.addSubview(commandField)
+        responseBox.addSubview(commandField)
 
         explanationLabel.font = .systemFont(ofSize: 12)
         explanationLabel.textColor = .secondaryLabelColor
-        explanationLabel.maximumNumberOfLines = 2
         explanationLabel.lineBreakMode = .byWordWrapping
+        explanationLabel.maximumNumberOfLines = 2
         explanationLabel.translatesAutoresizingMaskIntoConstraints = false
-        contentView.addSubview(explanationLabel)
-
-        statusLabel.font = .systemFont(ofSize: 12)
-        statusLabel.textColor = .secondaryLabelColor
-        statusLabel.translatesAutoresizingMaskIntoConstraints = false
-        contentView.addSubview(statusLabel)
-
-        progressIndicator.style = .spinning
-        progressIndicator.controlSize = .small
-        progressIndicator.isDisplayedWhenStopped = false
-        progressIndicator.translatesAutoresizingMaskIntoConstraints = false
-        contentView.addSubview(progressIndicator)
-
-        generateButton.target = self
-        generateButton.action = #selector(generate(_:))
-        acceptButton.target = self
-        acceptButton.action = #selector(accept(_:))
-        cancelButton.target = self
-        cancelButton.action = #selector(cancel(_:))
-
-        let buttonRow = NSStackView(views: [generateButton, acceptButton, cancelButton])
-        buttonRow.orientation = .horizontal
-        buttonRow.spacing = 8
-        buttonRow.alignment = .centerY
-        buttonRow.translatesAutoresizingMaskIntoConstraints = false
-        contentView.addSubview(buttonRow)
+        responseBox.addSubview(explanationLabel)
 
         NSLayoutConstraint.activate([
-            background.leadingAnchor.constraint(equalTo: contentView.leadingAnchor),
-            background.trailingAnchor.constraint(equalTo: contentView.trailingAnchor),
-            background.topAnchor.constraint(equalTo: contentView.topAnchor),
-            background.bottomAnchor.constraint(equalTo: contentView.bottomAnchor),
-
-            titleLabel.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 18),
-            titleLabel.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -18),
-            titleLabel.topAnchor.constraint(equalTo: contentView.topAnchor, constant: 16),
-
-            promptScroll.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 18),
-            promptScroll.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -18),
-            promptScroll.topAnchor.constraint(equalTo: titleLabel.bottomAnchor, constant: 14),
-            promptScroll.heightAnchor.constraint(equalToConstant: 120),
-
-            commandField.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 18),
-            commandField.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -18),
-            commandField.topAnchor.constraint(equalTo: promptScroll.bottomAnchor, constant: 18),
+            commandField.leadingAnchor.constraint(equalTo: responseBox.leadingAnchor, constant: 14),
+            commandField.trailingAnchor.constraint(equalTo: responseBox.trailingAnchor, constant: -14),
+            commandField.topAnchor.constraint(equalTo: responseBox.topAnchor, constant: 12),
 
             explanationLabel.leadingAnchor.constraint(equalTo: commandField.leadingAnchor),
             explanationLabel.trailingAnchor.constraint(equalTo: commandField.trailingAnchor),
-            explanationLabel.topAnchor.constraint(equalTo: commandField.bottomAnchor, constant: 8),
-
-            progressIndicator.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 18),
-            progressIndicator.bottomAnchor.constraint(equalTo: contentView.bottomAnchor, constant: -18),
-
-            statusLabel.leadingAnchor.constraint(equalTo: progressIndicator.trailingAnchor, constant: 8),
-            statusLabel.centerYAnchor.constraint(equalTo: progressIndicator.centerYAnchor),
-            statusLabel.trailingAnchor.constraint(lessThanOrEqualTo: buttonRow.leadingAnchor, constant: -12),
-
-            buttonRow.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -18),
-            buttonRow.bottomAnchor.constraint(equalTo: contentView.bottomAnchor, constant: -14),
+            explanationLabel.topAnchor.constraint(equalTo: commandField.bottomAnchor, constant: 6),
+            explanationLabel.bottomAnchor.constraint(lessThanOrEqualTo: responseBox.bottomAnchor, constant: -10),
         ])
     }
 
-    private func setGenerating(_ generating: Bool) {
-        promptTextView.isEditable = !generating
-        generateButton.isEnabled = !generating && !promptTextView.string.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        cancelButton.isEnabled = true
-        if generating {
-            progressIndicator.startAnimation(nil)
-        } else {
+    private func configureStatus() {
+        progressIndicator.style = .spinning
+        progressIndicator.controlSize = .small
+        progressIndicator.isDisplayedWhenStopped = false
+
+        statusLabel.font = .systemFont(ofSize: 12)
+        statusLabel.textColor = .secondaryLabelColor
+    }
+
+    private func configureButtons() {
+        acceptButton.target = self
+        acceptButton.action = #selector(accept(_:))
+        acceptButton.bezelStyle = .rounded
+        acceptButton.controlSize = .large
+
+        reviseButton.target = self
+        reviseButton.action = #selector(revise(_:))
+        reviseButton.bezelStyle = .rounded
+        reviseButton.controlSize = .large
+
+        closeButton.target = self
+        closeButton.action = #selector(cancel(_:))
+        closeButton.bezelStyle = .circular
+        closeButton.isBordered = false
+        closeButton.font = .systemFont(ofSize: 22, weight: .semibold)
+        closeButton.contentTintColor = .secondaryLabelColor
+        closeButton.toolTip = "Close"
+    }
+
+    private func install(on targetView: NSView) {
+        if contentView.superview !== targetView {
+            NSLayoutConstraint.deactivate(installedConstraints)
+            installedConstraints.removeAll()
+            contentView.removeFromSuperview()
+            contentView.translatesAutoresizingMaskIntoConstraints = false
+            targetView.addSubview(contentView, positioned: .above, relativeTo: nil)
+
+            let height = contentView.heightAnchor.constraint(equalToConstant: height(for: mode))
+            heightConstraint = height
+            let width = contentView.widthAnchor.constraint(equalTo: targetView.widthAnchor, constant: -32)
+            width.priority = .defaultHigh
+            installedConstraints = [
+                contentView.centerXAnchor.constraint(equalTo: targetView.centerXAnchor),
+                contentView.bottomAnchor.constraint(equalTo: targetView.bottomAnchor, constant: -16),
+                contentView.leadingAnchor.constraint(greaterThanOrEqualTo: targetView.leadingAnchor, constant: 16),
+                contentView.trailingAnchor.constraint(lessThanOrEqualTo: targetView.trailingAnchor, constant: -16),
+                contentView.widthAnchor.constraint(lessThanOrEqualToConstant: 760),
+                width,
+                height,
+            ]
+            NSLayoutConstraint.activate(installedConstraints)
+        }
+        activeTargetView = targetView
+    }
+
+    private func setMode(_ mode: Mode) {
+        self.mode = mode
+        heightConstraint?.constant = height(for: mode)
+
+        switch mode {
+        case .editing:
+            clearDefaultButton()
+            promptTextView.isEditable = true
+            promptTextView.textColor = .labelColor
+            responseBox.isHidden = true
+            acceptButton.isHidden = true
+            reviseButton.isHidden = true
+            statusLabel.isHidden = statusLabel.stringValue.isEmpty
             progressIndicator.stopAnimation(nil)
+            progressIndicator.isHidden = true
+
+        case .generating:
+            clearDefaultButton()
+            promptTextView.isEditable = false
+            promptTextView.textColor = .secondaryLabelColor
+            responseBox.isHidden = true
+            acceptButton.isHidden = true
+            reviseButton.isHidden = true
+            statusLabel.stringValue = "Thinking..."
+            statusLabel.isHidden = false
+            progressIndicator.isHidden = false
+            progressIndicator.startAnimation(nil)
+
+        case .result:
+            promptTextView.isEditable = false
+            promptTextView.textColor = .secondaryLabelColor
+            responseBox.isHidden = false
+            acceptButton.isHidden = false
+            reviseButton.isHidden = false
+            statusLabel.isHidden = true
+            progressIndicator.stopAnimation(nil)
+            progressIndicator.isHidden = true
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                self.installDefaultButton()
+                self.contentView.window?.makeFirstResponder(self.contentView)
+            }
+        }
+
+        contentView.needsLayout = true
+    }
+
+    private func height(for mode: Mode) -> CGFloat {
+        switch mode {
+        case .editing, .generating:
+            return 140
+        case .result:
+            return 232
         }
     }
 
-    private func updateAcceptState() {
-        acceptButton.isEnabled = suggestion != nil && task == nil
-    }
+    private func submitPrompt() {
+        guard let modelLocation, task == nil else { return }
+        let request = promptTextView.string.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !request.isEmpty else {
+            statusLabel.stringValue = "Describe the command you want first."
+            statusLabel.isHidden = false
+            return
+        }
 
-    @objc private func generate(_ sender: Any?) {
-        guard let modelLocation else { return }
-        let request = promptTextView.string
         suggestion = nil
         commandField.stringValue = ""
         explanationLabel.stringValue = ""
-        statusLabel.stringValue = "Thinking..."
-        setGenerating(true)
-        updateAcceptState()
+        setMode(.generating)
 
         task = Task { [weak self, suggester, modelLocation, terminalContext] in
             do {
@@ -215,33 +346,62 @@ final class TerminalCommandComposerController: NSObject {
                 )
                 guard !Task.isCancelled else { return }
                 await MainActor.run {
-                    self?.suggestion = suggestion
-                    self?.commandField.stringValue = suggestion.command
-                    self?.explanationLabel.stringValue = suggestion.explanation
-                    self?.statusLabel.stringValue = "Ready"
                     self?.task = nil
-                    self?.setGenerating(false)
-                    self?.updateAcceptState()
+                    self?.showSuggestion(suggestion)
                 }
             } catch {
                 guard !Task.isCancelled else { return }
                 await MainActor.run {
-                    self?.statusLabel.stringValue = error.localizedDescription
-                    self?.task = nil
-                    self?.setGenerating(false)
-                    self?.updateAcceptState()
+                    guard let self else { return }
+                    self.task = nil
+                    self.statusLabel.stringValue = error.localizedDescription
+                    self.setMode(.editing)
+                    self.promptTextView.window?.makeFirstResponder(self.promptTextView)
                 }
             }
         }
     }
 
+    private func showSuggestion(_ suggestion: TerminalCommandSuggestion) {
+        self.suggestion = suggestion
+        commandField.stringValue = suggestion.command
+        explanationLabel.stringValue = suggestion.explanation
+        setMode(.result)
+    }
+
+    private func installDefaultButton() {
+        guard let window = contentView.window,
+              let buttonCell = acceptButton.cell as? NSButtonCell else { return }
+        window.defaultButtonCell = buttonCell
+        defaultButtonWindow = window
+    }
+
+    private func clearDefaultButton() {
+        if defaultButtonWindow?.defaultButtonCell === acceptButton.cell {
+            defaultButtonWindow?.defaultButtonCell = nil
+        }
+        defaultButtonWindow = nil
+    }
+
     @objc private func accept(_ sender: Any?) {
         guard let suggestion else { return }
         let command = suggestion.command
+        let acceptHandler = onAccept
         dismiss()
-        DispatchQueue.main.async { [onAccept] in
-            onAccept?(command)
+        DispatchQueue.main.async {
+            acceptHandler?(command)
         }
+    }
+
+    @objc private func revise(_ sender: Any?) {
+        task?.cancel()
+        task = nil
+        suggestion = nil
+        commandField.stringValue = ""
+        explanationLabel.stringValue = ""
+        statusLabel.stringValue = ""
+        setMode(.editing)
+        promptTextView.window?.makeFirstResponder(promptTextView)
     }
 
     @objc private func cancel(_ sender: Any?) {
@@ -251,23 +411,42 @@ final class TerminalCommandComposerController: NSObject {
 
 extension TerminalCommandComposerController: NSTextViewDelegate {
     func textDidChange(_ notification: Notification) {
-        if task == nil {
-            suggestion = nil
-            commandField.stringValue = ""
-            explanationLabel.stringValue = ""
-            updateAcceptState()
-        }
-        setGenerating(task != nil)
+        guard mode == .editing else { return }
+        suggestion = nil
     }
 }
 
 @MainActor
 private final class TerminalCommandComposerContentView: NSView {
     var onCancel: (() -> Void)?
+    var onAccept: (() -> Void)?
 
     override func cancelOperation(_ sender: Any?) {
         onCancel?()
     }
 
+    override func keyDown(with event: NSEvent) {
+        if event.modifierFlags.intersection([.command, .control, .option, .shift]).isEmpty,
+           (event.keyCode == 0x24 || event.keyCode == 0x4C) {
+            onAccept?()
+            return
+        }
+        super.keyDown(with: event)
+    }
+
     override var acceptsFirstResponder: Bool { true }
+}
+
+@MainActor
+private final class TerminalCommandPromptTextView: NSTextView {
+    var onSubmit: (() -> Void)?
+
+    override func keyDown(with event: NSEvent) {
+        if (event.keyCode == 36 || event.keyCode == 76),
+           !event.modifierFlags.contains(.shift) {
+            onSubmit?()
+            return
+        }
+        super.keyDown(with: event)
+    }
 }

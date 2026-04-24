@@ -76,7 +76,7 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
             self?.handleFirstResponderChange(responder)
         }
         window.overlayKeyInterceptor = { [weak self] event in
-            self?.interceptOverlayKey(event) ?? false
+            self?.interceptWindowKey(event) ?? false
         }
 
         tabBarView.onSelectWorkspace = { [weak self] workspaceID in
@@ -185,12 +185,11 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
 
         let context = terminal.surfaceView.readFullScreenText() ?? ""
         commandComposer.show(
-            in: overlayHost,
+            attachedTo: terminal.surfaceView,
             modelLocation: location,
             terminalContext: context
         ) { [weak terminal] command in
-            terminal?.makeFirstResponder()
-            terminal?.insertText(command)
+            terminal?.focusThenInsertText(command)
         }
     }
 
@@ -1226,6 +1225,13 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
     /// `Close Entry` item and bypasses `sendEvent`, so `validateMenuItem`
     /// below handles that case by disabling the action while an overlay
     /// is presented.
+    private func interceptWindowKey(_ event: NSEvent) -> Bool {
+        if commandComposer.interceptKeyDown(event) {
+            return true
+        }
+        return interceptOverlayKey(event)
+    }
+
     private func interceptOverlayKey(_ event: NSEvent) -> Bool {
         guard overlayHost.isPresenting else { return false }
         if event.keyCode == 0x35 { // Escape
