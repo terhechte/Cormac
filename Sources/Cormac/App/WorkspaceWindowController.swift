@@ -41,7 +41,7 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
 
     let overlayHost = WorkspaceOverlayHost()
     private var minimapAutoHideWorkItem: DispatchWorkItem?
-    private static let minimapHeight: CGFloat = 92
+    private static let minimapHeight: CGFloat = 112
     private static let minimapRefreshInterval: TimeInterval = 0.333
     private static let minimapAutoHideDelay: TimeInterval = 0.4
 
@@ -2177,16 +2177,21 @@ extension WorkspaceWindowController {
         // focused entry so ⌘. then "1" still jumps somewhere useful
         // without a letter hop.
         let digitOwner = pendingID ?? workspace.activeEntryID
+        let activePaneID = workspace.activePaneID
 
         let tiles: [MinimapTileData] = workspace.entries.enumerated().map { (idx, entry) in
             let paneIDs = entry.splitTree.allPaneIDs()
             let showsDigits = entry.id == digitOwner && paneIDs.count > 1
-            let paneRows: [MinimapTileData.PaneInfo] = paneIDs.enumerated().map { (pidx, paneID) in
+            var paneInfos: [PaneID: MinimapTileData.PaneInfo] = [:]
+            paneInfos.reserveCapacity(paneIDs.count)
+            for (pidx, paneID) in paneIDs.enumerated() {
                 let content = panes[paneID]
-                return MinimapTileData.PaneInfo(
+                paneInfos[paneID] = MinimapTileData.PaneInfo(
                     title: content?.title ?? "",
                     isAlive: content?.isProcessAlive ?? false,
-                    digit: showsDigits ? Self.digitLabel(for: pidx) : nil
+                    digit: showsDigits ? Self.digitLabel(for: pidx) : nil,
+                    isActivePane: entry.id == workspace.activeEntryID
+                        && paneID == activePaneID
                 )
             }
             return MinimapTileData(
@@ -2194,7 +2199,8 @@ extension WorkspaceWindowController {
                 index: idx + 1,
                 letter: Self.letterLabel(for: idx),
                 kind: entry.kind,
-                panes: paneRows,
+                splitTree: entry.splitTree,
+                panes: paneInfos,
                 isActive: entry.id == workspace.activeEntryID,
                 isPending: entry.id == pendingID
             )
