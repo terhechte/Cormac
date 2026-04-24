@@ -211,6 +211,13 @@ final class GhosttySurfaceView: NSView {
         }
     }
 
+    func insertText(_ string: String) {
+        guard let surface, !string.isEmpty else { return }
+        string.withCString { pointer in
+            ghostty_surface_text(surface, pointer, UInt(string.utf8.count))
+        }
+    }
+
     @objc func copy(_ sender: Any?) {
         guard let surface else { return }
 

@@ -5,20 +5,39 @@ import PackageDescription
 let package = Package(
     name: "Cormac",
     platforms: [
-        .macOS(.v13),
+        .macOS(.v14),
     ],
     products: [
         .executable(name: "Cormac", targets: ["Cormac"]),
         .library(name: "GridLinked", targets: ["GridLinked"]),
+        .library(name: "CormacAI", targets: ["CormacAI"]),
+    ],
+    dependencies: [
+        // SharpAI forks used by SwiftLM for native MLX inference.
+        .package(url: "https://github.com/SharpAI/mlx-swift.git", branch: "main"),
+        .package(url: "https://github.com/SharpAI/mlx-swift-lm.git", branch: "main"),
+        // Hugging Face tokenizers + model download/cache support.
+        .package(url: "https://github.com/huggingface/swift-transformers", .upToNextMinor(from: "1.2.0")),
     ],
     targets: [
         .executableTarget(
             name: "Cormac",
-            dependencies: ["GhosttyKit", "GridLinked"],
+            dependencies: ["GhosttyKit", "GridLinked", "CormacAI"],
             linkerSettings: [
                 .linkedFramework("ApplicationServices"),
                 .linkedFramework("Carbon"),
                 .linkedLibrary("c++"),
+            ]
+        ),
+        .target(
+            name: "CormacAI",
+            dependencies: [
+                .product(name: "Hub", package: "swift-transformers"),
+                .product(name: "Tokenizers", package: "swift-transformers"),
+                .product(name: "MLX", package: "mlx-swift"),
+                .product(name: "MLXLLM", package: "mlx-swift-lm"),
+                .product(name: "MLXLMCommon", package: "mlx-swift-lm"),
+                .product(name: "MLXHuggingFace", package: "mlx-swift-lm"),
             ]
         ),
         .target(
@@ -27,6 +46,10 @@ let package = Package(
         .binaryTarget(
             name: "GhosttyKit",
             path: "Vendor/ghostty/macos/GhosttyKit.xcframework"
+        ),
+        .testTarget(
+            name: "CormacAITests",
+            dependencies: ["CormacAI"]
         ),
     ]
 )

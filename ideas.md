@@ -8,3 +8,5 @@
 - "Window" card type which shows the underlying desktop / window. sounds stupid but sometimes I need data from an underlying window
 - create a separte project that allows parsing claude, codex, opencode conversations to make this data searchable
 - "Copy" button that can copy the current terminal content and remove ANSI cstuff
+- file sidebar with a tree view of all the fiels and folders to drag data in
+- command bar, ask the agent to write a command

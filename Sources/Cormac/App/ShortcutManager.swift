@@ -41,6 +41,7 @@ enum ShortcutCommand: String, CaseIterable {
     case toggleQuickTerminal
     case toggleCommandPalette
     case toggleWorkspaceSearch
+    case composeTerminalCommand
     case toggleMinimap
     case toggleMaximizeActiveEntry
     case resetState
@@ -111,6 +112,8 @@ enum ShortcutCommand: String, CaseIterable {
             return "Command Palette"
         case .toggleWorkspaceSearch:
             return "Search Workspace…"
+        case .composeTerminalCommand:
+            return "Command Composer…"
         case .toggleMinimap:
             return "Toggle Minimap"
         case .toggleMaximizeActiveEntry:
@@ -150,7 +153,7 @@ enum ShortcutCommand: String, CaseIterable {
              .splitPaneHorizontal,
              .closeActivePane:
             return .split
-        case .toggleQuickTerminal, .toggleCommandPalette, .toggleWorkspaceSearch, .toggleMinimap, .toggleMaximizeActiveEntry:
+        case .toggleQuickTerminal, .toggleCommandPalette, .toggleWorkspaceSearch, .composeTerminalCommand, .toggleMinimap, .toggleMaximizeActiveEntry:
             return .view
         case .openSettings:
             return .app
@@ -317,6 +320,7 @@ final class ShortcutManager {
         .toggleQuickTerminal: ShortcutBinding(keyEquivalent: "`", modifiers: [.command]),
         .toggleCommandPalette: ShortcutBinding(keyEquivalent: "k", modifiers: [.command]),
         .toggleWorkspaceSearch: ShortcutBinding(keyEquivalent: "f", modifiers: [.command]),
+        .composeTerminalCommand: ShortcutBinding(keyEquivalent: "j", modifiers: [.command]),
         .toggleMinimap: ShortcutBinding(keyEquivalent: ".", modifiers: [.command]),
         .toggleMaximizeActiveEntry: ShortcutBinding(keyEquivalent: " ", modifiers: [.control]),
         .resetState: ShortcutBinding(keyEquivalent: "", modifiers: []),
