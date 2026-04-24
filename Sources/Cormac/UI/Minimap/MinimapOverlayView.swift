@@ -1,30 +1,27 @@
 import AppKit
 
 /// Compact snapshot of the workspace's entries, floating along the bottom of
-/// the workspace viewport. Tiles divide the available width equally (no
-/// horizontal scroll — everything is always visible at once), and each tile
-/// shows a kind-colored top bar, a keyboard-shortcut letter, and a short
-/// list of pane rows (colored dot + pane title + optional digit badge). The
-/// active tile gets an accent outline.
+/// the workspace viewport. Each tile is a miniature of its entry's split
+/// layout — splits rendered side-by-side or stacked to mirror the real
+/// card — with a letter badge (a–z, A–Z) floating above the top edge so
+/// the user can jump to a card by keyboard. Within the active card, each
+/// pane gets a digit badge (1–9, 0) for pane selection.
 ///
 /// Summoned two ways:
 ///   1. ⌘. pins the minimap open until toggled off. Pinned mode makes the
-///      overlay first responder so the user can jump to a card by pressing
-///      its letter (a–z, then A–Z). If the chosen card has multiple panes,
-///      the next keystroke (1–9, 0) picks the pane; otherwise the single
-///      pane is focused immediately.
+///      overlay first responder so letter/digit keystrokes jump between
+///      cards and panes.
 ///   2. Hovering the very bottom of the workspace viewport opens it in
-///      "auto" mode; leaving the combined hover band + minimap collapses it
-///      again after a short grace period. Auto mode doesn't capture the
-///      keyboard — keep typing in your terminal as normal.
+///      "auto" mode; leaving the combined hover band + minimap collapses
+///      it again after a short grace period. Auto mode doesn't capture
+///      the keyboard — keep typing in your terminal as normal.
 @MainActor
 final class MinimapOverlayView: NSView {
     /// Target per-tile width when the workspace has room for everyone.
     /// Tiles shrink below this when there are more cards than fit; they
-    /// never grow larger. With 1 card the minimap is ~162 pt wide
-    /// (one tile + insets), not the full window width.
-    static let targetTileWidth: CGFloat = 150
-    static let tileSpacing: CGFloat = 8
+    /// never grow larger.
+    static let targetTileWidth: CGFloat = 210
+    static let tileSpacing: CGFloat = 10
     static let horizontalInset: CGFloat = 10
 
     private let background = NSVisualEffectView()
@@ -66,29 +63,46 @@ final class MinimapOverlayView: NSView {
     private func setupViews() {
         wantsLayer = true
         layer?.cornerRadius = 10
-        layer?.masksToBounds = true
+        layer?.masksToBounds = false
         layer?.borderWidth = 1
         layer?.borderColor = NSColor.white.withAlphaComponent(0.06).cgColor
+
+        let backgroundContainer = NSView()
+        backgroundContainer.wantsLayer = true
+        backgroundContainer.layer?.cornerRadius = 10
+        backgroundContainer.layer?.masksToBounds = true
+        backgroundContainer.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(backgroundContainer)
 
         background.material = .hudWindow
         background.state = .active
         background.blendingMode = .withinWindow
         background.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(background)
+        backgroundContainer.addSubview(background)
 
         stackView.orientation = .horizontal
         stackView.alignment = .centerY
         stackView.distribution = .fillEqually
         stackView.spacing = Self.tileSpacing
-        stackView.edgeInsets = NSEdgeInsets(top: 8, left: Self.horizontalInset, bottom: 8, right: Self.horizontalInset)
+        stackView.edgeInsets = NSEdgeInsets(
+            top: MinimapTileView.topOverhang + 2,
+            left: Self.horizontalInset,
+            bottom: 6,
+            right: Self.horizontalInset
+        )
         stackView.translatesAutoresizingMaskIntoConstraints = false
         addSubview(stackView)
 
         NSLayoutConstraint.activate([
-            background.leadingAnchor.constraint(equalTo: leadingAnchor),
-            background.trailingAnchor.constraint(equalTo: trailingAnchor),
-            background.topAnchor.constraint(equalTo: topAnchor),
-            background.bottomAnchor.constraint(equalTo: bottomAnchor),
+            backgroundContainer.leadingAnchor.constraint(equalTo: leadingAnchor),
+            backgroundContainer.trailingAnchor.constraint(equalTo: trailingAnchor),
+            backgroundContainer.topAnchor.constraint(equalTo: topAnchor),
+            backgroundContainer.bottomAnchor.constraint(equalTo: bottomAnchor),
+
+            background.leadingAnchor.constraint(equalTo: backgroundContainer.leadingAnchor),
+            background.trailingAnchor.constraint(equalTo: backgroundContainer.trailingAnchor),
+            background.topAnchor.constraint(equalTo: backgroundContainer.topAnchor),
+            background.bottomAnchor.constraint(equalTo: backgroundContainer.bottomAnchor),
 
             stackView.leadingAnchor.constraint(equalTo: leadingAnchor),
             stackView.trailingAnchor.constraint(equalTo: trailingAnchor),
@@ -167,8 +181,8 @@ final class MinimapOverlayView: NSView {
     }
 }
 
-/// Snapshot of a single entry for the minimap. Pre-computed by the controller
-/// so `MinimapOverlayView` stays display-only.
+/// Snapshot of a single entry for the minimap. Pre-computed by the
+/// controller so `MinimapOverlayView` stays display-only.
 struct MinimapTileData {
     let entryID: WorkspaceEntry.ID
     /// 1-based index into the workspace's entry list (`01`, `02`, …).
@@ -177,11 +191,17 @@ struct MinimapTileData {
     /// `nil` for entries past the 52nd (ran out of letters).
     let letter: String?
     let kind: EntryKind
-    let panes: [PaneInfo]
+    /// The entry's real split tree — rendered recursively so vertical
+    /// splits show side-by-side in the minimap just like in the card.
+    let splitTree: SplitTree
+    /// Per-pane info keyed by `PaneID`. Every leaf in `splitTree` has a
+    /// matching entry here.
+    let panes: [PaneID: PaneInfo]
+    /// True when this is the workspace's currently focused entry.
     let isActive: Bool
     /// True when the user typed this tile's letter and the controller is
-    /// now waiting for a pane digit. Distinct from `isActive`, which tracks
-    /// the workspace's currently-focused entry.
+    /// now waiting for a pane digit. Distinct from `isActive`, which
+    /// tracks the workspace's currently-focused entry.
     let isPending: Bool
 
     struct PaneInfo {
@@ -190,21 +210,26 @@ struct MinimapTileData {
         /// `"1"`–`"9"`, `"0"`, or `nil`. Set only for the active/pending
         /// tile when digit-selection is useful (multi-pane entry).
         let digit: String?
+        /// True for the single pane that currently has input focus inside
+        /// its entry. Used to brighten the pane title so you can see
+        /// which one your keystrokes would hit if you re-entered the card.
+        let isActivePane: Bool
     }
 }
 
 @MainActor
 final class MinimapTileView: NSView {
+    static let topOverhang: CGFloat = 10
+
     let entryID: WorkspaceEntry.ID
+    private let cardBody = NSView()
     private let kindBar = NSView()
-    // Seeded with a one-char placeholder so AutoLayout can resolve the
-    // label's intrinsic size on first layout. `configure(with:)` replaces
-    // the string before the tile is ever visible.
-    private let letterBadge = NSTextField(labelWithString: "·")
-    private let indexLabel = NSTextField(labelWithString: "00")
-    private let panesStack = NSStackView()
+    private let bodyContainer = NSView()
+    private let letterPill = NSView()
+    private let letterLabel = NSTextField(labelWithString: "·")
     private var isActive = false
     private var isPending = false
+    private var hasLetter = false
 
     var onClick: (() -> Void)?
 
@@ -220,107 +245,203 @@ final class MinimapTileView: NSView {
 
     private func setupViews() {
         wantsLayer = true
-        layer?.cornerRadius = 6
-        layer?.masksToBounds = true
-        layer?.borderWidth = 1
-        layer?.borderColor = NSColor.white.withAlphaComponent(0.08).cgColor
-        layer?.backgroundColor = NSColor(calibratedWhite: 0.15, alpha: 0.6).cgColor
+
+        cardBody.wantsLayer = true
+        cardBody.layer?.cornerRadius = 7
+        cardBody.layer?.masksToBounds = true
+        cardBody.layer?.backgroundColor = NSColor(calibratedWhite: 0.16, alpha: 0.85).cgColor
+        cardBody.layer?.borderWidth = 1
+        cardBody.layer?.borderColor = Self.inactiveBorderColor.cgColor
+        cardBody.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(cardBody)
 
         kindBar.wantsLayer = true
         kindBar.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(kindBar)
+        cardBody.addSubview(kindBar)
 
-        // The letter floats in the top-right corner as a bold pill —
-        // prominent enough to scan but compact so it doesn't steal height
-        // from the pane list.
-        letterBadge.font = NSFont.monospacedSystemFont(ofSize: 13, weight: .bold)
-        letterBadge.textColor = .labelColor
-        letterBadge.alignment = .center
-        letterBadge.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(letterBadge)
+        bodyContainer.wantsLayer = true
+        bodyContainer.translatesAutoresizingMaskIntoConstraints = false
+        cardBody.addSubview(bodyContainer)
 
-        // Small 2-digit index below the letter, secondary weight.
-        indexLabel.font = NSFont.monospacedSystemFont(ofSize: 8, weight: .regular)
-        indexLabel.textColor = .tertiaryLabelColor
-        indexLabel.alignment = .center
-        indexLabel.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(indexLabel)
+        // Letter pill floats above the card body, centered horizontally,
+        // straddling the top edge like the mockup.
+        letterPill.wantsLayer = true
+        letterPill.layer?.cornerRadius = 9
+        letterPill.layer?.backgroundColor = NSColor.black.withAlphaComponent(0.78).cgColor
+        letterPill.layer?.borderWidth = 1
+        letterPill.layer?.borderColor = NSColor.white.withAlphaComponent(0.12).cgColor
+        letterPill.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(letterPill, positioned: .above, relativeTo: cardBody)
 
-        panesStack.orientation = .vertical
-        panesStack.alignment = .leading
-        panesStack.spacing = 2
-        panesStack.distribution = .fillProportionally
-        panesStack.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(panesStack)
+        letterLabel.font = NSFont.monospacedSystemFont(ofSize: 12, weight: .bold)
+        letterLabel.textColor = .secondaryLabelColor
+        letterLabel.alignment = .center
+        letterLabel.translatesAutoresizingMaskIntoConstraints = false
+        letterPill.addSubview(letterLabel)
 
         NSLayoutConstraint.activate([
-            kindBar.leadingAnchor.constraint(equalTo: leadingAnchor),
-            kindBar.trailingAnchor.constraint(equalTo: trailingAnchor),
-            kindBar.topAnchor.constraint(equalTo: topAnchor),
+            cardBody.leadingAnchor.constraint(equalTo: leadingAnchor),
+            cardBody.trailingAnchor.constraint(equalTo: trailingAnchor),
+            cardBody.topAnchor.constraint(equalTo: topAnchor, constant: Self.topOverhang),
+            cardBody.bottomAnchor.constraint(equalTo: bottomAnchor),
+
+            kindBar.leadingAnchor.constraint(equalTo: cardBody.leadingAnchor),
+            kindBar.trailingAnchor.constraint(equalTo: cardBody.trailingAnchor),
+            kindBar.topAnchor.constraint(equalTo: cardBody.topAnchor),
             kindBar.heightAnchor.constraint(equalToConstant: 3),
 
-            letterBadge.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -6),
-            letterBadge.topAnchor.constraint(equalTo: kindBar.bottomAnchor, constant: 3),
-            letterBadge.widthAnchor.constraint(greaterThanOrEqualToConstant: 14),
-            letterBadge.heightAnchor.constraint(equalToConstant: 16),
+            bodyContainer.leadingAnchor.constraint(equalTo: cardBody.leadingAnchor, constant: 4),
+            bodyContainer.trailingAnchor.constraint(equalTo: cardBody.trailingAnchor, constant: -4),
+            bodyContainer.topAnchor.constraint(equalTo: kindBar.bottomAnchor, constant: 3),
+            bodyContainer.bottomAnchor.constraint(equalTo: cardBody.bottomAnchor, constant: -4),
 
-            indexLabel.trailingAnchor.constraint(equalTo: letterBadge.trailingAnchor),
-            indexLabel.topAnchor.constraint(equalTo: letterBadge.bottomAnchor, constant: -2),
-            indexLabel.widthAnchor.constraint(equalTo: letterBadge.widthAnchor),
+            letterPill.centerXAnchor.constraint(equalTo: centerXAnchor),
+            letterPill.topAnchor.constraint(equalTo: topAnchor),
+            letterPill.widthAnchor.constraint(greaterThanOrEqualToConstant: 22),
+            letterPill.heightAnchor.constraint(equalToConstant: 18),
 
-            panesStack.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 6),
-            panesStack.trailingAnchor.constraint(equalTo: letterBadge.leadingAnchor, constant: -4),
-            panesStack.topAnchor.constraint(equalTo: kindBar.bottomAnchor, constant: 4),
-            panesStack.bottomAnchor.constraint(lessThanOrEqualTo: bottomAnchor, constant: -4),
+            letterLabel.leadingAnchor.constraint(equalTo: letterPill.leadingAnchor, constant: 6),
+            letterLabel.trailingAnchor.constraint(equalTo: letterPill.trailingAnchor, constant: -6),
+            letterLabel.centerYAnchor.constraint(equalTo: letterPill.centerYAnchor),
         ])
     }
 
     func configure(with data: MinimapTileData) {
         kindBar.layer?.backgroundColor = Self.color(for: data.kind).cgColor
-        letterBadge.stringValue = data.letter ?? "·"
-        indexLabel.stringValue = String(format: "%02d", data.index)
-
-        // Swap out the pane rows. Cheap enough at this scale to rebuild from
-        // scratch — tiles themselves are reused across refreshes so the
-        // visible flicker stays minimal.
-        for view in panesStack.arrangedSubviews {
-            panesStack.removeArrangedSubview(view)
-            view.removeFromSuperview()
-        }
-        if data.panes.isEmpty {
-            panesStack.addArrangedSubview(PaneRowView(title: "—", isAlive: false, digit: nil))
+        if let letter = data.letter {
+            letterLabel.stringValue = letter
+            letterPill.isHidden = false
+            hasLetter = true
         } else {
-            for (idx, pane) in data.panes.enumerated() {
-                if idx > 0 {
-                    panesStack.addArrangedSubview(SeparatorView())
-                }
-                panesStack.addArrangedSubview(
-                    PaneRowView(title: pane.title, isAlive: pane.isAlive, digit: pane.digit)
-                )
-            }
+            letterPill.isHidden = true
+            hasLetter = false
         }
+
+        // Clear and rebuild the body. Cheap — a tile rebuilds only when
+        // its splitTree or any pane title changes.
+        bodyContainer.subviews.forEach { $0.removeFromSuperview() }
+        let body: NSView
+        switch data.kind {
+        case .terminal:
+            body = Self.buildSplitView(
+                tree: data.splitTree,
+                panes: data.panes,
+                showDigits: data.isActive || data.isPending
+            )
+        case .webView, .image, .fileList:
+            let paneID = data.splitTree.firstPaneID
+            let info = data.panes[paneID] ?? MinimapTileData.PaneInfo(
+                title: "",
+                isAlive: false,
+                digit: nil,
+                isActivePane: true
+            )
+            body = PaneLabelView(info: info, stylesCommand: false)
+        }
+        body.translatesAutoresizingMaskIntoConstraints = false
+        bodyContainer.addSubview(body)
+        NSLayoutConstraint.activate([
+            body.leadingAnchor.constraint(equalTo: bodyContainer.leadingAnchor),
+            body.trailingAnchor.constraint(equalTo: bodyContainer.trailingAnchor),
+            body.topAnchor.constraint(equalTo: bodyContainer.topAnchor),
+            body.bottomAnchor.constraint(equalTo: bodyContainer.bottomAnchor),
+        ])
 
         isActive = data.isActive
         isPending = data.isPending
         updateActiveAppearance()
     }
 
+    // MARK: - Split-tree renderer
+
+    private static func buildSplitView(
+        tree: SplitTree,
+        panes: [PaneID: MinimapTileData.PaneInfo],
+        showDigits: Bool
+    ) -> NSView {
+        switch tree {
+        case .leaf(let paneID):
+            let info = panes[paneID] ?? MinimapTileData.PaneInfo(
+                title: "",
+                isAlive: false,
+                digit: nil,
+                isActivePane: false
+            )
+            let effectiveInfo = MinimapTileData.PaneInfo(
+                title: info.title,
+                isAlive: info.isAlive,
+                digit: showDigits ? info.digit : nil,
+                isActivePane: info.isActivePane
+            )
+            return PaneLabelView(info: effectiveInfo, stylesCommand: true)
+        case .split(let axis, let children):
+            let stack = NSStackView()
+            stack.orientation = axis == .horizontal ? .horizontal : .vertical
+            stack.alignment = axis == .horizontal ? .centerY : .leading
+            stack.distribution = .fillEqually
+            stack.spacing = 0
+            stack.translatesAutoresizingMaskIntoConstraints = false
+            for (index, child) in children.enumerated() {
+                let childView = Self.buildSplitView(
+                    tree: child.tree,
+                    panes: panes,
+                    showDigits: showDigits
+                )
+                // Wrap each child but the first in a container that
+                // draws a thin divider on its leading/top edge. This
+                // works around NSStackView's refusal to give `.fillEqually`
+                // room for a zero-width divider view alongside equally-
+                // sized children.
+                if index > 0 {
+                    let bordered = SplitBorderedContainer(axis: axis)
+                    bordered.translatesAutoresizingMaskIntoConstraints = false
+                    childView.translatesAutoresizingMaskIntoConstraints = false
+                    bordered.addSubview(childView)
+                    switch axis {
+                    case .horizontal:
+                        // Children side-by-side: divider runs down the
+                        // leading edge, child text is inset slightly so
+                        // the line doesn't clip the first glyph.
+                        NSLayoutConstraint.activate([
+                            childView.topAnchor.constraint(equalTo: bordered.topAnchor),
+                            childView.bottomAnchor.constraint(equalTo: bordered.bottomAnchor),
+                            childView.leadingAnchor.constraint(equalTo: bordered.leadingAnchor, constant: 3),
+                            childView.trailingAnchor.constraint(equalTo: bordered.trailingAnchor),
+                        ])
+                    case .vertical:
+                        // Children stacked: divider runs across the top.
+                        NSLayoutConstraint.activate([
+                            childView.topAnchor.constraint(equalTo: bordered.topAnchor, constant: 2),
+                            childView.bottomAnchor.constraint(equalTo: bordered.bottomAnchor),
+                            childView.leadingAnchor.constraint(equalTo: bordered.leadingAnchor),
+                            childView.trailingAnchor.constraint(equalTo: bordered.trailingAnchor),
+                        ])
+                    }
+                    stack.addArrangedSubview(bordered)
+                } else {
+                    stack.addArrangedSubview(childView)
+                }
+            }
+            return stack
+        }
+    }
+
     private func updateActiveAppearance() {
         if isPending {
-            // The user just typed this card's letter and we're waiting for a
-            // pane digit. Bright cyan distinguishes it from the "currently
-            // focused in the workspace" orange.
-            layer?.borderColor = NSColor.systemCyan.cgColor
-            layer?.borderWidth = 2
-            letterBadge.textColor = .systemCyan
+            cardBody.layer?.borderColor = Self.pendingBorderColor.cgColor
+            cardBody.layer?.borderWidth = 2
+            letterLabel.textColor = Self.pendingBorderColor
+            letterPill.layer?.borderColor = Self.pendingBorderColor.withAlphaComponent(0.5).cgColor
         } else if isActive {
-            layer?.borderColor = NSColor.systemOrange.withAlphaComponent(0.9).cgColor
-            layer?.borderWidth = 2
-            letterBadge.textColor = .systemOrange
+            cardBody.layer?.borderColor = Self.activeBorderColor.cgColor
+            cardBody.layer?.borderWidth = 2
+            letterLabel.textColor = Self.activeLetterColor
+            letterPill.layer?.borderColor = Self.activeBorderColor.withAlphaComponent(0.5).cgColor
         } else {
-            layer?.borderColor = NSColor.white.withAlphaComponent(0.08).cgColor
-            layer?.borderWidth = 1
-            letterBadge.textColor = .labelColor
+            cardBody.layer?.borderColor = Self.inactiveBorderColor.cgColor
+            cardBody.layer?.borderWidth = 1
+            letterLabel.textColor = .secondaryLabelColor
+            letterPill.layer?.borderColor = NSColor.white.withAlphaComponent(0.12).cgColor
         }
     }
 
@@ -332,6 +453,13 @@ final class MinimapTileView: NSView {
         addCursorRect(bounds, cursor: .pointingHand)
     }
 
+    // MARK: - Palette
+
+    private static let inactiveBorderColor = NSColor.white.withAlphaComponent(0.12)
+    private static let activeBorderColor = NSColor.systemGreen
+    private static let activeLetterColor = NSColor.systemYellow
+    private static let pendingBorderColor = NSColor.systemCyan
+
     private static func color(for kind: EntryKind) -> NSColor {
         switch kind {
         case .terminal: return .systemGreen
@@ -342,53 +470,95 @@ final class MinimapTileView: NSView {
     }
 }
 
+/// Wraps a child pane inside a split, drawing a 1-pt divider line on
+/// its leading edge (for horizontal splits) or top edge (for vertical
+/// splits). Using a bordered container rather than inserting divider
+/// siblings dodges NSStackView's `.fillEqually` distribution getting
+/// confused when one "arranged view" is only a pixel thick.
 @MainActor
-private final class PaneRowView: NSView {
-    private let dot = NSView()
-    private let label = NSTextField(labelWithString: "")
+private final class SplitBorderedContainer: NSView {
+    private let axis: SplitAxis
+    init(axis: SplitAxis) {
+        self.axis = axis
+        super.init(frame: .zero)
+        wantsLayer = true
+    }
+    required init?(coder: NSCoder) { fatalError("unavailable") }
+
+    override func layout() {
+        super.layout()
+        // Existing border sublayers are removed before each redraw so
+        // layout changes don't accumulate lines.
+        layer?.sublayers?.removeAll { $0.name == "split.divider" }
+        let border = CALayer()
+        border.name = "split.divider"
+        border.backgroundColor = NSColor.white.withAlphaComponent(0.25).cgColor
+        switch axis {
+        case .horizontal:
+            border.frame = NSRect(x: 0, y: 2, width: 1, height: bounds.height - 4)
+        case .vertical:
+            border.frame = NSRect(x: 4, y: 0, width: bounds.width - 8, height: 1)
+        }
+        layer?.addSublayer(border)
+    }
+}
+
+/// Renders a single pane (leaf) of a tile. Shows a compacted form of
+/// the pane's title (commands stripped of paths) plus an optional digit
+/// badge on the right.
+@MainActor
+private final class PaneLabelView: NSView {
+    private let titleLabel = NSTextField(labelWithString: "")
     private let digitBadge = NSTextField(labelWithString: "")
 
-    init(title: String, isAlive: Bool, digit: String?) {
+    init(info: MinimapTileData.PaneInfo, stylesCommand: Bool) {
         super.init(frame: .zero)
         wantsLayer = true
 
-        dot.wantsLayer = true
-        dot.layer?.backgroundColor = (isAlive ? NSColor.systemGreen : NSColor.tertiaryLabelColor).cgColor
-        dot.layer?.cornerRadius = 3
-        dot.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(dot)
+        titleLabel.font = NSFont.monospacedSystemFont(ofSize: 10, weight: .regular)
+        titleLabel.lineBreakMode = .byTruncatingTail
+        titleLabel.maximumNumberOfLines = 1
+        titleLabel.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(titleLabel)
 
-        label.font = NSFont.monospacedSystemFont(ofSize: 10, weight: .regular)
-        label.textColor = isAlive ? .labelColor : .secondaryLabelColor
-        label.stringValue = title.isEmpty ? "Untitled" : String.sanitizedForAppKit(title)
-        label.lineBreakMode = .byTruncatingTail
-        label.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(label)
-
-        digitBadge.font = NSFont.monospacedSystemFont(ofSize: 10, weight: .bold)
+        digitBadge.font = NSFont.monospacedSystemFont(ofSize: 11, weight: .bold)
         digitBadge.textColor = .systemCyan
         digitBadge.alignment = .right
-        digitBadge.stringValue = digit ?? ""
-        digitBadge.isHidden = digit == nil
+        digitBadge.stringValue = info.digit ?? ""
+        digitBadge.isHidden = info.digit == nil
         digitBadge.translatesAutoresizingMaskIntoConstraints = false
         addSubview(digitBadge)
 
         NSLayoutConstraint.activate([
-            dot.leadingAnchor.constraint(equalTo: leadingAnchor),
-            dot.centerYAnchor.constraint(equalTo: centerYAnchor),
-            dot.widthAnchor.constraint(equalToConstant: 6),
-            dot.heightAnchor.constraint(equalToConstant: 6),
+            titleLabel.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 4),
+            titleLabel.trailingAnchor.constraint(lessThanOrEqualTo: digitBadge.leadingAnchor, constant: -4),
+            titleLabel.centerYAnchor.constraint(equalTo: centerYAnchor),
 
-            label.leadingAnchor.constraint(equalTo: dot.trailingAnchor, constant: 6),
-            label.trailingAnchor.constraint(lessThanOrEqualTo: digitBadge.leadingAnchor, constant: -4),
-            label.centerYAnchor.constraint(equalTo: centerYAnchor),
-
-            digitBadge.trailingAnchor.constraint(equalTo: trailingAnchor),
+            digitBadge.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -4),
             digitBadge.centerYAnchor.constraint(equalTo: centerYAnchor),
-            digitBadge.widthAnchor.constraint(greaterThanOrEqualToConstant: 8),
-
-            heightAnchor.constraint(equalToConstant: 16),
+            digitBadge.widthAnchor.constraint(greaterThanOrEqualToConstant: 10),
         ])
+
+        let rendered = stylesCommand
+            ? MinimapTitleFormatter.compact(info.title)
+            : String.sanitizedForAppKit(info.title)
+        titleLabel.stringValue = rendered.isEmpty ? "—" : rendered
+
+        // Color priority: active pane → yellow highlight bold (matches
+        // the active-card letter pill colour); dead → very dim; else
+        // muted grey. Active beats dead because the user cares which
+        // pane receives their next keystroke even when the underlying
+        // process is idle (Ghostty's `needs_confirm_quit` is only true
+        // while a foreground command is running, so `isAlive` is really
+        // "a command is running," not "the shell is up").
+        if info.isActivePane {
+            titleLabel.textColor = .systemYellow
+            titleLabel.font = NSFont.monospacedSystemFont(ofSize: 10, weight: .semibold)
+        } else if !info.isAlive {
+            titleLabel.textColor = .tertiaryLabelColor
+        } else {
+            titleLabel.textColor = NSColor.white.withAlphaComponent(0.55)
+        }
     }
 
     required init?(coder: NSCoder) {
@@ -396,18 +566,65 @@ private final class PaneRowView: NSView {
     }
 }
 
-@MainActor
-private final class SeparatorView: NSView {
-    override init(frame frameRect: NSRect) {
-        super.init(frame: frameRect)
-        wantsLayer = true
-        layer?.backgroundColor = NSColor.white.withAlphaComponent(0.08).cgColor
-        translatesAutoresizingMaskIntoConstraints = false
-        heightAnchor.constraint(equalToConstant: 1).isActive = true
+/// Formats a terminal title for the minimap: strips directory paths from
+/// commands, shortens path arguments to `…/basename`, and truncates long
+/// output to keep the tile readable at 200-ish points wide.
+enum MinimapTitleFormatter {
+    private static let maxLength = 28
+
+    static func compact(_ raw: String) -> String {
+        let sanitized = String.sanitizedForAppKit(raw)
+        let trimmed = sanitized.trimmingCharacters(in: .whitespaces)
+        if trimmed.isEmpty { return "" }
+
+        // Bare directory paths (from zsh's precmd "cwd" title) — just
+        // the last component. We detect them by the absence of spaces
+        // combined with a leading `/` or `~`.
+        if !trimmed.contains(" "),
+           trimmed.hasPrefix("/") || trimmed.hasPrefix("~") {
+            return truncate(basename(of: trimmed))
+        }
+
+        let tokens = trimmed.split(separator: " ", omittingEmptySubsequences: true).map(String.init)
+        guard !tokens.isEmpty else { return truncate(trimmed) }
+
+        var out: [String] = []
+        out.reserveCapacity(tokens.count)
+        for (index, token) in tokens.enumerated() {
+            out.append(compactToken(token, isFirst: index == 0))
+        }
+        return truncate(out.joined(separator: " "))
     }
 
-    required init?(coder: NSCoder) {
-        fatalError("init(coder:) has not been implemented")
+    private static func compactToken(_ token: String, isFirst: Bool) -> String {
+        // Leading flag like `-laF` or `--verbose` passes through.
+        if token.hasPrefix("-") { return token }
+
+        // Path-ish if it contains `/`. We shorten aggressively to fit
+        // the tile: absolute/home paths become `basename`, relative
+        // paths with multiple components become `…/basename`.
+        guard token.contains("/") else { return token }
+
+        let base = basename(of: token)
+        if isFirst {
+            // `/usr/local/bin/node` → `node` (the leading command)
+            return base.isEmpty ? token : base
+        }
+        // Argument position. Show the last path component with an
+        // ellipsis prefix so the user can tell something was dropped.
+        return base.isEmpty ? token : "…\(base)"
+    }
+
+    private static func basename(of path: String) -> String {
+        let trimmed = path.hasSuffix("/") ? String(path.dropLast()) : path
+        let last = (trimmed as NSString).lastPathComponent
+        return last
+    }
+
+    private static func truncate(_ text: String) -> String {
+        if text.count <= maxLength { return text }
+        let head = text.prefix(maxLength - 1)
+        return "\(head)…"
     }
 }
 
