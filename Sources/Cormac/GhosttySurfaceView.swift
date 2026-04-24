@@ -12,6 +12,9 @@ final class GhosttySurfaceView: NSView {
     var onTitleChange: ((String) -> Void)?
     var onBecomeActive: (() -> Void)?
     private(set) var currentTitle: String = "Terminal"
+    var configuredWorkingDirectoryURL: URL? {
+        configuration.workingDirectory.map { URL(fileURLWithPath: $0, isDirectory: true) }
+    }
 
     init(runtime: GhosttyRuntime, configuration: GhosttySurfaceConfiguration = GhosttySurfaceConfiguration()) {
         self.runtime = runtime

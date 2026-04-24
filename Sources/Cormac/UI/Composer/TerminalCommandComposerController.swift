@@ -43,12 +43,14 @@ final class TerminalCommandComposerController: NSObject {
         attachedTo targetView: NSView,
         modelLocation: LocalAIModelLocation,
         terminalContext: String,
+        baseDirectory: URL?,
         onAccept: @escaping (String) -> Void
     ) {
         task?.cancel()
         self.modelLocation = modelLocation
         self.terminalContext = terminalContext
         self.onAccept = onAccept
+        promptTextView.pathCompletionBaseDirectory = baseDirectory
         suggestion = nil
         promptTextView.string = ""
         commandField.stringValue = ""
@@ -440,6 +442,7 @@ private final class TerminalCommandComposerContentView: NSView {
 @MainActor
 private final class TerminalCommandPromptTextView: NSTextView {
     var onSubmit: (() -> Void)?
+    var pathCompletionBaseDirectory: URL?
 
     override func keyDown(with event: NSEvent) {
         if (event.keyCode == 36 || event.keyCode == 76),
@@ -448,5 +451,191 @@ private final class TerminalCommandPromptTextView: NSTextView {
             return
         }
         super.keyDown(with: event)
+
+        guard shouldRequestPathCompletion(after: event) else { return }
+        DispatchQueue.main.async { [weak self] in
+            self?.complete(nil)
+        }
+    }
+
+    override var rangeForUserCompletion: NSRange {
+        pathCompletionToken(in: selectedRange().location)?.range ?? super.rangeForUserCompletion
+    }
+
+    override func completions(
+        forPartialWordRange charRange: NSRange,
+        indexOfSelectedItem index: UnsafeMutablePointer<Int>
+    ) -> [String]? {
+        guard let token = pathCompletionToken(in: selectedRange().location),
+              token.range.location == charRange.location,
+              token.range.length == charRange.length else {
+            return super.completions(forPartialWordRange: charRange, indexOfSelectedItem: index)
+        }
+
+        index.pointee = 0
+        return PathMentionCompleter(baseDirectory: pathCompletionBaseDirectory)
+            .completions(for: token.text)
+    }
+
+    private func shouldRequestPathCompletion(after event: NSEvent) -> Bool {
+        guard event.modifierFlags.intersection([.command, .control, .option]).isEmpty,
+              let characters = event.characters,
+              characters.count == 1,
+              let scalar = characters.unicodeScalars.first else {
+            return false
+        }
+        if characters == "@" { return true }
+        guard pathCompletionToken(in: selectedRange().location) != nil else { return false }
+        return CharacterSet.alphanumerics.contains(scalar)
+            || CharacterSet(charactersIn: "/._-~").contains(scalar)
+    }
+
+    private func pathCompletionToken(in cursorLocation: Int) -> (range: NSRange, text: String)? {
+        let storage = string as NSString
+        let cursor = min(max(cursorLocation, 0), storage.length)
+        guard cursor <= storage.length else { return nil }
+
+        var start = cursor
+        while start > 0 {
+            let character = storage.character(at: start - 1)
+            if let scalar = UnicodeScalar(UInt32(character)),
+               CharacterSet.whitespacesAndNewlines.contains(scalar) {
+                break
+            }
+            start -= 1
+        }
+
+        let range = NSRange(location: start, length: cursor - start)
+        guard range.length > 0 else { return nil }
+        let token = storage.substring(with: range)
+        guard token.hasPrefix("@") else { return nil }
+        return (range, token)
+    }
+}
+
+private struct PathMentionCompleter {
+    private static let maxCompletions = 80
+
+    let baseDirectory: URL?
+
+    func completions(for token: String) -> [String] {
+        guard token.hasPrefix("@") else { return [] }
+        let query = String(token.dropFirst())
+        let resolved = resolve(query: query)
+        guard let directory = resolved.directory else { return [] }
+
+        guard let contents = try? FileManager.default.contentsOfDirectory(
+            at: directory,
+            includingPropertiesForKeys: [.isDirectoryKey],
+            options: [.skipsPackageDescendants]
+        ) else {
+            return []
+        }
+
+        let showHidden = resolved.partialName.hasPrefix(".")
+        let matches = contents.compactMap { url -> PathCompletionCandidate? in
+            let name = url.lastPathComponent
+            guard showHidden || !name.hasPrefix(".") else { return nil }
+            guard resolved.partialName.isEmpty || name.localizedCaseInsensitiveContainsPrefix(resolved.partialName) else {
+                return nil
+            }
+            let isDirectory = ((try? url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) ?? false)
+            return PathCompletionCandidate(name: name, isDirectory: isDirectory)
+        }
+
+        return matches
+            .sorted()
+            .prefix(Self.maxCompletions)
+            .map { candidate in
+                resolved.replacementPrefix + candidate.name + (candidate.isDirectory ? "/" : "")
+            }
+    }
+
+    private func resolve(query: String) -> PathCompletionQuery {
+        if query.hasPrefix("/") {
+            return resolveAbsolute(query)
+        }
+        if query.hasPrefix("~") {
+            return resolveHome(query)
+        }
+        return resolveRelative(query)
+    }
+
+    private func resolveAbsolute(_ query: String) -> PathCompletionQuery {
+        let split = splitPath(query)
+        let directoryPath = split.parent.isEmpty ? "/" : split.parent
+        return PathCompletionQuery(
+            directory: URL(fileURLWithPath: directoryPath, isDirectory: true),
+            partialName: split.partial,
+            replacementPrefix: "@\(split.prefix)"
+        )
+    }
+
+    private func resolveHome(_ query: String) -> PathCompletionQuery {
+        let home = FileManager.default.homeDirectoryForCurrentUser
+        let rawRelative = String(query.dropFirst())
+        let relative = rawRelative.hasPrefix("/") ? String(rawRelative.dropFirst()) : rawRelative
+        let split = splitPath(relative)
+        let directory = split.parent.isEmpty
+            ? home
+            : home.appendingPathComponent(split.parent, isDirectory: true)
+        let replacementPrefix = rawRelative.hasPrefix("/")
+            ? "@~/\(split.prefix)"
+            : "@~\(split.prefix)"
+        return PathCompletionQuery(
+            directory: directory,
+            partialName: split.partial,
+            replacementPrefix: replacementPrefix
+        )
+    }
+
+    private func resolveRelative(_ query: String) -> PathCompletionQuery {
+        let base = baseDirectory ?? URL(fileURLWithPath: FileManager.default.currentDirectoryPath, isDirectory: true)
+        let split = splitPath(query)
+        let directory = split.parent.isEmpty
+            ? base
+            : base.appendingPathComponent(split.parent, isDirectory: true)
+        return PathCompletionQuery(
+            directory: directory,
+            partialName: split.partial,
+            replacementPrefix: "@\(split.prefix)"
+        )
+    }
+
+    private func splitPath(_ path: String) -> (parent: String, partial: String, prefix: String) {
+        guard !path.isEmpty else { return ("", "", "") }
+        if path.hasSuffix("/") {
+            return (String(path.dropLast()), "", path)
+        }
+        let nsPath = path as NSString
+        let parent = nsPath.deletingLastPathComponent
+        let partial = nsPath.lastPathComponent
+        let normalizedParent = parent == "." ? "" : parent
+        let prefix = normalizedParent.isEmpty ? "" : "\(normalizedParent)/"
+        return (normalizedParent, partial, prefix)
+    }
+}
+
+private struct PathCompletionQuery {
+    let directory: URL?
+    let partialName: String
+    let replacementPrefix: String
+}
+
+private struct PathCompletionCandidate: Comparable {
+    let name: String
+    let isDirectory: Bool
+
+    static func < (lhs: PathCompletionCandidate, rhs: PathCompletionCandidate) -> Bool {
+        if lhs.isDirectory != rhs.isDirectory {
+            return lhs.isDirectory && !rhs.isDirectory
+        }
+        return lhs.name.localizedCaseInsensitiveCompare(rhs.name) == .orderedAscending
+    }
+}
+
+private extension String {
+    func localizedCaseInsensitiveContainsPrefix(_ prefix: String) -> Bool {
+        range(of: prefix, options: [.caseInsensitive, .anchored, .diacriticInsensitive]) != nil
     }
 }
