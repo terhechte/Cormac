@@ -187,7 +187,8 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
         commandComposer.show(
             attachedTo: terminal.surfaceView,
             modelLocation: location,
-            terminalContext: context
+            terminalContext: context,
+            baseDirectory: workspace?.rootFolder ?? terminal.surfaceView.configuredWorkingDirectoryURL
         ) { [weak terminal] command in
             terminal?.focusThenInsertText(command)
         }
