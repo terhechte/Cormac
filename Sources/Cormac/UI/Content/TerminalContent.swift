@@ -33,6 +33,10 @@ final class TerminalContent: WorkspaceEntryContent {
         surfaceView.window?.makeFirstResponder(surfaceView)
     }
 
+    func insertText(_ string: String) {
+        surfaceView.insertText(string)
+    }
+
     func viewportDidChange() {
         surfaceView.refreshAfterViewportChange()
     }

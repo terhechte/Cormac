@@ -11,8 +11,10 @@ MACOS_DIR="${CONTENTS_DIR}/MacOS"
 RESOURCES_DIR="${CONTENTS_DIR}/Resources"
 
 swift build --configuration "${CONFIGURATION}" --package-path "${ROOT_DIR}"
+"${ROOT_DIR}/Scripts/build-mlx-metallib.sh" "${CONFIGURATION}"
 BIN_DIR=$(swift build --configuration "${CONFIGURATION}" --show-bin-path --package-path "${ROOT_DIR}")
 EXECUTABLE_PATH="${BIN_DIR}/Cormac"
+MLX_METALLIB_PATH="${BIN_DIR}/mlx.metallib"
 
 if [[ ! -x "${EXECUTABLE_PATH}" ]]; then
   echo "Expected executable at ${EXECUTABLE_PATH}" >&2
@@ -23,6 +25,8 @@ rm -rf "${APP_DIR}"
 mkdir -p "${MACOS_DIR}" "${RESOURCES_DIR}"
 
 cp "${EXECUTABLE_PATH}" "${MACOS_DIR}/Cormac"
+cp "${MLX_METALLIB_PATH}" "${MACOS_DIR}/mlx.metallib"
+cp "${MLX_METALLIB_PATH}" "${RESOURCES_DIR}/mlx.metallib"
 cp -R "${ROOT_DIR}/Vendor/ghostty/zig-out/share/terminfo" "${RESOURCES_DIR}/terminfo"
 cp -R "${ROOT_DIR}/Vendor/ghostty/zig-out/share/ghostty" "${RESOURCES_DIR}/ghostty"
 
@@ -48,7 +52,7 @@ cat > "${CONTENTS_DIR}/Info.plist" <<'PLIST'
   <key>CFBundleVersion</key>
   <string>1</string>
   <key>LSMinimumSystemVersion</key>
-  <string>13.0</string>
+  <string>14.0</string>
   <key>NSHighResolutionCapable</key>
   <true/>
   <key>NSPrincipalClass</key>

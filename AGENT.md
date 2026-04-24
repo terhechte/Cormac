@@ -54,9 +54,10 @@ Wiring lives in `Sources/Cormac/CormacApp.swift`:
 CormacApp                        (main entry, parses CLI flags)
   AppDelegate                    (owns runtime, global managers, window controllers)
     GhosttyRuntime.shared        (single ghostty_app_t, surface registry)
+    CormacShellIntegration.shared(spawn-env for shell title OSC 2)
     ShortcutManager              (user key bindings, menu item generation)
-    CommandPaletteController     (⌘K palette)
-    WorkspaceSearchController    (⌘F content search)
+    CommandPaletteController     (⌘K palette — in-window overlay)
+    WorkspaceSearchController    (⌘F content search — in-window overlay)
     WorkspaceStatePersistence    (debounced state.json writes)
     [WorkspaceWindowController]  (one per window)
       WorkspaceStore             (workspaces, active id, observer list)
@@ -67,8 +68,10 @@ CormacApp                        (main entry, parses CLI flags)
             SplitTreeView        (renders a SplitTree; one leaf = one pane)
               <WorkspaceEntryContent>
                  TerminalContent / WebViewContent / ImageContent / FileListContent
-      QuickTerminalPanel         (slide-up ⌘` drawer, per workspace)
-      MinimapOverlayView         (bottom hover / pinned minimap)
+      QuickTerminalPanel         (slide-up ⌘` drawer, per workspace, with ✕ close)
+      MinimapOverlayView         (bottom hover / pinned minimap, keyboard nav)
+      MaximizedEntryOverlay      (⌃Space: single-card full-viewport mode)
+      WorkspaceOverlayHost       (dim-scrim container for palette/search)
 ```
 
 Conceptual rules:
@@ -78,19 +81,27 @@ Conceptual rules:
 - **Many** entries per workspace, arranged left-to-right in a scrollable strip.
 - **Many** panes per entry, arranged by a `SplitTree` (split rectangles, no tabs inside a pane).
 - Content type per leaf can be terminal, web view, image, or file list — terminals are just one kind.
+- **One** pane content view exists per pane; maximized mode **reparents** it rather than copying (see Maximize below).
 
 ## Ghostty Runtime Layer
 
 Relevant files:
 
 - `Sources/Cormac/GhosttyRuntime.swift` — wraps `ghostty_init`, `ghostty_config_new`/`_finalize`, `ghostty_app_new`, app-tick scheduling, clipboard callbacks, surface registry, active-surface tracking, and dispatches Ghostty actions as `NotificationCenter` messages.
-- `Sources/Cormac/GhosttySurfaceView.swift` — one `NSView` per `ghostty_surface_t`. Handles focus handoff, mouse, keyboard, paste/copy, display ID sync, backing scale, resize. Constructed with a `GhosttySurfaceConfiguration` (font size, working dir, command, env, initial input, wait-after-command, inherited Ghostty surface context).
+  - `decodeGhosttyTitle(_:)` is the single entry point for every `SET_TITLE` / `SET_TAB_TITLE` action. It runs `String(cString:)`, rejects "mostly garbage" (>30% replacement / control chars via `String.isMostlyGarbage`), and otherwise passes the string through `String.sanitizedForAppKit`. Anything that still makes it past is safe for NSStringMeasurementCache hashing.
+  - `GhosttySurfaceConfiguration.init()` seeds `environmentVariables` from `CormacShellIntegration.shared.environmentVariables` and, if that helper returned a `shellCommandOverride` (bash needs `--posix`), sets `command` to it when no caller has set one.
+- `Sources/Cormac/GhosttySurfaceView.swift` — one `NSView` per `ghostty_surface_t`. Handles focus handoff, mouse, keyboard, paste/copy, display ID sync, backing scale, resize. Constructed with a `GhosttySurfaceConfiguration` (font size, working dir, command, env, initial input, wait-after-command, inherited Ghostty surface context). `updateTitle` keeps the previous title when the runtime rejected the incoming one as garbage, so the card header never flickers to "Terminal" mid-session.
 - `Sources/Cormac/GhosttyEventSupport.swift` — shared helpers used by the surface view.
+- `Sources/Cormac/CormacShellIntegration.swift` — locates `Contents/Resources/ghostty` (bundle first, dev `Vendor/ghostty/zig-out/share/ghostty` fallback), sets `GHOSTTY_RESOURCES_DIR` + `GHOSTTY_SHELL_FEATURES=title,cursor`, and per-shell injection:
+  - **zsh**: sets `ZDOTDIR` → `<resources>/shell-integration/zsh`; bundled `.zshenv` chain-sources the user's own `~/.zshenv` via `GHOSTTY_ZSH_ZDOTDIR`, then autoloads `ghostty-integration`. `preexec` fires OSC 2 with the current command.
+  - **bash**: returns a `shellCommandOverride` of `<shell> --posix`, sets `ENV` → `bash/ghostty.bash`, `GHOSTTY_BASH_INJECT=1`. Preserves existing `$ENV` in `GHOSTTY_BASH_ENV`. Seeds `HISTFILE` back to `~/.bash_history` because `--posix` defaults it to `~/.sh_history`.
+  - **fish**: prepends `<resources>/shell-integration` to `XDG_DATA_DIRS` and sets `GHOSTTY_SHELL_INTEGRATION_XDG_DIR`. Fish auto-loads `vendor_conf.d/*.fish` from there.
+  - Non-zsh/bash/fish shells fall through with just the feature flags — they launch normally, no integration.
 
 Focus model (do not regress):
 
 - A surface becomes active when it becomes first responder.
-- Mouse-down makes a surface first responder.
+- Mouse-down makes a surface first responder; `GhosttySurfaceView.becomeFirstResponder` then calls `onBecomeActive` → `activateEntry(entryID, paneID:)` which is how `workspace.activePaneID` keeps pace with clicks.
 - `GhosttyRuntime` ensures only the active surface receives `ghostty_surface_set_focus(..., true)`.
 - App activation and key-window changes are forwarded into Ghostty.
 
@@ -114,15 +125,17 @@ All model types are `Codable` and (where possible) `Sendable` value types so `Wo
 
 ## Window Controller Layer (`Sources/Cormac/App`)
 
-- `WorkspaceWindow.swift` — `NSWindow` subclass that reports first-responder changes via a closure (used to drive active-surface tracking).
-- `WorkspaceWindowController.swift` — the workhorse. Owns the tab bar, the per-workspace host views, pane content instances, quick terminal panels, history windows, and the minimap overlay. Responsibilities:
+- `WorkspaceWindow.swift` — `NSWindow` subclass that reports first-responder changes via a closure (used to drive active-surface tracking) **and** exposes an `overlayKeyInterceptor` closure that `sendEvent(_:)` consults on every keyDown. The controller uses that hook to swallow Escape while the overlay host is presenting (menu key-equivalents like ⌘W bypass this path and are handled via `validateMenuItem` instead).
+- `WorkspaceWindowController.swift` — the workhorse. Owns the tab bar, the per-workspace host views, pane content instances, quick terminal panels, history windows, the minimap overlay, the overlay host, and the maximized-entry overlay. Conforms to `NSMenuItemValidation`. Responsibilities:
   - Subscribe to `WorkspaceStore` changes and diff into the UI.
-  - Public entry points for `perform*` shortcuts (new entry, close, split, focus-next, move, activate-workspace-N, quick terminal toggle, search scope snapshots, …).
+  - Public entry points for `perform*` shortcuts (new entry, close, split, focus-next, focus-prev, move, activate-workspace-N, quick terminal toggle, minimap toggle, **maximize toggle**, search scope snapshots, …).
   - Build and reuse `WorkspaceEntryContent` instances per pane; tear them down when the pane leaves the model.
   - Capture pane histories on quit, restore them on launch.
   - Snapshot providers for the ⌘F search (`snapshotActiveCard`, `snapshotActiveWorkspaceTerminals`, `snapshotAllWorkspaceWebViews`, etc.).
-  - Minimap lifecycle (hover edge, auto-hide, pinned mode, refresh timer).
-- `AppPreferences.swift` — typed wrapper around `UserDefaults` with a `didChange` notification; holds quick-terminal default height, terminal font size, minimap behavior, etc.
+  - Minimap lifecycle (hover edge, auto-hide, pinned mode, pinned-mode first-responder, key dispatch for letter/digit jumps, refresh timer).
+  - Maximized-entry lifecycle (see § Maximize below).
+  - `validateMenuItem(_:)` disables entry-dependent actions (⌘W, split, focus-next/prev, move-entry, …) when `activeEntryID == nil`, and disables everything while an overlay is presenting so ⌘W does not leak to Close Entry.
+- `AppPreferences.swift` — typed wrapper around `UserDefaults` with a `didChange` notification; holds entry default width, quick-terminal default height, terminal font size, Ghostty config override path, **`skipCloseConfirmation`** (default off), etc.
 - `IndexingStatus.swift` — observable singleton the window renders as a spinner while GridLinked scans.
 - `RecentFolders.swift` — recent rootFolder picker backing ⌘R.
 - `ShortcutManager.swift` — persists user-overridden key bindings in `shortcuts.json`, generates `NSMenuItem` instances with the right key equivalents, and resolves `NSEvent` → `ShortcutCommand`. `SharedShortcutManagerAccessor.register(_:)` exposes it to UI layers that can't see `AppDelegate` directly.
@@ -134,30 +147,104 @@ Each subfolder is a self-contained feature; files mostly correspond 1:1 to types
 - `TabBar/WorkspaceTabBar.swift` + `WorkspaceEditorPopover.swift` — top strip of workspace pills with drag-reorder, title/accent/rootFolder editor popover, add-workspace button.
 - `Workspace/WorkspaceEmptyStateView.swift` — shown when a workspace has zero entries.
 - `Strip/EntryStripView.swift` / `EntryStripContentView.swift` — horizontal `NSScrollView` whose documentView lays out `EntryContainerView`s with resize handles between them.
-- `Strip/EntryContainerView.swift` — per-entry chrome (title, kind badge, pane count, close, history button) around a `SplitTreeView`.
+- `Strip/EntryContainerView.swift` — per-entry chrome (title, kind badge, pane count, close, history button) around a `SplitTreeView`. `sanitizedForDisplay` is now a thin forwarder to the shared `String.sanitizedForAppKit` free function.
 - `Strip/EntryResizeHandle.swift` — drag handle that updates the entry's `width`.
 - `Strip/PaneHistoryWindowController.swift` — separate NSWindow showing captured scrollback.
-- `Splits/SplitTreeView.swift` / `SplitDividerView.swift` — renders a `SplitTree`, including drag-to-resize dividers that mutate the model's `ratio` values.
+- `Splits/SplitTreeView.swift` / `SplitDividerView.swift` — renders a `SplitTree`, including drag-to-resize dividers that mutate the model's `ratio` values. Takes a `paneViewProvider` closure — leaves ask it for their pane view on each recursive layout, and will `removeFromSuperview() + addSubview()` the returned view if it currently lives elsewhere. That single-owner reparent is what makes maximized mode work (see Maximize below).
+- `Splits/MaximizedEntryOverlay.swift` — full-viewport overlay that owns a `SplitTreeView` and nothing else. Used by the maximize-card mode.
 - `Content/WorkspaceEntryContent.swift` — protocol for anything that can live in a pane (lifecycle, focus, snapshot support).
   - `Content/TerminalContent.swift` — wraps `GhosttySurfaceView` with a per-pane `GhosttySurfaceConfiguration`.
   - `Content/WebViewContent.swift` — `WKWebView`; supports `scrollToMatch(_:)` used by `focusWebView`.
   - `Content/ImageContent.swift` — `NSImageView` / PDF view pane.
   - `Content/FileListContent.swift` — `NSTableView` listing files in a directory.
-- `QuickTerminal/QuickTerminalPanel.swift` — slide-up drawer hosting a `GhosttySurfaceView`; state lives on `Workspace.quickTerminal` so per-workspace height/open state persists.
-- `Palette/CommandPaletteController.swift` — ⌘K palette. Fed by `Commands/CommandRouter`, which merges static commands, recent folders, workspace actions, and shortcut-addressable commands into a single filtered list. Also reusable in a pre-filtered mode for ⌘R (recent folders).
+- `QuickTerminal/QuickTerminalPanel.swift` — slide-up drawer hosting a `GhosttySurfaceView`; state lives on `Workspace.quickTerminal` so per-workspace height/open state persists. Includes a visible ✕ close button in the top-right of the resize handle that calls `onClose` → `WorkspaceWindowController.closeQuickTerminal(for:)`.
+- `Overlay/WorkspaceOverlayHost.swift` — in-window dim-scrim container used by both the palette and search. Scrim click dismisses; owns cornered content container that holds whichever overlay is presented. Escape is routed via `WorkspaceWindow.sendEvent` → `interceptOverlayKey`. The host lives in `rootContentView` above everything else so it dims the whole workspace.
+- `Palette/CommandPaletteController.swift` — ⌘K palette. Fed by `Commands/CommandRouter`, which merges static commands, recent folders, workspace actions, and shortcut-addressable commands into a single filtered list. Also reusable in a pre-filtered mode for ⌘R (recent folders). Presents through `WorkspaceOverlayHost` — no longer an `NSPanel`.
 - `Search/WorkspaceSearchController.swift` — ⌘F search UI. Queries three sources:
   1. Live terminal snapshots (scope: card / workspace / all workspaces).
   2. Live WebView text snapshots (same scope options).
   3. GridLinked cached AI-coding-agent sessions.
-- `Minimap/MinimapOverlayView.swift` — bottom hover / pinned minimap of the strip; refresh timer cadence set in `WorkspaceWindowController`.
-- `Settings/SettingsWindowController.swift` + `GeneralSettingsViewController` / `TerminalSettingsViewController` / `ShortcutsSettingsViewController` + `KeyRecorderView.swift` — segmented settings window with live key-recording.
+  Also presents through `WorkspaceOverlayHost`.
+- `Minimap/MinimapOverlayView.swift` — bottom hover / pinned minimap. See § Minimap below.
+- `Settings/SettingsWindowController.swift` + `GeneralSettingsViewController` / `TerminalSettingsViewController` / `ShortcutsSettingsViewController` + `KeyRecorderView.swift` — segmented settings window with live key-recording. **Toolbar delegate is wired before `window.toolbar = toolbar` is assigned** — reversing that order leaves the toolbar empty on first show.
+
+## Overlay Host (Palette & Search)
+
+`WorkspaceOverlayHost` (installed once per `WorkspaceWindowController`, anchored to `rootContentView`) is the single presentation surface for `CommandPaletteController` and `WorkspaceSearchController`. Both controllers used to be separate `NSPanel`s; they're now plain `NSView` subtrees that the host reparents when `present(_:width:height:)` is called.
+
+- The scrim is a semi-transparent black `NSView` that fills the window. Clicking it calls `dismiss()`.
+- Esc and ⌘W are caught by `WorkspaceWindow.sendEvent` → `WorkspaceWindowController.interceptOverlayKey` when the overlay is presenting, so the focused search field cannot eat Escape (NSSearchField's default clears text) and ⌘W never reaches `File → Close Entry`.
+- `WorkspaceWindowController.validateMenuItem(_:)` returns false for everything routed through the controller while the overlay is presenting — another belt on the ⌘W braces.
+
+## Minimap
+
+`MinimapOverlayView.swift` has grown well past "compact nav widget". Its tiles mirror each entry's actual split layout; its keyboard mode is a first-class card/pane jump feature.
+
+- **Sizing**: target tile width 210 pt, overlay height 112 pt, tile spacing 10 pt, horizontal inset 10 pt. `idealWidth` (controller) caps to `rootContentView.bounds.width - 32`. The overlay is centered horizontally, bottom-pinned 6 pt above the viewport bottom. `updateMinimapWidth()` fires on `windowDidResize` and on every `updateMinimapContent()` call.
+- **Tile anatomy**:
+  - Floating letter pill (dark oval, bold monospace) centered above the card body. Letter assignments come from `letterLabel(for:)` in `WorkspaceWindowController` (`a..z`, then `A..Z`; `nil` past 52 entries).
+  - 3 pt kind-color bar at the top of the card body.
+  - Recursive `SplitTreeView`-like rendering of the entry's real split tree (horizontal splits side-by-side, vertical splits stacked), with 1 pt divider lines drawn via `SplitBorderedContainer`. Leaves are `PaneLabelView`s.
+  - Each pane label shows a compacted title (see `MinimapTitleFormatter`) and an optional cyan digit badge on the right (`1..9`, `0`). Digits are shown only for the active / pending card when it has >1 pane.
+- **Title compaction** (`MinimapTitleFormatter.compact(_:)`): strips command paths (`/usr/local/bin/node` → `node`), shortens path arguments to `…basename`, handles bare cwd titles (`~/Developer/Cormac` → `Cormac`), and truncates at 28 scalars with a trailing `…`.
+- **State colors**:
+  - Active card → green `cardBody.layer.borderColor` + yellow letter in the pill.
+  - Pending card (after user typed a letter for a multi-pane card) → cyan border + cyan letter.
+  - Active pane (inside the active card) → `.systemYellow` semibold title. The priority is `isActivePane > !isAlive > default`, because Ghostty's `needs_confirm_quit` (our "alive" proxy) is only true while a foreground command runs, not while the shell idles at a prompt.
+- **Presentation modes**:
+  - **Hover**: `MinimapHoverEdgeView` (an 8 pt invisible strip at the viewport bottom) summons the minimap with a 0.4 s auto-hide grace on mouse-exit. Hover mode does **not** take first responder.
+  - **Pinned** (⌘.): `toggleMinimap()` calls `activateMinimapKeyInput()` → sets `keyInputEnabled=true`, installs the key handler via `onKey`, and makes the overlay first responder (remembers the previous responder in `minimapPreviousResponder` so Escape can hand focus back).
+- **Keyboard jumps** (pinned mode only): `handleMinimapKeyDown` dispatches:
+  - Escape → `dismissPinnedMinimap(restoreFocus: true)`.
+  - Digit (`1..9`, `0`) → select that pane in the pending entry (or the active entry if no pending), then dismiss.
+  - Letter (`a..Z`) → if the target card has exactly one pane, jump + dismiss; otherwise mark it `minimapPendingEntryID` and refresh so its pane rows show digits.
+
+## Maximize Card Mode (⌃Space)
+
+`MaximizedEntryOverlay.swift` + `WorkspaceWindowController.toggleMaximizeActiveEntry()` give the active entry the full workspace viewport, no card chrome, other cards hidden behind it. Ctrl+Space (default binding; macOS' input-source shortcut may conflict — user can rebind via Settings → Shortcuts) toggles in and out.
+
+Mechanics (important — there are sharp edges):
+
+- The overlay is installed into `rootContentView`, positioned below the minimap overlay so ⌘./⌘K/⌘F still work while maximized.
+- The overlay's `SplitTreeView` uses the same pane provider shape the originating container does — it looks up `paneContentsByWorkspace[workspaceID][paneID].view`.
+- `setTree(entry.splitTree)` on the overlay triggers the recursive layout, which `removeFromSuperview()`s the pane view from the originating `SplitTreeView` and `addSubview()`s it to the overlay. Pane content is **moved, not copied** — the Ghostty surface keeps running because its backing pointer lives in the runtime registry, not the view hierarchy.
+- Because `SplitTreeView.recursiveLayout` will happily steal a pane view back on *its* next layout pass (window resize, etc.), `enterMaximized` sets the originating `EntryContainerView.paneViewProvider = nil`. `exitMaximized` restores the provider before calling `setTree` so panes migrate back cleanly. **If you change the provider setup, remember this suspend/restore pair.**
+- `refreshMaximizedOverlayIfNeeded()` is called from `handleStoreChanged` and bails out of maximized mode if the user switched workspace, switched cards, or the entry was closed. If the split tree shape changed, it re-sets the tree on the overlay.
+- Animation: 180 ms ease-out alpha fade on enter, 140 ms ease-in on exit. The exit completion callback hops back to `MainActor` explicitly via `MainActor.assumeIsolated` because `NSAnimationContext.runAnimationGroup`'s completion handler is non-isolated-Sendable under Swift 6 concurrency.
+
+## String Sanitization (`Sources/Cormac/Util/StringSanitization.swift`)
+
+Every time a terminal-origin string touches AppKit (window title, tab label, minimap labels, search rows, …) it has to pass through `String.sanitizedForAppKit(_:maxScalars:)`. Without this, malformed UTF-8 / C0 controls / unpaired surrogates hash through `NSStringMeasurementCache` and crash the app with `Fatal error: String index is out of bounds in Swift/StringUTF16View.swift:147`.
+
+The sanitizer drops:
+- C0 controls (0x00–0x1F) except TAB, DEL (0x7F), C1 controls (0x80–0x9F).
+- Unpaired surrogates (0xD800–0xDFFF) — defensive; `Unicode.Scalar` shouldn't contain them.
+- `U+FFFD REPLACEMENT CHARACTER` — emitted by `String(cString:)` when it encounters invalid UTF-8; rendering them as black diamonds is worse than dropping them.
+- Unicode non-characters (U+FDD0–U+FDEF, U+xxFFFE, U+xxFFFF).
+- Truncates to `maxScalars` (default 256).
+
+Companion: `String.isMostlyGarbage(_:threshold:)` — used by `GhosttyRuntime.decodeGhosttyTitle` to drop titles with >30% bad scalars so the previous-good title is preserved instead of flickering to replacement-char mojibake.
+
+`EntryContainerView.sanitizedForDisplay(_:)` is kept as a forwarder to the free function so existing call sites compile unchanged.
 
 ## Commands & Shortcuts (`Sources/Cormac/Commands`)
 
-- `Command.swift` — `ShortcutCommand` enum (string-raw-valued for persistence + menu `representedObject` round-trip). Every addressable action in the app corresponds to one case.
-- `CommandRouter.swift` — builds the palette source list, including dynamic sections (recent folders, workspaces, shortcut-bearing commands).
+- `Command.swift` — `ShortcutCommand` enum (string-raw-valued for persistence + menu `representedObject` round-trip). Every addressable action corresponds to one case. Includes split-name labels that use the Top/Bottom / Left/Right convention instead of the ambiguous "Split Vertically".
+- `CommandRouter.swift` — builds the palette source list, including dynamic sections (recent folders, workspaces, shortcut-bearing commands). `workspaceShortcutIndex(_:)` clamps `Go to Workspace N` to the current workspace count. `FuzzyMatcher.score` has a gap-penalty + contiguous-substring bonus so `"new"` ranks `New Terminal` above `Next Workspace`.
 
-Adding a new command: add a case to `ShortcutCommand`, give it a default in `ShortcutManager`, handle it in `AppDelegate.performShortcut`, and expose it through the menu/palette as needed.
+Main menu's `Go to Workspace 1..9` items stay registered (so the ⌘1..⌘9 key equivalents remain bound) but `AppDelegate.menuNeedsUpdate(_:)` hides the ones past the current workspace count when the Navigate menu opens. `AppDelegate.validateMenuItem` also greys the shortcut even when the main menu bypasses open/close (e.g. keyEquivalent invocation), as a safety net.
+
+Adding a new command: add a case to `ShortcutCommand`, give it a title + section + default binding in `ShortcutManager`, handle it in `AppDelegate.performShortcut`, and expose it through the menu/palette as needed.
+
+## Settings (`Sources/Cormac/UI/Settings`)
+
+`SettingsWindowController` owns the window and an `NSToolbar` with three sections:
+
+- **General** (`GeneralSettingsViewController`) — entry default width, quick-terminal default height, `skipCloseConfirmation` checkbox. When the checkbox is on, `closeWorkspace` / `closeEntry` / `closeActivePaneIfSplit` all bypass the "Close X? This pane still has a running terminal process." alert and close immediately.
+- **Terminal** (`TerminalSettingsViewController`) — font size + Ghostty config override path.
+- **Shortcuts** (`ShortcutsSettingsViewController`) — live key recorder for every `ShortcutCommand`.
+
+**Ordering matters in `init()`**: `toolbar.delegate = self` must be assigned *before* `window.toolbar = toolbar`; reverse order leaves the toolbar empty on first show.
 
 ## GridLinked (`Sources/GridLinked`)
 
@@ -183,11 +270,14 @@ Separate library target that scans local AI-coding-agent session logs and feeds 
 
 ## Where To Start For Common Tasks
 
-- Add a new pane content type → new file in `UI/Content/`, conforming to `WorkspaceEntryContent`, plus a new `EntryKind` case and wiring in `WorkspaceWindowController`.
-- Add a new shortcut → new `ShortcutCommand` case, default in `ShortcutManager`, handler in `AppDelegate.performShortcut`, menu entry in `configureMenus`.
-- Add a new search scope → extend `WorkspaceSearchController` scope enum and the snapshot providers in `WorkspaceWindowController`.
-- Change state schema → bump `WorkspaceStateSnapshot.currentVersion` and decide whether old files should be rejected or migrated (today they're rejected).
-- Screenshot a UI state → check in a `state.json` fixture, run the app with `--state` + `--output` as described above.
+- **Add a new pane content type** → new file in `UI/Content/`, conforming to `WorkspaceEntryContent`, plus a new `EntryKind` case and wiring in `WorkspaceWindowController`.
+- **Add a new shortcut** → new `ShortcutCommand` case, default in `ShortcutManager`, handler in `AppDelegate.performShortcut`, menu entry in `configureMenus`.
+- **Add a new search scope** → extend `WorkspaceSearchController` scope enum and the snapshot providers in `WorkspaceWindowController`.
+- **Change state schema** → bump `WorkspaceStateSnapshot.currentVersion` and decide whether old files should be rejected or migrated (today they're rejected).
+- **Screenshot a UI state** → check in a `state.json` fixture, run the app with `--state` + `--output` as described above.
+- **Add a setting** → add a `Key` case + getter/setter in `AppPreferences`, read it at the consumer site, wire a UI control in the appropriate `*SettingsViewController`.
+- **Expose a new terminal-origin string to AppKit** → always route it through `String.sanitizedForAppKit(_:)`. Add a `MinimapTitleFormatter` caller as well if it will appear in a tile row.
+- **Add shell-integration support for another shell** → extend `CormacShellIntegration.computeInjection` with a new case; mirror Ghostty's upstream `setup<Shell>` behavior under `Vendor/ghostty/src/termio/shell_integration.zig`.
 
 ## Do Not Assume
 
@@ -196,3 +286,7 @@ Separate library target that scans local AI-coding-agent session logs and feeds 
 - Do not mutate workspace data outside `WorkspaceStore` methods; observers rely on `notify()` to see changes.
 - Do not write to `state.json` when `--state` is in play — persistence attach is intentionally skipped in that mode.
 - Do not take captures before the 1.5 s delay without testing; Ghostty's first render is not synchronous with `makeKeyAndOrderFront`.
+- Do not bypass `String.sanitizedForAppKit` when assigning a terminal-origin title to any `NSWindow.title` / `NSTextField.stringValue` / label. Malformed UTF-8 crashes `NSStringMeasurementCache`.
+- Do not present anything through `NSPanel` for the palette / search. Use `WorkspaceOverlayHost`; otherwise Escape, ⌘W interception, and the outside-click dismiss won't work.
+- Do not move pane content views manually without clearing the losing side's `paneViewProvider`. `SplitTreeView.recursiveLayout` will aggressively steal subviews back otherwise — `MaximizedEntryOverlay`'s enter/exit is the canonical reference for how to do it safely.
+- Do not assume `needs_confirm_quit` means "shell alive". It's true only while a foreground command runs; a zsh prompt reads as "not alive". The minimap prioritizes `isActivePane` above the alive branch so active panes don't render as dim.

@@ -1,4 +1,5 @@
 import AppKit
+import CormacAI
 
 /// Singleton settings window. Three tabs (General / Terminal /
 /// Shortcuts) driven by an `NSToolbar`. Opens / focuses on `⌘,`;
@@ -11,12 +12,14 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
     enum Tab: String, CaseIterable {
         case general
         case terminal
+        case ai
         case shortcuts
 
         var label: String {
             switch self {
             case .general: return "General"
             case .terminal: return "Terminal"
+            case .ai: return "AI Models"
             case .shortcuts: return "Shortcuts"
             }
         }
@@ -25,6 +28,7 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
             switch self {
             case .general: return "gearshape"
             case .terminal: return "terminal"
+            case .ai: return "brain"
             case .shortcuts: return "keyboard"
             }
         }
@@ -34,12 +38,14 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
     private var contentView: NSView!
     private var generalVC: GeneralSettingsViewController?
     private var terminalVC: TerminalSettingsViewController?
+    private var aiVC: AISettingsViewController?
     private var shortcutsVC: ShortcutsSettingsViewController?
     private var currentVC: NSViewController?
     private var currentTab: Tab = .general
+    private var pendingAIMessage: String?
 
     init() {
-        let contentRect = NSRect(x: 0, y: 0, width: 560, height: 440)
+        let contentRect = NSRect(x: 0, y: 0, width: 640, height: 500)
         let window = NSWindow(
             contentRect: contentRect,
             styleMask: [.titled, .closable],
@@ -77,7 +83,10 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
         fatalError("init(coder:) has not been implemented")
     }
 
-    func present() {
+    func present(tab: Tab? = nil) {
+        if let tab {
+            select(tab)
+        }
         if window?.isVisible == true {
             window?.makeKeyAndOrderFront(nil)
             NSApp.activate(ignoringOtherApps: true)
@@ -87,6 +96,14 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
         showWindow(nil)
         window?.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
+    }
+
+    func presentAISetup(message: String) {
+        pendingAIMessage = message
+        if let aiVC {
+            aiVC.attentionMessage = message
+        }
+        present(tab: .ai)
     }
 
     func toggle() {
@@ -113,6 +130,10 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
         case .terminal:
             if terminalVC == nil { terminalVC = TerminalSettingsViewController() }
             vc = terminalVC!
+        case .ai:
+            if aiVC == nil { aiVC = AISettingsViewController(settings: .shared) }
+            aiVC?.attentionMessage = pendingAIMessage
+            vc = aiVC!
         case .shortcuts:
             if shortcutsVC == nil { shortcutsVC = ShortcutsSettingsViewController() }
             vc = shortcutsVC!

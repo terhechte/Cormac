@@ -23,6 +23,7 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
     private var containersByWorkspace: [Workspace.ID: [WorkspaceEntry.ID: EntryContainerView]] = [:]
     private var quickTerminalPanels: [Workspace.ID: QuickTerminalPanel] = [:]
     private var historyWindows: [WorkspaceEntry.ID: PaneHistoryWindowController] = [:]
+    private let commandComposer = TerminalCommandComposerController()
 
     private let minimapOverlay = MinimapOverlayView()
     private let minimapHoverEdge = MinimapHoverEdgeView()
@@ -173,6 +174,26 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
         }
     }
 
+    func showTerminalCommandComposer() {
+        guard let location = LocalAIFeatureGate.requireConfiguredModel(featureName: "Command Composer") else {
+            return
+        }
+        guard let terminal = activeTerminalContent() else {
+            NSSound.beep()
+            return
+        }
+
+        let context = terminal.surfaceView.readFullScreenText() ?? ""
+        commandComposer.show(
+            in: overlayHost,
+            modelLocation: location,
+            terminalContext: context
+        ) { [weak terminal] command in
+            terminal?.makeFirstResponder()
+            terminal?.insertText(command)
+        }
+    }
+
     private func enterMaximized() {
         guard let workspace,
               let entryID = workspace.activeEntryID,
@@ -278,6 +299,15 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
            let content = paneContentsByWorkspace[workspaceID]?[paneID] {
             content.makeFirstResponder()
         }
+    }
+
+    private func activeTerminalContent() -> TerminalContent? {
+        guard let workspace else { return nil }
+        let entryID = workspace.activeEntryID ?? workspace.entries.first?.id
+        guard let entryID, let entry = workspace.entry(with: entryID) else { return nil }
+        let paneID = workspace.activePaneID.flatMap { entry.splitTree.contains($0) ? $0 : nil }
+            ?? entry.splitTree.firstPaneID
+        return paneContentsByWorkspace[workspace.id]?[paneID] as? TerminalContent
     }
 
     /// Called whenever the store changes — keeps the maximized overlay
