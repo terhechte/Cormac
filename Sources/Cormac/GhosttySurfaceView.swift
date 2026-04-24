@@ -218,6 +218,20 @@ final class GhosttySurfaceView: NSView {
         }
     }
 
+    func focusThenInsertText(_ string: String) {
+        guard !string.isEmpty else { return }
+        window?.makeFirstResponder(self)
+
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            self.window?.makeFirstResponder(self)
+
+            DispatchQueue.main.async { [weak self] in
+                self?.insertText(string)
+            }
+        }
+    }
+
     @objc func copy(_ sender: Any?) {
         guard let surface else { return }
 

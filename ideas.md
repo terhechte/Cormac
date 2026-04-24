@@ -10,3 +10,4 @@
 - "Copy" button that can copy the current terminal content and remove ANSI cstuff
 - file sidebar with a tree view of all the fiels and folders to drag data in
 - command bar, ask the agent to write a command
+- use `parlor` or another multimodal model to control Cormac. so that I can say "go to this workspace" "run this" "go to this terminal" etc
