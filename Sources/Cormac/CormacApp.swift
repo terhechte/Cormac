@@ -379,6 +379,12 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate
             action: #selector(handleShortcutMenuItem(_:))
         ))
 
+        viewMenu.addItem(shortcutManager.menuItem(
+            for: .toggleMaximizeActiveEntry,
+            target: self,
+            action: #selector(handleShortcutMenuItem(_:))
+        ))
+
         let navigateMenuItem = NSMenuItem()
         mainMenu.addItem(navigateMenuItem)
         let navigateMenu = NSMenu(title: "Navigate")
@@ -686,6 +692,8 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate
             showWorkspaceSearch()
         case .toggleMinimap:
             activeController()?.toggleMinimap()
+        case .toggleMaximizeActiveEntry:
+            activeController()?.toggleMaximizeActiveEntry()
         case .resetState:
             activeController()?.resetState(nil)
         case .openRecentFolders:

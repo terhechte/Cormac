@@ -40,6 +40,15 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
     private weak var minimapPreviousResponder: NSResponder?
 
     let overlayHost = WorkspaceOverlayHost()
+
+    /// Non-nil while ⌃Space is engaged — the active entry is drawn into
+    /// this overlay full-viewport, chrome-less. Pane content views are
+    /// *reparented* here, not copied, so terminal state persists across
+    /// toggles. When the overlay goes away we call `setTree` on the
+    /// original container to pull the panes back.
+    private var maximizedOverlay: MaximizedEntryOverlay?
+    private var maximizedEntryID: WorkspaceEntry.ID?
+    private var maximizedWorkspaceID: Workspace.ID?
     private var minimapAutoHideWorkItem: DispatchWorkItem?
     private static let minimapHeight: CGFloat = 112
     private static let minimapRefreshInterval: TimeInterval = 0.333
@@ -147,6 +156,148 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
         guard let query, !query.isEmpty,
               let web = paneContentsByWorkspace[workspaceID]?[paneID] as? WebViewContent else { return }
         web.scrollToMatch(query)
+    }
+
+    /// Toggle "maximize card" mode (⌃Space): the active entry takes over
+    /// the workspace viewport with no card chrome and other cards hidden
+    /// behind it. Same shortcut restores the normal strip view. Pane
+    /// content views are reparented into the overlay's `SplitTreeView`
+    /// so no terminal state is lost — the Ghostty surface keeps running
+    /// because the backing surface pointer lives in the runtime
+    /// registry, not the view hierarchy.
+    func toggleMaximizeActiveEntry() {
+        if maximizedOverlay != nil {
+            exitMaximized()
+        } else {
+            enterMaximized()
+        }
+    }
+
+    private func enterMaximized() {
+        guard let workspace,
+              let entryID = workspace.activeEntryID,
+              let entry = workspace.entry(with: entryID) else { return }
+        let workspaceID = workspace.id
+
+        let overlay = MaximizedEntryOverlay()
+        overlay.translatesAutoresizingMaskIntoConstraints = false
+        overlay.alphaValue = 0
+        overlay.splitTreeView.paneViewProvider = { [weak self] paneID in
+            self?.paneContentsByWorkspace[workspaceID]?[paneID]?.view
+        }
+        overlay.splitTreeView.onDividerDrag = { [weak self] path, dividerIndex, delta, pairLength in
+            self?.applyDividerDrag(
+                entryID: entryID,
+                in: workspaceID,
+                path: path,
+                dividerIndex: dividerIndex,
+                delta: delta,
+                pairLength: pairLength
+            )
+        }
+
+        // Slot the overlay in below the minimap/overlay host so those
+        // can still float on top (⌘K/⌘F/⌘. remain usable while maxed).
+        rootContentView.addSubview(overlay, positioned: .below, relativeTo: minimapOverlay)
+        NSLayoutConstraint.activate([
+            overlay.leadingAnchor.constraint(equalTo: workspaceViewport.leadingAnchor),
+            overlay.trailingAnchor.constraint(equalTo: workspaceViewport.trailingAnchor),
+            overlay.topAnchor.constraint(equalTo: workspaceViewport.topAnchor),
+            overlay.bottomAnchor.constraint(equalTo: workspaceViewport.bottomAnchor),
+        ])
+
+        // Suspend the originating container's pane provider so its
+        // SplitTreeView won't pull the panes back into itself on the
+        // next relayout (e.g. window resize while maximized). We
+        // re-install the provider in `exitMaximized` before calling
+        // `setTree`, which triggers the reparent home.
+        containersByWorkspace[workspaceID]?[entryID]?.paneViewProvider = nil
+
+        overlay.splitTreeView.setTree(entry.splitTree)
+
+        maximizedOverlay = overlay
+        maximizedEntryID = entryID
+        maximizedWorkspaceID = workspaceID
+
+        NSAnimationContext.runAnimationGroup { ctx in
+            ctx.duration = 0.18
+            ctx.timingFunction = CAMediaTimingFunction(name: .easeOut)
+            overlay.animator().alphaValue = 1
+        }
+
+        // Hand focus back to whichever pane was active so keystrokes
+        // land there once the animation settles.
+        if let paneID = workspace.activePaneID,
+           let content = paneContentsByWorkspace[workspaceID]?[paneID] {
+            DispatchQueue.main.async { content.makeFirstResponder() }
+        }
+    }
+
+    private func exitMaximized() {
+        guard let overlay = maximizedOverlay else { return }
+        let workspaceID = maximizedWorkspaceID
+        let entryID = maximizedEntryID
+
+        NSAnimationContext.runAnimationGroup({ ctx in
+            ctx.duration = 0.14
+            ctx.timingFunction = CAMediaTimingFunction(name: .easeIn)
+            overlay.animator().alphaValue = 0
+        }, completionHandler: { [weak self] in
+            // `completionHandler` fires on the main thread but its
+            // closure type is nonisolated-Sendable in Swift 6 concurrency.
+            // Hop back to main actor explicitly for the UI teardown.
+            MainActor.assumeIsolated {
+                self?.finishExitMaximized(overlay: overlay, workspaceID: workspaceID, entryID: entryID)
+            }
+        })
+    }
+
+    private func finishExitMaximized(
+        overlay: MaximizedEntryOverlay,
+        workspaceID: Workspace.ID?,
+        entryID: WorkspaceEntry.ID?
+    ) {
+        overlay.removeFromSuperview()
+        maximizedOverlay = nil
+        maximizedEntryID = nil
+        maximizedWorkspaceID = nil
+
+        // Pull the pane views back into the originating container's
+        // SplitTreeView. We re-install the pane provider first
+        // (suspended during enterMaximized) so `setTree`'s recursive
+        // layout can look panes up again.
+        guard let workspaceID, let entryID,
+              let workspace = store.workspace(with: workspaceID),
+              let entry = workspace.entry(with: entryID),
+              let container = containersByWorkspace[workspaceID]?[entryID] else { return }
+        container.paneViewProvider = { [weak self] paneID in
+            self?.paneContentsByWorkspace[workspaceID]?[paneID]?.view
+        }
+        container.setTree(entry.splitTree)
+        if let paneID = workspace.activePaneID,
+           let content = paneContentsByWorkspace[workspaceID]?[paneID] {
+            content.makeFirstResponder()
+        }
+    }
+
+    /// Called whenever the store changes — keeps the maximized overlay
+    /// in sync with pane/split changes, and bails out cleanly if the
+    /// entry or its workspace disappeared.
+    fileprivate func refreshMaximizedOverlayIfNeeded() {
+        guard let overlay = maximizedOverlay,
+              let entryID = maximizedEntryID,
+              let workspaceID = maximizedWorkspaceID else { return }
+
+        // Leave maximized mode if the user moved away from the workspace,
+        // switched cards, or the entry is gone altogether.
+        guard store.activeWorkspaceID == workspaceID,
+              let workspace = store.workspace(with: workspaceID),
+              let entry = workspace.entry(with: entryID),
+              workspace.activeEntryID == entryID else {
+            exitMaximized()
+            return
+        }
+        overlay.splitTreeView.setTree(entry.splitTree)
     }
 
     /// Toggle the minimap's pinned state (⌘.). A pinned minimap stays open
@@ -1190,6 +1341,7 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
         if !minimapOverlay.isHidden {
             updateMinimapContent()
         }
+        refreshMaximizedOverlayIfNeeded()
     }
 
     private func ensureWorkspaceInfrastructure(for workspace: Workspace) {
