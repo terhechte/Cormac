@@ -142,6 +142,96 @@ private final class DesignSystemCatalogView: NSView {
         stackView.addArrangedSubview(row(name: "CormacSeparator.make", sample: CormacSeparator.make(width: 320)))
         stackView.addArrangedSubview(row(name: "NSView.applyCormacLayer", sample: makeLayerSample()))
         stackView.addArrangedSubview(row(name: "Status and kind dots", sample: makeDotSample()))
+
+        stackView.addArrangedSubview(sectionTitle("Indicators"))
+        stackView.addArrangedSubview(row(name: "CormacAccentDot", sample: makeAccentDotSample()))
+        stackView.addArrangedSubview(row(name: "CormacRunningIndicator", sample: CormacRunningIndicator()))
+        stackView.addArrangedSubview(row(name: "CormacLetterPill (idle)", sample: CormacLetterPill(letter: "a")))
+        stackView.addArrangedSubview(row(name: "CormacLetterPill (active)", sample: CormacLetterPill(letter: "B", state: .active)))
+        stackView.addArrangedSubview(row(name: "CormacLetterPill (pending)", sample: CormacLetterPill(letter: "c", state: .pending)))
+
+        stackView.addArrangedSubview(sectionTitle("Workspace tabs"))
+        stackView.addArrangedSubview(row(name: "CormacWorkspaceTabPill (active)", sample: makeTabPillSample(active: true)))
+        stackView.addArrangedSubview(row(name: "CormacWorkspaceTabPill (inactive, running)", sample: makeTabPillSample(active: false, running: true)))
+
+        stackView.addArrangedSubview(sectionTitle("Diff primitives"))
+        stackView.addArrangedSubview(row(name: "Diff added line", sample: makeDiffLineSample(.added, prefix: "+", text: "let foo = 42")))
+        stackView.addArrangedSubview(row(name: "Diff removed line", sample: makeDiffLineSample(.removed, prefix: "-", text: "let foo = 41")))
+        stackView.addArrangedSubview(row(name: "Diff context line", sample: makeDiffLineSample(.context, prefix: " ", text: "// surrounding code")))
+
+        stackView.addArrangedSubview(sectionTitle("Overlays"))
+        stackView.addArrangedSubview(row(name: "CormacKeyRecorderField (idle)", sample: makeKeyRecorderSample(recording: false)))
+        stackView.addArrangedSubview(row(name: "CormacKeyRecorderField (recording)", sample: makeKeyRecorderSample(recording: true)))
+        stackView.addArrangedSubview(row(name: "CormacHelpOverlay", sample: makeHelpOverlaySample()))
+    }
+
+    private func makeAccentDotSample() -> NSView {
+        let stack = NSStackView(views: [
+            CormacAccentDot(color: .systemGreen),
+            CormacAccentDot(color: .systemPurple, diameter: CormacDesign.Size.statusDot),
+            CormacAccentDot(color: .systemTeal, diameter: 12),
+        ])
+        stack.orientation = .horizontal
+        stack.alignment = .centerY
+        stack.spacing = CormacDesign.Spacing.medium
+        return stack
+    }
+
+    private func makeTabPillSample(active: Bool, running: Bool = false) -> NSView {
+        let pill = CormacWorkspaceTabPill()
+        pill.configure(.init(
+            title: active ? "Cormac" : "Notes",
+            count: 3,
+            accentColor: active ? .systemGreen : .systemPurple,
+            hasRunningProcess: running,
+            isActive: active
+        ))
+        return pill
+    }
+
+    private func makeDiffLineSample(_ kind: CormacDiffStyling.LineKind, prefix: String, text: String) -> NSView {
+        let row = NSView()
+        row.translatesAutoresizingMaskIntoConstraints = false
+        row.applyCormacLayer(backgroundColor: CormacDiffStyling.backgroundColor(for: kind))
+        let prefixLabel = NSTextField.cormacLabel(prefix, style: .monospaceBody, color: CormacDiffStyling.textColor(for: kind))
+        prefixLabel.translatesAutoresizingMaskIntoConstraints = false
+        let textLabel = NSTextField.cormacLabel(text, style: .monospaceBody, color: CormacDiffStyling.textColor(for: kind))
+        textLabel.translatesAutoresizingMaskIntoConstraints = false
+        row.addSubview(prefixLabel)
+        row.addSubview(textLabel)
+        NSLayoutConstraint.activate([
+            row.heightAnchor.constraint(equalToConstant: CormacDesign.Size.diffLineHeight),
+            row.widthAnchor.constraint(equalToConstant: 320),
+            prefixLabel.leadingAnchor.constraint(equalTo: row.leadingAnchor, constant: 12),
+            prefixLabel.centerYAnchor.constraint(equalTo: row.centerYAnchor),
+            textLabel.leadingAnchor.constraint(equalTo: prefixLabel.trailingAnchor, constant: 8),
+            textLabel.centerYAnchor.constraint(equalTo: row.centerYAnchor),
+        ])
+        return row
+    }
+
+    private func makeKeyRecorderSample(recording: Bool) -> NSView {
+        let field = CormacKeyRecorderField(frame: .zero)
+        field.translatesAutoresizingMaskIntoConstraints = false
+        field.label.stringValue = recording ? "Press a key…" : "⌘K"
+        field.setRecording(recording)
+        NSLayoutConstraint.activate([
+            field.widthAnchor.constraint(equalToConstant: 160),
+            field.heightAnchor.constraint(equalToConstant: 24),
+        ])
+        return field
+    }
+
+    private func makeHelpOverlaySample() -> NSView {
+        let overlay = CormacHelpOverlay(frame: .zero)
+        overlay.translatesAutoresizingMaskIntoConstraints = false
+        overlay.titleLabel.stringValue = "Vim shortcuts"
+        overlay.bodyLabel.stringValue = "j  next pane\nk  prev pane\nq  close card"
+        NSLayoutConstraint.activate([
+            overlay.widthAnchor.constraint(equalToConstant: 240),
+            overlay.heightAnchor.constraint(equalToConstant: 96),
+        ])
+        return overlay
     }
 
     private func makeTitleBlock() -> NSView {
@@ -402,6 +492,25 @@ private final class DesignSystemCatalogView: NSView {
             ("inactiveBorder", CormacDesign.Color.inactiveBorder),
             ("elevatedBorder", CormacDesign.Color.elevatedBorder),
             ("helpBackground", CormacDesign.Color.helpBackground),
+            ("runningIndicator", CormacDesign.Color.runningIndicator),
+            ("vimModeAccent", CormacDesign.Color.vimModeAccent),
+            ("pendingBorder", CormacDesign.Color.pendingBorder),
+            ("splitDividerBackground", CormacDesign.Color.splitDividerBackground),
+            ("minimapTileBackground", CormacDesign.Color.minimapTileBackground),
+            ("minimapLetterPillBackground", CormacDesign.Color.minimapLetterPillBackground),
+            ("minimapTileBorder", CormacDesign.Color.minimapTileBorder),
+            ("diffFileBackground", CormacDesign.Color.diffFileBackground),
+            ("diffFileHeaderBackground", CormacDesign.Color.diffFileHeaderBackground),
+            ("diffHunkHeaderBackground", CormacDesign.Color.diffHunkHeaderBackground),
+            ("diffAddedLineBackground", CormacDesign.Color.diffAddedLineBackground),
+            ("diffRemovedLineBackground", CormacDesign.Color.diffRemovedLineBackground),
+            ("diffContextLineBackground", CormacDesign.Color.diffContextLineBackground),
+            ("composerBackground", CormacDesign.Color.composerBackground),
+            ("composerPromptBackground", CormacDesign.Color.composerPromptBackground),
+            ("composerResponseBackground", CormacDesign.Color.composerResponseBackground),
+            ("quickTerminalBorder", CormacDesign.Color.quickTerminalBorder),
+            ("keyRecorderRecordingBackground", CormacDesign.Color.keyRecorderRecordingBackground),
+            ("keyRecorderIdleBackground", CormacDesign.Color.keyRecorderIdleBackground),
         ]
     }
 
@@ -424,6 +533,10 @@ private extension CormacLabelStyle {
             ("monospaceCaptionMedium", .monospaceCaptionMedium),
             ("monospaceCaptionSemibold", .monospaceCaptionSemibold),
             ("monospaceBody", .monospaceBody),
+            ("monospaceDigitCaption", .monospaceDigitCaption),
+            ("monospaceDigitSmall", .monospaceDigitSmall),
+            ("monospaceSmallBold", .monospaceSmallBold),
+            ("monospaceBodyBold", .monospaceBodyBold),
         ]
     }
 }

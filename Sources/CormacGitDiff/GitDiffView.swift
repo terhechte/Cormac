@@ -162,7 +162,7 @@ public final class GitDiffView: NSView {
     }
 
     private func configureField(_ field: NSTextField, placeholder: String) {
-        field.font = .systemFont(ofSize: 12)
+        field.applyCormacLabelStyle(.caption)
         field.placeholderString = placeholder
         field.bezelStyle = .roundedBezel
         field.focusRingType = .none
@@ -202,8 +202,7 @@ public final class GitDiffView: NSView {
 
         guard !displayedFiles.isEmpty else {
             let empty = NSTextField(labelWithString: allFiles.isEmpty ? "No unstaged changes." : "No files match the current filter.")
-            empty.font = .systemFont(ofSize: 13, weight: .medium)
-            empty.textColor = .secondaryLabelColor
+            empty.applyCormacLabelStyle(.bodyMedium, color: .secondaryLabelColor)
             empty.alignment = .center
             empty.translatesAutoresizingMaskIntoConstraints = false
             stackView.addArrangedSubview(empty)
@@ -231,20 +230,14 @@ public final class GitDiffView: NSView {
         outer.orientation = .vertical
         outer.alignment = .leading
         outer.spacing = 0
-        outer.wantsLayer = true
-        outer.layer?.backgroundColor = NSColor(calibratedWhite: 0.12, alpha: 1).cgColor
-        outer.layer?.borderColor = NSColor.separatorColor.withAlphaComponent(0.35).cgColor
-        outer.layer?.borderWidth = 1
-        outer.layer?.cornerRadius = 6
+        CormacDiffStyling.applyFileContainerStyle(outer)
 
         let header = NSView()
         header.translatesAutoresizingMaskIntoConstraints = false
-        header.wantsLayer = true
-        header.layer?.backgroundColor = NSColor(calibratedWhite: 0.16, alpha: 1).cgColor
+        CormacDiffStyling.applyFileHeaderStyle(header)
 
         let title = NSTextField(labelWithString: file.displayName)
-        title.font = .systemFont(ofSize: 12, weight: .semibold)
-        title.textColor = .labelColor
+        title.applyCormacLabelStyle(.captionMedium, color: .labelColor)
         title.lineBreakMode = .byTruncatingMiddle
 
         let stage = smallButton("Stage File", action: #selector(stageFilePressed(_:)))
@@ -261,7 +254,7 @@ public final class GitDiffView: NSView {
         headerStack.translatesAutoresizingMaskIntoConstraints = false
         header.addSubview(headerStack)
         NSLayoutConstraint.activate([
-            header.heightAnchor.constraint(equalToConstant: 34),
+            header.heightAnchor.constraint(equalToConstant: CormacDesign.Size.diffFileHeaderHeight),
             headerStack.leadingAnchor.constraint(equalTo: header.leadingAnchor, constant: 10),
             headerStack.trailingAnchor.constraint(equalTo: header.trailingAnchor, constant: -8),
             headerStack.centerYAnchor.constraint(equalTo: header.centerYAnchor),
@@ -291,12 +284,10 @@ public final class GitDiffView: NSView {
 
         let hunkHeader = NSView()
         hunkHeader.translatesAutoresizingMaskIntoConstraints = false
-        hunkHeader.wantsLayer = true
-        hunkHeader.layer?.backgroundColor = NSColor.systemBlue.withAlphaComponent(0.16).cgColor
+        CormacDiffStyling.applyHunkHeaderStyle(hunkHeader)
 
         let title = NSTextField(labelWithString: hunk.header)
-        title.font = .monospacedSystemFont(ofSize: 11, weight: .medium)
-        title.textColor = .secondaryLabelColor
+        title.applyCormacLabelStyle(.monospaceCaptionMedium, color: .secondaryLabelColor)
 
         let comment = smallButton("Comment", action: #selector(commentHunkPressed(_:)))
         let stage = smallButton("Stage", action: #selector(stageHunkPressed(_:)))
@@ -314,7 +305,7 @@ public final class GitDiffView: NSView {
         headerStack.translatesAutoresizingMaskIntoConstraints = false
         hunkHeader.addSubview(headerStack)
         NSLayoutConstraint.activate([
-            hunkHeader.heightAnchor.constraint(equalToConstant: 28),
+            hunkHeader.heightAnchor.constraint(equalToConstant: CormacDesign.Size.diffHunkHeaderHeight),
             headerStack.leadingAnchor.constraint(equalTo: hunkHeader.leadingAnchor, constant: 10),
             headerStack.trailingAnchor.constraint(equalTo: hunkHeader.trailingAnchor, constant: -8),
             headerStack.centerYAnchor.constraint(equalTo: hunkHeader.centerYAnchor),
@@ -333,18 +324,17 @@ public final class GitDiffView: NSView {
         let row = NSView()
         row.translatesAutoresizingMaskIntoConstraints = false
         row.wantsLayer = true
-        row.layer?.backgroundColor = color(for: line.type).cgColor
+        let kind = diffLineKind(for: line.type)
+        row.layer?.backgroundColor = CormacDiffStyling.backgroundColor(for: kind).cgColor
 
         let oldNumber = numberLabel(line.oldLineNumber)
         let newNumber = numberLabel(line.newLineNumber)
         let prefix = NSTextField(labelWithString: prefix(for: line.type))
-        prefix.font = .monospacedSystemFont(ofSize: 12, weight: .regular)
-        prefix.textColor = textColor(for: line.type)
+        prefix.applyCormacLabelStyle(.monospaceBody, color: CormacDiffStyling.textColor(for: kind))
         prefix.alignment = .center
 
         let content = NSTextField(labelWithString: line.content)
-        content.font = .monospacedSystemFont(ofSize: 12, weight: .regular)
-        content.textColor = textColor(for: line.type)
+        content.applyCormacLabelStyle(.monospaceBody, color: CormacDiffStyling.textColor(for: kind))
         content.lineBreakMode = .byClipping
         content.maximumNumberOfLines = 1
 
@@ -373,7 +363,7 @@ public final class GitDiffView: NSView {
         row.addSubview(stack)
 
         NSLayoutConstraint.activate([
-            row.heightAnchor.constraint(equalToConstant: 24),
+            row.heightAnchor.constraint(equalToConstant: CormacDesign.Size.diffLineHeight),
             stack.leadingAnchor.constraint(equalTo: row.leadingAnchor),
             stack.trailingAnchor.constraint(equalTo: row.trailingAnchor, constant: -8),
             stack.centerYAnchor.constraint(equalTo: row.centerYAnchor),
@@ -386,8 +376,7 @@ public final class GitDiffView: NSView {
         content.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
 
         if comments[location(file: file, hunk: hunk, line: line)] != nil {
-            row.layer?.borderColor = NSColor.systemYellow.withAlphaComponent(0.8).cgColor
-            row.layer?.borderWidth = 1
+            CormacDiffStyling.applyCommentIndicator(row)
         }
 
         selectionViews[DiffSelectionItem.line(fileIndex, hunkIndex, lineIndex).id] = row
@@ -396,8 +385,7 @@ public final class GitDiffView: NSView {
 
     private func paddedLabel(_ string: String, color: NSColor) -> NSView {
         let label = NSTextField(labelWithString: string)
-        label.font = .systemFont(ofSize: 12)
-        label.textColor = color
+        label.applyCormacLabelStyle(.caption, color: color)
         let container = NSView()
         container.translatesAutoresizingMaskIntoConstraints = false
         label.translatesAutoresizingMaskIntoConstraints = false
@@ -784,13 +772,7 @@ public final class GitDiffView: NSView {
     }
 
     private func numberLabel(_ value: Int?) -> NSTextField {
-        let label = NSTextField(labelWithString: value.map(String.init) ?? "")
-        label.font = .monospacedDigitSystemFont(ofSize: 11, weight: .regular)
-        label.textColor = .tertiaryLabelColor
-        label.alignment = .right
-        label.wantsLayer = true
-        label.layer?.backgroundColor = NSColor.black.withAlphaComponent(0.18).cgColor
-        return label
+        CormacDiffStyling.lineNumberLabel(value)
     }
 
     private func prefix(for type: DiffLine.LineType) -> String {
@@ -801,25 +783,11 @@ public final class GitDiffView: NSView {
         }
     }
 
-    private func color(for type: DiffLine.LineType) -> NSColor {
+    private func diffLineKind(for type: DiffLine.LineType) -> CormacDiffStyling.LineKind {
         switch type {
-        case .added:
-            return NSColor.systemGreen.withAlphaComponent(0.16)
-        case .removed:
-            return NSColor.systemRed.withAlphaComponent(0.17)
-        case .context:
-            return NSColor(calibratedWhite: 0.10, alpha: 1)
-        }
-    }
-
-    private func textColor(for type: DiffLine.LineType) -> NSColor {
-        switch type {
-        case .added:
-            return NSColor(calibratedRed: 0.70, green: 0.95, blue: 0.76, alpha: 1)
-        case .removed:
-            return NSColor(calibratedRed: 1.0, green: 0.72, blue: 0.70, alpha: 1)
-        case .context:
-            return .labelColor
+        case .added: return .added
+        case .removed: return .removed
+        case .context: return .context
         }
     }
 }

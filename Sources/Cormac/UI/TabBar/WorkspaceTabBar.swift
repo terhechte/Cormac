@@ -43,6 +43,7 @@ final class WorkspaceTabBarView: NSView {
 
         addButton.bezelStyle = .texturedRounded
         addButton.font = .systemFont(ofSize: 16, weight: .semibold)
+        addButton.focusRingType = .none
         addButton.target = self
         addButton.action = #selector(handleCreateWorkspace)
         addButton.translatesAutoresizingMaskIntoConstraints = false
@@ -203,12 +204,12 @@ private final class WorkspaceTabView: NSView {
             contentStack.trailingAnchor.constraint(equalTo: trailingAnchor),
             contentStack.topAnchor.constraint(equalTo: topAnchor),
             contentStack.bottomAnchor.constraint(equalTo: bottomAnchor),
-            accentDot.widthAnchor.constraint(equalToConstant: 8),
-            accentDot.heightAnchor.constraint(equalToConstant: 8),
-            runningDot.widthAnchor.constraint(equalToConstant: 6),
-            runningDot.heightAnchor.constraint(equalToConstant: 6),
+            accentDot.widthAnchor.constraint(equalToConstant: CormacDesign.Size.kindDot),
+            accentDot.heightAnchor.constraint(equalToConstant: CormacDesign.Size.kindDot),
+            runningDot.widthAnchor.constraint(equalToConstant: CormacDesign.Size.statusDot),
+            runningDot.heightAnchor.constraint(equalToConstant: CormacDesign.Size.statusDot),
             closeButton.widthAnchor.constraint(equalToConstant: 18),
-            heightAnchor.constraint(equalToConstant: 26),
+            heightAnchor.constraint(equalToConstant: CormacDesign.Size.workspaceTabHeight),
             widthAnchor.constraint(lessThanOrEqualToConstant: 200),
         ])
     }

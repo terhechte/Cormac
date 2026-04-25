@@ -3,7 +3,7 @@ import CormacDesignSystem
 
 @MainActor
 final class SplitDividerView: NSView {
-    static let thickness: CGFloat = 4
+    static let thickness: CGFloat = CormacDesign.Size.splitDividerThickness
 
     let axis: SplitAxis
     var onDrag: ((CGFloat) -> Void)?
@@ -13,7 +13,7 @@ final class SplitDividerView: NSView {
     init(axis: SplitAxis) {
         self.axis = axis
         super.init(frame: .zero)
-        applyCormacLayer(backgroundColor: NSColor.black.withAlphaComponent(0.55))
+        applyCormacLayer(backgroundColor: CormacDesign.Color.splitDividerBackground)
     }
 
     required init?(coder: NSCoder) {

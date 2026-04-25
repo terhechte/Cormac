@@ -218,7 +218,7 @@ final class ImageContent: NSObject, WorkspaceEntryContent {
             scrollView.allowsMagnification = true
             scrollView.minMagnification = 0.05
             scrollView.maxMagnification = 20
-            scrollView.backgroundColor = NSColor(calibratedWhite: 0.08, alpha: 1.0)
+            scrollView.backgroundColor = CormacDesign.Color.stripBackground
             scrollView.drawsBackground = true
             scrollView.translatesAutoresizingMaskIntoConstraints = false
             contentHost.addSubview(scrollView)

@@ -1,0 +1,228 @@
+import SwiftUI
+
+/// Public file-scope alias so the inner `CormacDesign.SwiftUI.Colors`
+/// enum can refer to the framework `SwiftUI.Color` type without the
+/// outer namespace shadowing the lookup.
+public typealias CormacUIColor = SwiftUI.Color
+
+public extension CormacDesign {
+    /// SwiftUI-side mirror of the AppKit tokens. Each accessor returns the
+    /// SwiftUI-native type (`Color`, `CGFloat`, `Font`) so SwiftUI consumers
+    /// don't need to bridge from `NSColor`. Values are sourced from the
+    /// AppKit tokens; the two namespaces are guaranteed to stay in sync.
+    ///
+    /// Inner namespaces use plural names (`Colors`, `Radii`, etc.) so they
+    /// don't shadow framework type names while we are nested under the
+    /// outer `SwiftUI` enum.
+    enum SwiftUI {
+        public enum Colors {
+            public static var appBackground: CormacUIColor { CormacUIColor(nsColor: CormacDesign.Color.appBackground) }
+            public static var stripBackground: CormacUIColor { CormacUIColor(nsColor: CormacDesign.Color.stripBackground) }
+            public static var cardBackground: CormacUIColor { CormacUIColor(nsColor: CormacDesign.Color.cardBackground) }
+            public static var headerBackground: CormacUIColor { CormacUIColor(nsColor: CormacDesign.Color.headerBackground) }
+            public static var floatingChromeBackground: CormacUIColor { CormacUIColor(nsColor: CormacDesign.Color.floatingChromeBackground) }
+            public static var overlayScrim: CormacUIColor { CormacUIColor(nsColor: CormacDesign.Color.overlayScrim) }
+            public static var conversationBackground: CormacUIColor { CormacUIColor(red: 0.0, green: 0.0, blue: 0.0) }
+            public static var conversationPanel: CormacUIColor { CormacUIColor(red: 0.0706, green: 0.0706, blue: 0.0706) }
+            public static var conversationUserBubble: CormacUIColor { CormacUIColor(red: 0.102, green: 0.102, blue: 0.102) }
+            public static var conversationAccent: CormacUIColor { CormacUIColor(red: 0.961, green: 0.961, blue: 0.961) }
+        }
+
+        public enum Spacings {
+            public static let small: CGFloat = CormacDesign.Spacing.medium
+            public static let medium: CGFloat = CormacDesign.Spacing.panelInset
+            public static let large: CGFloat = CormacDesign.Spacing.settingsInset
+        }
+
+        public enum Radii {
+            public static let small: CGFloat = CormacDesign.Radius.small
+            public static let medium: CGFloat = CormacDesign.Radius.bubble
+            public static let large: CGFloat = CormacDesign.Radius.largeBubble
+        }
+
+        public enum TypographySizes {
+            public static let body: CGFloat = 14
+            public static let caption: CGFloat = 12
+        }
+
+        public static let hairlineOpacity: Double = CormacDesign.Opacity.hairline
+        public static let transitionDuration: Double = CormacDesign.Duration.transition
+    }
+}
+
+/// SwiftUI hex initializer for designer-provided palette colors. Accepts
+/// 3-, 6-, or 8-digit hex strings (with or without a leading `#`).
+public extension Color {
+    init(cormacHex hex: String) {
+        let trimmed = hex.trimmingCharacters(in: CharacterSet.alphanumerics.inverted)
+        var int: UInt64 = 0
+        Scanner(string: trimmed).scanHexInt64(&int)
+
+        let alpha, red, green, blue: UInt64
+        switch trimmed.count {
+        case 3:
+            (alpha, red, green, blue) = (255, (int >> 8) * 17, (int >> 4 & 0xF) * 17, (int & 0xF) * 17)
+        case 6:
+            (alpha, red, green, blue) = (255, int >> 16, int >> 8 & 0xFF, int & 0xFF)
+        case 8:
+            (alpha, red, green, blue) = (int >> 24, int >> 16 & 0xFF, int >> 8 & 0xFF, int & 0xFF)
+        default:
+            (alpha, red, green, blue) = (255, 0, 0, 0)
+        }
+
+        self.init(
+            .sRGB,
+            red: Double(red) / 255,
+            green: Double(green) / 255,
+            blue: Double(blue) / 255,
+            opacity: Double(alpha) / 255
+        )
+    }
+}
+
+// MARK: - Conversation token bridge
+
+/// Token bag for the ConversationView surface. Backed by
+/// `CormacDesign.SwiftUI`; exists so the conversation-shaped UI keeps the
+/// `tokens.typography.bodySize` / `tokens.palette.panelHex` shape it has
+/// today while consuming a single source of truth.
+public struct ConversationDesignTokens: Hashable, Sendable {
+    public struct Typography: Hashable, Sendable {
+        public var bodySize: CGFloat
+        public var captionSize: CGFloat
+
+        public init(
+            bodySize: CGFloat = CormacDesign.SwiftUI.TypographySizes.body,
+            captionSize: CGFloat = CormacDesign.SwiftUI.TypographySizes.caption
+        ) {
+            self.bodySize = bodySize
+            self.captionSize = captionSize
+        }
+    }
+
+    public struct Spacing: Hashable, Sendable {
+        public var small: CGFloat
+        public var medium: CGFloat
+        public var large: CGFloat
+
+        public init(
+            small: CGFloat = CormacDesign.SwiftUI.Spacings.small,
+            medium: CGFloat = CormacDesign.SwiftUI.Spacings.medium,
+            large: CGFloat = CormacDesign.SwiftUI.Spacings.large
+        ) {
+            self.small = small
+            self.medium = medium
+            self.large = large
+        }
+    }
+
+    public struct Radius: Hashable, Sendable {
+        public var small: CGFloat
+        public var medium: CGFloat
+        public var large: CGFloat
+
+        public init(
+            small: CGFloat = CormacDesign.SwiftUI.Radii.small,
+            medium: CGFloat = CormacDesign.SwiftUI.Radii.medium,
+            large: CGFloat = CormacDesign.SwiftUI.Radii.large
+        ) {
+            self.small = small
+            self.medium = medium
+            self.large = large
+        }
+    }
+
+    public struct Palette: Hashable, Sendable {
+        public var accentHex: String
+        public var backgroundHex: String
+        public var panelHex: String
+        public var userBubbleHex: String
+
+        public init(
+            accentHex: String = "#F5F5F5",
+            backgroundHex: String = "#000000",
+            panelHex: String = "#121212",
+            userBubbleHex: String = "#1A1A1A"
+        ) {
+            self.accentHex = accentHex
+            self.backgroundHex = backgroundHex
+            self.panelHex = panelHex
+            self.userBubbleHex = userBubbleHex
+        }
+    }
+
+    public var typography: Typography
+    public var spacing: Spacing
+    public var radius: Radius
+    public var palette: Palette
+    public var hairlineOpacity: Double
+    public var transitionDuration: Double
+
+    public init(
+        typography: Typography = Typography(),
+        spacing: Spacing = Spacing(),
+        radius: Radius = Radius(),
+        palette: Palette = Palette(),
+        hairlineOpacity: Double = CormacDesign.SwiftUI.hairlineOpacity,
+        transitionDuration: Double = CormacDesign.SwiftUI.transitionDuration
+    ) {
+        self.typography = typography
+        self.spacing = spacing
+        self.radius = radius
+        self.palette = palette
+        self.hairlineOpacity = hairlineOpacity
+        self.transitionDuration = transitionDuration
+    }
+
+    public static let systemLight = ConversationDesignTokens(
+        palette: Palette(
+            accentHex: "#111111",
+            backgroundHex: "#F9F9F9",
+            panelHex: "#FFFFFF",
+            userBubbleHex: "#111111"
+        )
+    )
+
+    public static let systemDark = ConversationDesignTokens()
+}
+
+private struct ConversationDesignTokensKey: EnvironmentKey {
+    static let defaultValue = ConversationDesignTokens.systemDark
+}
+
+public extension EnvironmentValues {
+    var conversationDesignTokens: ConversationDesignTokens {
+        get { self[ConversationDesignTokensKey.self] }
+        set { self[ConversationDesignTokensKey.self] = newValue }
+    }
+}
+
+public extension View {
+    func conversationDesignTokens(_ tokens: ConversationDesignTokens) -> some View {
+        environment(\.conversationDesignTokens, tokens)
+    }
+
+    func conversationAdaptiveDesignTokens() -> some View {
+        modifier(AdaptiveConversationDesignTokensModifier())
+    }
+}
+
+private struct AdaptiveConversationDesignTokensModifier: ViewModifier {
+    @Environment(\.colorScheme) private var colorScheme
+
+    func body(content: Content) -> some View {
+        content
+            .environment(
+                \.conversationDesignTokens,
+                colorScheme == .dark ? .systemDark : .systemLight
+            )
+    }
+}
+
+/// Backwards-compatible alias used by the conversation surface for hex
+/// palette colors. Bridges to the unified `Color(cormacHex:)` initializer.
+public extension Color {
+    init(conversationHex hex: String) {
+        self.init(cormacHex: hex)
+    }
+}

@@ -1,5 +1,6 @@
 import AppKit
 import CormacACP
+import CormacDesignSystem
 import CormacGitDiff
 import CormacVimBindings
 import Foundation
@@ -1804,7 +1805,7 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
         rootContentView.autoresizingMask = [.width, .height]
         rootContentView.frame = window.frame
         rootContentView.wantsLayer = true
-        rootContentView.layer?.backgroundColor = NSColor(calibratedWhite: 0.07, alpha: 1.0).cgColor
+        rootContentView.layer?.backgroundColor = CormacDesign.Color.appBackground.cgColor
         window.contentView = rootContentView
 
         tabBarView.translatesAutoresizingMaskIntoConstraints = false
@@ -1812,7 +1813,7 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
 
         workspaceViewport.translatesAutoresizingMaskIntoConstraints = false
         workspaceViewport.wantsLayer = true
-        workspaceViewport.layer?.backgroundColor = NSColor(calibratedWhite: 0.07, alpha: 1.0).cgColor
+        workspaceViewport.layer?.backgroundColor = CormacDesign.Color.appBackground.cgColor
         rootContentView.addSubview(workspaceViewport)
 
         let constraints = [

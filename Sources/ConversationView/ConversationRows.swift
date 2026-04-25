@@ -1,3 +1,4 @@
+import CormacDesignSystem
 import SwiftUI
 
 struct MessageRow: View {

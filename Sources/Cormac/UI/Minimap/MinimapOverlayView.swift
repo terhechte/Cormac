@@ -1,4 +1,5 @@
 import AppKit
+import CormacDesignSystem
 
 /// Compact snapshot of the workspace's entries, floating along the bottom of
 /// the workspace viewport. Each tile is a miniature of its entry's split
@@ -20,7 +21,7 @@ final class MinimapOverlayView: NSView {
     /// Target per-tile width when the workspace has room for everyone.
     /// Tiles shrink below this when there are more cards than fit; they
     /// never grow larger.
-    static let targetTileWidth: CGFloat = 210
+    static let targetTileWidth: CGFloat = CormacDesign.Size.minimapTileWidth
     static let tileSpacing: CGFloat = 10
     static let horizontalInset: CGFloat = 10
 
@@ -62,14 +63,14 @@ final class MinimapOverlayView: NSView {
 
     private func setupViews() {
         wantsLayer = true
-        layer?.cornerRadius = 10
+        layer?.cornerRadius = CormacDesign.Radius.medium
         layer?.masksToBounds = false
         layer?.borderWidth = 1
         layer?.borderColor = NSColor.white.withAlphaComponent(0.06).cgColor
 
         let backgroundContainer = NSView()
         backgroundContainer.wantsLayer = true
-        backgroundContainer.layer?.cornerRadius = 10
+        backgroundContainer.layer?.cornerRadius = CormacDesign.Radius.medium
         backgroundContainer.layer?.masksToBounds = true
         backgroundContainer.translatesAutoresizingMaskIntoConstraints = false
         addSubview(backgroundContainer)
@@ -246,12 +247,13 @@ final class MinimapTileView: NSView {
     private func setupViews() {
         wantsLayer = true
 
-        cardBody.wantsLayer = true
-        cardBody.layer?.cornerRadius = 7
-        cardBody.layer?.masksToBounds = true
-        cardBody.layer?.backgroundColor = NSColor(calibratedWhite: 0.16, alpha: 0.85).cgColor
-        cardBody.layer?.borderWidth = 1
-        cardBody.layer?.borderColor = Self.inactiveBorderColor.cgColor
+        cardBody.applyCormacLayer(
+            backgroundColor: CormacDesign.Color.minimapTileBackground,
+            cornerRadius: CormacDesign.Radius.tile,
+            borderColor: Self.inactiveBorderColor,
+            borderWidth: 1,
+            masksToBounds: true
+        )
         cardBody.translatesAutoresizingMaskIntoConstraints = false
         addSubview(cardBody)
 
@@ -265,16 +267,16 @@ final class MinimapTileView: NSView {
 
         // Letter pill floats above the card body, centered horizontally,
         // straddling the top edge like the mockup.
-        letterPill.wantsLayer = true
-        letterPill.layer?.cornerRadius = 9
-        letterPill.layer?.backgroundColor = NSColor.black.withAlphaComponent(0.78).cgColor
-        letterPill.layer?.borderWidth = 1
-        letterPill.layer?.borderColor = NSColor.white.withAlphaComponent(0.12).cgColor
+        letterPill.applyCormacLayer(
+            backgroundColor: CormacDesign.Color.minimapLetterPillBackground,
+            cornerRadius: CormacDesign.Radius.pill,
+            borderColor: CormacDesign.Color.minimapTileBorder,
+            borderWidth: 1
+        )
         letterPill.translatesAutoresizingMaskIntoConstraints = false
         addSubview(letterPill, positioned: .above, relativeTo: cardBody)
 
-        letterLabel.font = NSFont.monospacedSystemFont(ofSize: 12, weight: .bold)
-        letterLabel.textColor = .secondaryLabelColor
+        letterLabel.applyCormacLabelStyle(.monospaceBodyBold, color: .secondaryLabelColor)
         letterLabel.alignment = .center
         letterLabel.translatesAutoresizingMaskIntoConstraints = false
         letterPill.addSubview(letterLabel)
@@ -288,7 +290,7 @@ final class MinimapTileView: NSView {
             kindBar.leadingAnchor.constraint(equalTo: cardBody.leadingAnchor),
             kindBar.trailingAnchor.constraint(equalTo: cardBody.trailingAnchor),
             kindBar.topAnchor.constraint(equalTo: cardBody.topAnchor),
-            kindBar.heightAnchor.constraint(equalToConstant: 3),
+            kindBar.heightAnchor.constraint(equalToConstant: CormacDesign.Size.minimapKindBarHeight),
 
             bodyContainer.leadingAnchor.constraint(equalTo: cardBody.leadingAnchor, constant: 4),
             bodyContainer.trailingAnchor.constraint(equalTo: cardBody.trailingAnchor, constant: -4),
@@ -297,8 +299,8 @@ final class MinimapTileView: NSView {
 
             letterPill.centerXAnchor.constraint(equalTo: centerXAnchor),
             letterPill.topAnchor.constraint(equalTo: topAnchor),
-            letterPill.widthAnchor.constraint(greaterThanOrEqualToConstant: 22),
-            letterPill.heightAnchor.constraint(equalToConstant: 18),
+            letterPill.widthAnchor.constraint(greaterThanOrEqualToConstant: CormacDesign.Size.letterPillMinWidth),
+            letterPill.heightAnchor.constraint(equalToConstant: CormacDesign.Size.letterPillHeight),
 
             letterLabel.leadingAnchor.constraint(equalTo: letterPill.leadingAnchor, constant: 6),
             letterLabel.trailingAnchor.constraint(equalTo: letterPill.trailingAnchor, constant: -6),
@@ -441,7 +443,7 @@ final class MinimapTileView: NSView {
             cardBody.layer?.borderColor = Self.inactiveBorderColor.cgColor
             cardBody.layer?.borderWidth = 1
             letterLabel.textColor = .secondaryLabelColor
-            letterPill.layer?.borderColor = NSColor.white.withAlphaComponent(0.12).cgColor
+            letterPill.layer?.borderColor = CormacDesign.Color.minimapTileBorder.cgColor
         }
     }
 
@@ -455,10 +457,10 @@ final class MinimapTileView: NSView {
 
     // MARK: - Palette
 
-    private static let inactiveBorderColor = NSColor.white.withAlphaComponent(0.12)
-    private static let activeBorderColor = NSColor.systemGreen
-    private static let activeLetterColor = NSColor.systemYellow
-    private static let pendingBorderColor = NSColor.systemCyan
+    private static let inactiveBorderColor = CormacDesign.Color.minimapTileBorder
+    private static let activeBorderColor = CormacDesign.Color.runningIndicator
+    private static let activeLetterColor = CormacDesign.Color.vimModeAccent
+    private static let pendingBorderColor = CormacDesign.Color.pendingBorder
 
     private static func color(for kind: EntryKind) -> NSColor {
         switch kind {
@@ -494,7 +496,7 @@ private final class SplitBorderedContainer: NSView {
         layer?.sublayers?.removeAll { $0.name == "split.divider" }
         let border = CALayer()
         border.name = "split.divider"
-        border.backgroundColor = NSColor.white.withAlphaComponent(0.25).cgColor
+        border.backgroundColor = CormacDesign.Color.minimapInternalDivider.cgColor
         switch axis {
         case .horizontal:
             border.frame = NSRect(x: 0, y: 2, width: 1, height: bounds.height - 4)
@@ -517,14 +519,13 @@ private final class PaneLabelView: NSView {
         super.init(frame: .zero)
         wantsLayer = true
 
-        titleLabel.font = NSFont.monospacedSystemFont(ofSize: 10, weight: .regular)
+        titleLabel.applyCormacLabelStyle(.monospaceCaption)
         titleLabel.lineBreakMode = .byTruncatingTail
         titleLabel.maximumNumberOfLines = 1
         titleLabel.translatesAutoresizingMaskIntoConstraints = false
         addSubview(titleLabel)
 
-        digitBadge.font = NSFont.monospacedSystemFont(ofSize: 11, weight: .bold)
-        digitBadge.textColor = .systemCyan
+        digitBadge.applyCormacLabelStyle(.monospaceSmallBold, color: CormacDesign.Color.pendingBorder)
         digitBadge.alignment = .right
         digitBadge.stringValue = info.digit ?? ""
         digitBadge.isHidden = info.digit == nil
@@ -554,12 +555,11 @@ private final class PaneLabelView: NSView {
         // while a foreground command is running, so `isAlive` is really
         // "a command is running," not "the shell is up").
         if info.isActivePane {
-            titleLabel.textColor = .systemYellow
-            titleLabel.font = NSFont.monospacedSystemFont(ofSize: 10, weight: .semibold)
+            titleLabel.applyCormacLabelStyle(.monospaceCaptionSemibold, color: CormacDesign.Color.vimModeAccent)
         } else if !info.isAlive {
             titleLabel.textColor = .tertiaryLabelColor
         } else {
-            titleLabel.textColor = NSColor.white.withAlphaComponent(0.55)
+            titleLabel.textColor = CormacDesign.Color.minimapPaneIdleText
         }
     }
 

@@ -1,4 +1,5 @@
 import AppKit
+import CormacDesignSystem
 
 /// Text-field-shaped control that captures a single keyboard chord.
 ///
@@ -21,7 +22,7 @@ final class KeyRecorderView: NSView {
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
         wantsLayer = true
-        layer?.cornerRadius = 5
+        layer?.cornerRadius = CormacDesign.Radius.control
         layer?.borderWidth = 1
         updateAppearance()
 
@@ -125,7 +126,11 @@ final class KeyRecorderView: NSView {
     }
 
     override func drawFocusRingMask() {
-        NSBezierPath(roundedRect: bounds, xRadius: 5, yRadius: 5).fill()
+        NSBezierPath(
+            roundedRect: bounds,
+            xRadius: CormacDesign.Radius.control,
+            yRadius: CormacDesign.Radius.control
+        ).fill()
     }
 
     override var focusRingMaskBounds: NSRect { bounds }
@@ -142,10 +147,10 @@ final class KeyRecorderView: NSView {
 
     private func updateAppearance() {
         if isRecording {
-            layer?.backgroundColor = NSColor.selectedControlColor.withAlphaComponent(0.3).cgColor
+            layer?.backgroundColor = CormacDesign.Color.keyRecorderRecordingBackground.cgColor
             layer?.borderColor = NSColor.controlAccentColor.cgColor
         } else {
-            layer?.backgroundColor = NSColor.textBackgroundColor.withAlphaComponent(0.5).cgColor
+            layer?.backgroundColor = CormacDesign.Color.keyRecorderIdleBackground.cgColor
             layer?.borderColor = NSColor.separatorColor.cgColor
         }
     }

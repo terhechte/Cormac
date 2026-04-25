@@ -8,7 +8,7 @@ import GhosttyKit
 /// continuously during drag so the controller can relayout live).
 @MainActor
 final class QuickTerminalPanel: NSView {
-    static let handleHeight: CGFloat = 6
+    static let handleHeight: CGFloat = CormacQuickTerminalStyling.handleHeight
 
     private let handleView = QuickTerminalResizeHandle(frame: .zero)
     private let closeButton = NSButton()
@@ -24,11 +24,7 @@ final class QuickTerminalPanel: NSView {
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
-        applyCormacLayer(
-            backgroundColor: CormacDesign.Color.cardBackground,
-            borderColor: NSColor.separatorColor.withAlphaComponent(0.35),
-            borderWidth: 1
-        )
+        CormacQuickTerminalStyling.applyPanelStyle(self)
 
         handleView.translatesAutoresizingMaskIntoConstraints = false
         handleView.heightProvider = { [weak self] in self?.bounds.height ?? 0 }

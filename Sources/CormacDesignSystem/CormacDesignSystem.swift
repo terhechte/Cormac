@@ -45,6 +45,134 @@ public enum CormacDesign {
         public static var helpBackground: NSColor {
             NSColor(calibratedWhite: 0.04, alpha: 0.92)
         }
+
+        // MARK: - Diff palette
+
+        public static var diffFileBackground: NSColor {
+            NSColor(calibratedWhite: 0.12, alpha: 1)
+        }
+
+        public static var diffFileHeaderBackground: NSColor {
+            NSColor(calibratedWhite: 0.16, alpha: 1)
+        }
+
+        public static var diffHunkHeaderBackground: NSColor {
+            NSColor.systemBlue.withAlphaComponent(0.16)
+        }
+
+        public static var diffContextLineBackground: NSColor {
+            NSColor(calibratedWhite: 0.10, alpha: 1)
+        }
+
+        public static var diffAddedLineBackground: NSColor {
+            NSColor.systemGreen.withAlphaComponent(0.16)
+        }
+
+        public static var diffAddedLineForeground: NSColor {
+            NSColor(calibratedRed: 0.70, green: 0.95, blue: 0.76, alpha: 1)
+        }
+
+        public static var diffRemovedLineBackground: NSColor {
+            NSColor.systemRed.withAlphaComponent(0.17)
+        }
+
+        public static var diffRemovedLineForeground: NSColor {
+            NSColor(calibratedRed: 1.0, green: 0.72, blue: 0.70, alpha: 1)
+        }
+
+        public static var diffLineNumberBackground: NSColor {
+            NSColor.black.withAlphaComponent(0.18)
+        }
+
+        public static var diffCommentIndicator: NSColor {
+            NSColor.systemYellow.withAlphaComponent(0.8)
+        }
+
+        // MARK: - Strip / split chrome
+
+        public static var splitDividerBackground: NSColor {
+            NSColor.black.withAlphaComponent(0.55)
+        }
+
+        public static var quickTerminalBorder: NSColor {
+            NSColor.separatorColor.withAlphaComponent(0.35)
+        }
+
+        // MARK: - Minimap palette
+
+        public static var minimapTileBackground: NSColor {
+            NSColor(calibratedWhite: 0.16, alpha: 0.85)
+        }
+
+        public static var minimapTileBorder: NSColor {
+            NSColor.white.withAlphaComponent(0.12)
+        }
+
+        public static var minimapLetterPillBackground: NSColor {
+            NSColor.black.withAlphaComponent(0.78)
+        }
+
+        public static var minimapInternalDivider: NSColor {
+            NSColor.white.withAlphaComponent(0.25)
+        }
+
+        public static var minimapPaneIdleText: NSColor {
+            NSColor.white.withAlphaComponent(0.55)
+        }
+
+        public static var pendingBorder: NSColor {
+            .systemCyan
+        }
+
+        // MARK: - Status / running indicators
+
+        public static var runningIndicator: NSColor {
+            .systemGreen
+        }
+
+        public static var vimModeAccent: NSColor {
+            .systemYellow
+        }
+
+        // MARK: - Composer chrome
+
+        public static var composerBorder: NSColor {
+            NSColor.separatorColor.withAlphaComponent(0.65)
+        }
+
+        public static var composerBackground: NSColor {
+            NSColor.windowBackgroundColor.withAlphaComponent(0.92)
+        }
+
+        public static var composerPromptBackground: NSColor {
+            NSColor.textBackgroundColor.withAlphaComponent(0.28)
+        }
+
+        public static var composerPromptBorder: NSColor {
+            NSColor.separatorColor.withAlphaComponent(0.5)
+        }
+
+        public static var composerResponseBackground: NSColor {
+            NSColor.controlBackgroundColor.withAlphaComponent(0.78)
+        }
+
+        // MARK: - Key recorder
+
+        public static var keyRecorderRecordingBackground: NSColor {
+            NSColor.selectedControlColor.withAlphaComponent(0.3)
+        }
+
+        public static var keyRecorderIdleBackground: NSColor {
+            NSColor.textBackgroundColor.withAlphaComponent(0.5)
+        }
+    }
+
+    public enum Opacity {
+        public static let hairline: Double = 0.10
+    }
+
+    public enum Duration {
+        public static let transition: Double = 0.22
     }
 
     public enum Radius {
@@ -53,6 +181,10 @@ public enum CormacDesign {
         public static let medium: CGFloat = 10
         public static let overlay: CGFloat = 12
         public static let composer: CGFloat = 18
+        public static let pill: CGFloat = 9
+        public static let tile: CGFloat = 7
+        public static let bubble: CGFloat = 14
+        public static let largeBubble: CGFloat = 22
     }
 
     public enum Spacing {
@@ -72,6 +204,18 @@ public enum CormacDesign {
         public static let overlaySearchHeight: CGFloat = 32
         public static let statusDot: CGFloat = 6
         public static let kindDot: CGFloat = 8
+
+        public static let entryHeaderHeight: CGFloat = 28
+        public static let workspaceTabHeight: CGFloat = 26
+        public static let diffFileHeaderHeight: CGFloat = 34
+        public static let diffHunkHeaderHeight: CGFloat = 28
+        public static let diffLineHeight: CGFloat = 24
+        public static let splitDividerThickness: CGFloat = 4
+        public static let internalDividerThickness: CGFloat = 1
+        public static let minimapTileWidth: CGFloat = 210
+        public static let minimapKindBarHeight: CGFloat = 3
+        public static let letterPillHeight: CGFloat = 18
+        public static let letterPillMinWidth: CGFloat = 22
     }
 }
 
@@ -89,6 +233,10 @@ public enum CormacLabelStyle {
     case monospaceCaptionMedium
     case monospaceCaptionSemibold
     case monospaceBody
+    case monospaceDigitCaption
+    case monospaceDigitSmall
+    case monospaceSmallBold
+    case monospaceBodyBold
 
     public var font: NSFont {
         switch self {
@@ -118,6 +266,14 @@ public enum CormacLabelStyle {
             return .monospacedSystemFont(ofSize: 10, weight: .semibold)
         case .monospaceBody:
             return .monospacedSystemFont(ofSize: 12, weight: .regular)
+        case .monospaceDigitCaption:
+            return .monospacedDigitSystemFont(ofSize: 10, weight: .regular)
+        case .monospaceDigitSmall:
+            return .monospacedDigitSystemFont(ofSize: 11, weight: .regular)
+        case .monospaceSmallBold:
+            return .monospacedSystemFont(ofSize: 11, weight: .bold)
+        case .monospaceBodyBold:
+            return .monospacedSystemFont(ofSize: 12, weight: .bold)
         }
     }
 }

@@ -83,6 +83,7 @@ let package = Package(
         .target(
             name: "ConversationView",
             dependencies: [
+                "CormacDesignSystem",
                 .product(name: "MarkdownUI", package: "swift-markdown-ui"),
             ]
         ),

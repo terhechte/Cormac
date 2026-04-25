@@ -1,5 +1,6 @@
 import AppKit
 import CormacAI
+import CormacDesignSystem
 
 @MainActor
 final class TerminalCommandComposerController: NSObject {
@@ -98,10 +99,10 @@ final class TerminalCommandComposerController: NSObject {
 
     private func setupViews() {
         contentView.wantsLayer = true
-        contentView.layer?.cornerRadius = 18
+        contentView.layer?.cornerRadius = CormacDesign.Radius.composer
         contentView.layer?.borderWidth = 1
-        contentView.layer?.borderColor = NSColor.separatorColor.withAlphaComponent(0.65).cgColor
-        contentView.layer?.backgroundColor = NSColor.windowBackgroundColor.withAlphaComponent(0.92).cgColor
+        contentView.layer?.borderColor = CormacDesign.Color.composerBorder.cgColor
+        contentView.layer?.backgroundColor = CormacDesign.Color.composerBackground.cgColor
         contentView.layer?.shadowColor = NSColor.black.cgColor
         contentView.layer?.shadowOpacity = 0.25
         contentView.layer?.shadowRadius = 18
@@ -158,14 +159,8 @@ final class TerminalCommandComposerController: NSObject {
     }
 
     private func configurePromptScroll() {
-        promptScroll.drawsBackground = false
         promptScroll.hasVerticalScroller = true
-        promptScroll.borderType = .noBorder
-        promptScroll.wantsLayer = true
-        promptScroll.layer?.cornerRadius = 12
-        promptScroll.layer?.backgroundColor = NSColor.textBackgroundColor.withAlphaComponent(0.28).cgColor
-        promptScroll.layer?.borderWidth = 1
-        promptScroll.layer?.borderColor = NSColor.separatorColor.withAlphaComponent(0.5).cgColor
+        CormacComposerStyling.applyPromptScrollStyle(promptScroll)
 
         promptTextView.minSize = NSSize(width: 0, height: 0)
         promptTextView.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
@@ -184,9 +179,7 @@ final class TerminalCommandComposerController: NSObject {
     }
 
     private func configureResponseBox() {
-        responseBox.wantsLayer = true
-        responseBox.layer?.cornerRadius = 12
-        responseBox.layer?.backgroundColor = NSColor.controlBackgroundColor.withAlphaComponent(0.78).cgColor
+        CormacComposerStyling.applyResponseBoxStyle(responseBox)
 
         commandField.font = .monospacedSystemFont(ofSize: 15, weight: .regular)
         commandField.textColor = .labelColor

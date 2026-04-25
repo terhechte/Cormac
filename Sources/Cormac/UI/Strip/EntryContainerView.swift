@@ -16,7 +16,7 @@ enum CodingAgentPickerSelection: Equatable {
 /// resize handle. Owns the WorkspaceEntryContent for one entry.
 @MainActor
 final class EntryContainerView: NSView {
-    static let headerHeight: CGFloat = 28
+    static let headerHeight: CGFloat = CormacDesign.Size.entryHeaderHeight
     static let cardInset: CGFloat = 6
     private static let headerButtonSize = CormacDesign.Size.headerButton
 
@@ -137,7 +137,7 @@ final class EntryContainerView: NSView {
     func setVimModeIndicator(isVisible: Bool, mode: VimMode) {
         vimModeLabel.isHidden = !isVisible
         vimModeLabel.stringValue = mode == .normal ? "NOR" : "INS"
-        vimModeLabel.textColor = mode == .normal ? .systemBlue : .systemYellow
+        vimModeLabel.textColor = mode == .normal ? .systemBlue : CormacDesign.Color.vimModeAccent
         vimModeLabel.toolTip = mode == .normal
             ? "Vim Normal mode is active for this card. Press Ctrl+; to return to Insert mode."
             : "Vim Insert mode is active for this card. Press Ctrl+; to enter Normal mode."
@@ -244,14 +244,13 @@ final class EntryContainerView: NSView {
         headerView.addSubview(headerLabel)
 
         indexLabel.stringValue = String(format: "%02d", index + 1)
-        indexLabel.font = NSFont.monospacedDigitSystemFont(ofSize: 10, weight: .regular)
-        indexLabel.textColor = .tertiaryLabelColor
+        indexLabel.applyCormacLabelStyle(.monospaceDigitCaption, color: .tertiaryLabelColor)
         indexLabel.isBordered = false
         indexLabel.drawsBackground = false
         headerView.addSubview(indexLabel)
 
         vimModeLabel.applyCormacLabelStyle(.monospaceCaptionSemibold)
-        vimModeLabel.textColor = .systemYellow
+        vimModeLabel.textColor = CormacDesign.Color.vimModeAccent
         vimModeLabel.isBordered = false
         vimModeLabel.drawsBackground = false
         vimModeLabel.alignment = .center
@@ -325,8 +324,8 @@ final class EntryContainerView: NSView {
 
     private func layoutHeaderSubviews() {
         let inset: CGFloat = 10
-        let dotSize: CGFloat = 8
-        let buttonSpacing: CGFloat = 6
+        let dotSize = CormacDesign.Size.kindDot
+        let buttonSpacing = CormacDesign.Spacing.small
         let buttonSize = EntryContainerView.headerButtonSize
 
         kindDot.frame = NSRect(
@@ -364,7 +363,7 @@ final class EntryContainerView: NSView {
         }
 
         let runningIndicatorAnchorX = hasHistory ? historyButton.frame.minX : splitButton.frame.minX
-        let runningIndicatorSize: CGFloat = 6
+        let runningIndicatorSize = CormacDesign.Size.statusDot
         runningIndicator.frame = NSRect(
             x: runningIndicatorAnchorX - buttonSpacing - runningIndicatorSize,
             y: (headerView.bounds.height - runningIndicatorSize) / 2,
@@ -490,7 +489,7 @@ final class EntryContainerView: NSView {
 
     private func refreshHeaderState() {
         runningIndicator.isHidden = !isAnyPaneRunning
-        runningIndicator.layer?.backgroundColor = NSColor.systemGreen.cgColor
+        runningIndicator.layer?.backgroundColor = CormacDesign.Color.runningIndicator.cgColor
         closeButton.contentTintColor = isAnyPaneRunning ? .systemRed : .tertiaryLabelColor
     }
 
@@ -521,7 +520,7 @@ final class EntryContainerView: NSView {
             codingAgentConversationsButton.imageScaling = .scaleProportionallyDown
         } else {
             codingAgentConversationsButton.title = "◷"
-            codingAgentConversationsButton.font = NSFont.systemFont(ofSize: 12, weight: .medium)
+            codingAgentConversationsButton.font = CormacLabelStyle.captionMedium.font
         }
     }
 
