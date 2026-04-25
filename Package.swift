@@ -11,6 +11,7 @@ let package = Package(
         .executable(name: "Cormac", targets: ["Cormac"]),
         .library(name: "GridLinked", targets: ["GridLinked"]),
         .library(name: "CormacAI", targets: ["CormacAI"]),
+        .library(name: "CormacGitDiff", targets: ["CormacGitDiff"]),
     ],
     dependencies: [
         // SharpAI forks used by SwiftLM for native MLX inference.
@@ -22,7 +23,7 @@ let package = Package(
     targets: [
         .executableTarget(
             name: "Cormac",
-            dependencies: ["GhosttyKit", "GridLinked", "CormacAI"],
+            dependencies: ["GhosttyKit", "GridLinked", "CormacAI", "CormacGitDiff"],
             linkerSettings: [
                 .linkedFramework("ApplicationServices"),
                 .linkedFramework("Carbon"),
@@ -42,6 +43,10 @@ let package = Package(
         ),
         .target(
             name: "GridLinked"
+        ),
+        .target(
+            name: "CormacGitDiff",
+            exclude: ["LICENSE.gitdiff"]
         ),
         .binaryTarget(
             name: "GhosttyKit",

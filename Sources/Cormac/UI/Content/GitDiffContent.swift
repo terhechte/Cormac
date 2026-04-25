@@ -1,0 +1,32 @@
+import AppKit
+import CormacGitDiff
+
+@MainActor
+final class GitDiffContent: NSObject, WorkspaceEntryContent, GitDiffViewDelegate {
+    private let diffView: GitDiffView
+    private(set) var title: String
+
+    var onTitleChange: ((String) -> Void)?
+    var onBecomeActive: (() -> Void)?
+
+    init(repositoryURL: URL) {
+        self.diffView = GitDiffView(repositoryURL: repositoryURL)
+        self.title = "Git Diff"
+        super.init()
+        diffView.delegate = self
+    }
+
+    var view: NSView { diffView }
+
+    var isProcessAlive: Bool { false }
+
+    func makeFirstResponder() {
+        diffView.window?.makeFirstResponder(diffView)
+    }
+
+    func willClose() {}
+
+    func gitDiffViewDidRequestFocus(_ view: GitDiffView) {
+        onBecomeActive?()
+    }
+}

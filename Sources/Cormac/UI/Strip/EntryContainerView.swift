@@ -345,6 +345,8 @@ final class EntryContainerView: NSView {
             return NSColor.systemPurple
         case .fileList:
             return NSColor.systemTeal
+        case .gitDiff:
+            return NSColor.systemOrange
         }
     }
 }

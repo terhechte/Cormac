@@ -1,4 +1,5 @@
 import AppKit
+import CormacGitDiff
 import Foundation
 import GhosttyKit
 
@@ -604,6 +605,14 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
         promptForFileListFolder()
     }
 
+    @objc func openGitDiffEntry(_ sender: Any?) {
+        if let rootFolder = workspace?.rootFolder {
+            resolveGitRepositoryAndInsert(from: rootFolder)
+        } else {
+            promptForGitRepositoryFolder()
+        }
+    }
+
     @objc func newEntryAtEnd(_ sender: Any?) {
         insertNewTerminalEntry(position: .atEnd)
     }
@@ -963,6 +972,88 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
 
         DispatchQueue.main.async { [weak self] in
             self?.activateEntry(newEntry.id, paneID: paneID, in: workspaceID, scroll: true)
+        }
+    }
+
+    func insertNewGitDiffEntry(repositoryURL: URL, position: InsertPosition = .afterActive) {
+        guard let workspace else { return }
+        let workspaceID = workspace.id
+        var newEntry = WorkspaceEntry.gitDiff(repositoryURL: repositoryURL)
+        newEntry.width = max(AppPreferences.shared.entryDefaultWidth, 900)
+
+        let insertIndex: Int
+        switch position {
+        case .afterActive:
+            if let activeEntryID = workspace.activeEntryID,
+               let index = workspace.entries.firstIndex(where: { $0.id == activeEntryID }) {
+                insertIndex = index + 1
+            } else {
+                insertIndex = workspace.entries.count
+            }
+        case .atEnd:
+            insertIndex = workspace.entries.count
+        }
+
+        store.update(workspaceID) { workspace in
+            workspace.entries.insert(newEntry, at: insertIndex)
+            workspace.activeEntryID = newEntry.id
+        }
+
+        let paneID = newEntry.splitTree.firstPaneID
+        let content = makeGitDiffContent(repositoryURL: repositoryURL, workspaceID: workspaceID, entryID: newEntry.id)
+        setPaneContent(content, paneID: paneID, in: workspaceID)
+
+        let container = makeContainerView(for: newEntry, workspaceID: workspaceID)
+        setContainer(container, for: newEntry.id, in: workspaceID)
+        container.setTree(newEntry.splitTree)
+        ensureStripView(for: workspaceID).stripContent.addContainer(container, at: insertIndex)
+
+        store.update(workspaceID) { workspace in
+            workspace.activePaneID = paneID
+        }
+
+        refreshIndices(in: workspaceID)
+        syncWorkspacePresentation(for: workspaceID)
+
+        DispatchQueue.main.async { [weak self] in
+            self?.activateEntry(newEntry.id, paneID: paneID, in: workspaceID, scroll: true)
+        }
+    }
+
+    private func resolveGitRepositoryAndInsert(from url: URL) {
+        Task {
+            do {
+                let repositoryURL = try await GitRepository.discover(from: url)
+                await MainActor.run {
+                    self.insertNewGitDiffEntry(repositoryURL: repositoryURL)
+                }
+            } catch {
+                await MainActor.run {
+                    self.promptForGitRepositoryFolder()
+                }
+            }
+        }
+    }
+
+    private func promptForGitRepositoryFolder() {
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.allowsMultipleSelection = false
+        panel.prompt = "Open Git Diff"
+        panel.message = "Choose a folder inside a Git repository."
+
+        let completion: (NSApplication.ModalResponse) -> Void = { [weak self] response in
+            guard response == .OK, let url = panel.url else { return }
+            MainActor.assumeIsolated {
+                self?.resolveGitRepositoryAndInsert(from: url)
+            }
+        }
+
+        if let window {
+            panel.beginSheetModal(for: window, completionHandler: completion)
+        } else {
+            completion(panel.runModal())
         }
     }
 
@@ -1577,6 +1668,8 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
                         content = makeImageContent(url: url, workspaceID: workspaceID, entryID: entry.id)
                     case .fileList(let url):
                         content = makeFileListContent(url: url, workspaceID: workspaceID, entryID: entry.id)
+                    case .gitDiff(let url):
+                        content = makeGitDiffContent(repositoryURL: url, workspaceID: workspaceID, entryID: entry.id)
                     }
                     setPaneContent(content, paneID: paneID, in: workspaceID)
                 }
@@ -1659,6 +1752,18 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
             var configuration = GhosttySurfaceConfiguration()
             configuration.workingDirectory = folder.path
             self?.insertNewTerminalEntry(position: .afterActive, inheritedConfiguration: configuration)
+        }
+        return content
+    }
+
+    private func makeGitDiffContent(
+        repositoryURL: URL,
+        workspaceID: Workspace.ID,
+        entryID: WorkspaceEntry.ID
+    ) -> GitDiffContent {
+        let content = GitDiffContent(repositoryURL: repositoryURL)
+        content.onBecomeActive = { [weak self] in
+            self?.activateEntry(entryID, paneID: nil, in: workspaceID, scroll: false)
         }
         return content
     }

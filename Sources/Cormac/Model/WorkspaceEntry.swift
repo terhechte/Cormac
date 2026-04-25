@@ -5,6 +5,7 @@ enum EntryKind: Codable, Sendable, Equatable {
     case webView(URL)
     case image(URL)
     case fileList(URL)
+    case gitDiff(URL)
 }
 
 struct WorkspaceEntry: Identifiable, Codable, Sendable {
@@ -69,6 +70,15 @@ struct WorkspaceEntry: Identifiable, Codable, Sendable {
             title: url.lastPathComponent.isEmpty ? url.path : url.lastPathComponent,
             kind: .fileList(url),
             splitTree: .leaf(UUID())
+        )
+    }
+
+    static func gitDiff(repositoryURL: URL) -> WorkspaceEntry {
+        WorkspaceEntry(
+            title: "Git Diff",
+            kind: .gitDiff(repositoryURL),
+            splitTree: .leaf(UUID()),
+            width: 900
         )
     }
 }

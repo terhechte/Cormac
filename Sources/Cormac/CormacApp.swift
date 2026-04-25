@@ -316,6 +316,12 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate
             action: #selector(handleShortcutMenuItem(_:))
         ))
 
+        fileMenu.addItem(shortcutManager.menuItem(
+            for: .openGitDiffEntry,
+            target: self,
+            action: #selector(handleShortcutMenuItem(_:))
+        ))
+
         fileMenu.addItem(.separator())
 
         fileMenu.addItem(shortcutManager.menuItem(
@@ -690,6 +696,8 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate
             activeController()?.openImageEntry(nil)
         case .openFileListEntry:
             activeController()?.openFileListEntry(nil)
+        case .openGitDiffEntry:
+            activeController()?.openGitDiffEntry(nil)
         case .toggleQuickTerminal:
             activeController()?.toggleQuickTerminal(nil)
         case .toggleCommandPalette:

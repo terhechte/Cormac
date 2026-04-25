@@ -38,6 +38,7 @@ enum ShortcutCommand: String, CaseIterable {
     case openWebViewEntry
     case openImageEntry
     case openFileListEntry
+    case openGitDiffEntry
     case toggleQuickTerminal
     case toggleCommandPalette
     case toggleWorkspaceSearch
@@ -106,6 +107,8 @@ enum ShortcutCommand: String, CaseIterable {
             return "Open Image or PDF…"
         case .openFileListEntry:
             return "Open Folder as List…"
+        case .openGitDiffEntry:
+            return "Open Git Diff"
         case .toggleQuickTerminal:
             return "Toggle Quick Terminal"
         case .toggleCommandPalette:
@@ -129,7 +132,7 @@ enum ShortcutCommand: String, CaseIterable {
 
     var menuSection: ShortcutMenuSection {
         switch self {
-        case .newWorkspace, .newEntryAfterActive, .newEntryAtEnd, .closeActiveWorkspace, .closeActiveEntry, .openWebViewEntry, .openImageEntry, .openFileListEntry, .resetState, .openRecentFolders:
+        case .newWorkspace, .newEntryAfterActive, .newEntryAtEnd, .closeActiveWorkspace, .closeActiveEntry, .openWebViewEntry, .openImageEntry, .openFileListEntry, .openGitDiffEntry, .resetState, .openRecentFolders:
             return .file
         case .activateNextWorkspace,
              .activatePreviousWorkspace,
@@ -317,6 +320,7 @@ final class ShortcutManager {
         .openWebViewEntry: ShortcutBinding(keyEquivalent: "l", modifiers: [.command, .shift]),
         .openImageEntry: ShortcutBinding(keyEquivalent: "i", modifiers: [.command, .shift]),
         .openFileListEntry: ShortcutBinding(keyEquivalent: "f", modifiers: [.command, .shift]),
+        .openGitDiffEntry: ShortcutBinding(keyEquivalent: "g", modifiers: [.command, .shift]),
         .toggleQuickTerminal: ShortcutBinding(keyEquivalent: "`", modifiers: [.command]),
         .toggleCommandPalette: ShortcutBinding(keyEquivalent: "k", modifiers: [.command]),
         .toggleWorkspaceSearch: ShortcutBinding(keyEquivalent: "f", modifiers: [.command]),
