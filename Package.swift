@@ -9,6 +9,7 @@ let package = Package(
     ],
     products: [
         .executable(name: "Cormac", targets: ["Cormac"]),
+        .library(name: "CormacVimBindings", targets: ["CormacVimBindings"]),
         .library(name: "GridLinked", targets: ["GridLinked"]),
         .library(name: "CormacAI", targets: ["CormacAI"]),
     ],
@@ -43,6 +44,10 @@ let package = Package(
         .target(
             name: "GridLinked"
         ),
+        .target(
+            name: "CormacVimBindings",
+            exclude: ["README.md"]
+        ),
         .binaryTarget(
             name: "GhosttyKit",
             path: "Vendor/ghostty/macos/GhosttyKit.xcframework"
@@ -50,6 +55,10 @@ let package = Package(
         .testTarget(
             name: "CormacAITests",
             dependencies: ["CormacAI"]
+        ),
+        .testTarget(
+            name: "CormacVimBindingsTests",
+            dependencies: ["CormacVimBindings"]
         ),
     ]
 )

@@ -24,7 +24,7 @@ final class TerminalCommandComposerController: NSObject {
     private weak var activeTargetView: NSView?
     private var installedConstraints: [NSLayoutConstraint] = []
     private var heightConstraint: NSLayoutConstraint?
-    private var modelLocation: LocalAIModelLocation?
+    private var modelConfiguration: AIModelConfiguration?
     private var terminalContext = ""
     private var suggestion: TerminalCommandSuggestion?
     private var onAccept: ((String) -> Void)?
@@ -33,7 +33,7 @@ final class TerminalCommandComposerController: NSObject {
     private weak var defaultButtonWindow: NSWindow?
     private let suggester: any TerminalCommandSuggesting
 
-    init(suggester: any TerminalCommandSuggesting = MLXTerminalCommandSuggester.shared) {
+    init(suggester: any TerminalCommandSuggesting = TerminalCommandSuggester.shared) {
         self.suggester = suggester
         super.init()
         setupViews()
@@ -41,13 +41,13 @@ final class TerminalCommandComposerController: NSObject {
 
     func show(
         attachedTo targetView: NSView,
-        modelLocation: LocalAIModelLocation,
+        modelConfiguration: AIModelConfiguration,
         terminalContext: String,
         baseDirectory: URL?,
         onAccept: @escaping (String) -> Void
     ) {
         task?.cancel()
-        self.modelLocation = modelLocation
+        self.modelConfiguration = modelConfiguration
         self.terminalContext = terminalContext
         self.onAccept = onAccept
         promptTextView.pathCompletionBaseDirectory = baseDirectory
@@ -70,7 +70,7 @@ final class TerminalCommandComposerController: NSObject {
         task?.cancel()
         task = nil
         clearDefaultButton()
-        modelLocation = nil
+        modelConfiguration = nil
         terminalContext = ""
         suggestion = nil
         onAccept = nil
@@ -326,7 +326,7 @@ final class TerminalCommandComposerController: NSObject {
     }
 
     private func submitPrompt() {
-        guard let modelLocation, task == nil else { return }
+        guard let modelConfiguration, task == nil else { return }
         let request = promptTextView.string.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !request.isEmpty else {
             statusLabel.stringValue = "Describe the command you want first."
@@ -339,12 +339,12 @@ final class TerminalCommandComposerController: NSObject {
         explanationLabel.stringValue = ""
         setMode(.generating)
 
-        task = Task { [weak self, suggester, modelLocation, terminalContext] in
+        task = Task { [weak self, suggester, modelConfiguration, terminalContext] in
             do {
                 let suggestion = try await suggester.suggestCommand(
                     request: request,
                     terminalContext: terminalContext,
-                    modelLocation: modelLocation
+                    configuration: modelConfiguration
                 )
                 guard !Task.isCancelled else { return }
                 await MainActor.run {

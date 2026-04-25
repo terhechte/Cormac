@@ -3,20 +3,14 @@ import Foundation
 
 @MainActor
 enum LocalAIFeatureGate {
-    static func requireConfiguredModel(featureName: String) -> LocalAIModelLocation? {
+    static func requireConfiguredModel(featureName: String) -> AIModelConfiguration? {
         let settings = LocalAIModelSettings.shared
-        guard let model = settings.selectedModel,
-              let location = LocalAIModelResolver().resolvedLocation(
-                  for: model,
-                  modelStorageDirectory: settings.modelStorageDirectory,
-                  externalModelDirectory: settings.externalModelDirectory
-              ) else {
+        guard let configuration = settings.resolvedConfiguration() else {
             SettingsWindowController.shared.presentAISetup(
-                message: "Download or choose a local model before using \(featureName)."
+                message: "Configure an AI provider before using \(featureName)."
             )
             return nil
         }
-        return location
+        return configuration
     }
 }
-
