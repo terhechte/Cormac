@@ -23,6 +23,7 @@ struct Workspace: Identifiable, Codable, Sendable {
     var activeEntryID: WorkspaceEntry.ID?
     var activePaneID: PaneID?
     var quickTerminal: QuickTerminalState
+    var recentDocumentURLs: [URL]
     /// Captured scrollback from the previous session, keyed by pane.
     /// Populated on app quit. A pane whose id appears here will show a
     /// "Session History" button in the container header until the entry
@@ -38,6 +39,7 @@ struct Workspace: Identifiable, Codable, Sendable {
         activeEntryID: WorkspaceEntry.ID? = nil,
         activePaneID: PaneID? = nil,
         quickTerminal: QuickTerminalState = QuickTerminalState(),
+        recentDocumentURLs: [URL] = [],
         paneHistories: [PaneHistory] = []
     ) {
         self.id = id
@@ -48,6 +50,7 @@ struct Workspace: Identifiable, Codable, Sendable {
         self.activeEntryID = activeEntryID ?? entries.first?.id
         self.activePaneID = activePaneID ?? entries.first?.splitTree.firstPaneID
         self.quickTerminal = quickTerminal
+        self.recentDocumentURLs = Array(recentDocumentURLs.prefix(10))
         self.paneHistories = paneHistories
     }
 
@@ -63,11 +66,12 @@ struct Workspace: Identifiable, Codable, Sendable {
         activeEntryID = try c.decodeIfPresent(WorkspaceEntry.ID.self, forKey: .activeEntryID)
         activePaneID = try c.decodeIfPresent(PaneID.self, forKey: .activePaneID)
         quickTerminal = try c.decode(QuickTerminalState.self, forKey: .quickTerminal)
+        recentDocumentURLs = try c.decodeIfPresent([URL].self, forKey: .recentDocumentURLs) ?? []
         paneHistories = try c.decodeIfPresent([PaneHistory].self, forKey: .paneHistories) ?? []
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, title, rootFolder, accentColor, entries, activeEntryID, activePaneID, quickTerminal, paneHistories
+        case id, title, rootFolder, accentColor, entries, activeEntryID, activePaneID, quickTerminal, recentDocumentURLs, paneHistories
     }
 
     static func empty(

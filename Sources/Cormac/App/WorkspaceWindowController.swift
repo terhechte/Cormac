@@ -405,7 +405,7 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
         case .fileList(let url), .gitDiff(let url):
             return url.standardizedFileURL
         case .image(let url):
-            return url.deletingLastPathComponent().standardizedFileURL
+            return url?.deletingLastPathComponent().standardizedFileURL
         case .terminal, .webView, .codingAgent:
             return nil
         }
@@ -714,11 +714,12 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
     }
 
     @objc func openImageEntry(_ sender: Any?) {
-        promptForImageFile()
+        insertNewImageEntry(url: nil)
     }
 
     @objc func openFileListEntry(_ sender: Any?) {
-        promptForFileListFolder()
+        guard let workspaceID = workspace?.id else { return }
+        insertNewFileListEntry(url: workspaceWorkingDirectory(for: workspaceID))
     }
 
     @objc func openGitDiffEntry(_ sender: Any?) {
@@ -1010,7 +1011,7 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
         }
     }
 
-    func insertNewImageEntry(url: URL, position: InsertPosition = .afterActive) {
+    func insertNewImageEntry(url: URL?, position: InsertPosition = .afterActive) {
         guard let workspace else { return }
         let workspaceID = workspace.id
         var newEntry = WorkspaceEntry.image(url: url)
@@ -1032,10 +1033,14 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
         store.update(workspaceID) { workspace in
             workspace.entries.insert(newEntry, at: insertIndex)
             workspace.activeEntryID = newEntry.id
+            if let url {
+                Self.recordRecentDocument(url, in: &workspace)
+            }
         }
 
         let paneID = newEntry.splitTree.firstPaneID
-        let content = makeImageContent(url: url, workspaceID: workspaceID, entryID: newEntry.id)
+        let recents = store.workspace(with: workspaceID)?.recentDocumentURLs ?? []
+        let content = makeImageContent(url: url, recentURLs: recents, workspaceID: workspaceID, entryID: newEntry.id)
         setPaneContent(content, paneID: paneID, in: workspaceID)
 
         let container = makeContainerView(for: newEntry, workspaceID: workspaceID)
@@ -1230,39 +1235,18 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
         }
     }
 
-    private func promptForFileListFolder() {
-        let panel = NSOpenPanel()
-        panel.canChooseDirectories = true
-        panel.canChooseFiles = false
-        panel.allowsMultipleSelection = false
-        panel.prompt = "Open"
-
-        let completion: (NSApplication.ModalResponse) -> Void = { [weak self] response in
-            guard response == .OK, let url = panel.url else { return }
-            MainActor.assumeIsolated {
-                self?.insertNewFileListEntry(url: url)
-            }
-        }
-
-        if let window {
-            panel.beginSheetModal(for: window, completionHandler: completion)
-        } else {
-            completion(panel.runModal())
-        }
-    }
-
-    private func promptForImageFile() {
+    private func promptForImageFile(entryID: WorkspaceEntry.ID, in workspaceID: Workspace.ID) {
         let panel = NSOpenPanel()
         panel.canChooseDirectories = false
         panel.canChooseFiles = true
         panel.allowsMultipleSelection = false
-        panel.prompt = "Open"
+        panel.prompt = "Open Image / PDF"
         panel.allowedContentTypes = [.image, .pdf]
 
         let completion: (NSApplication.ModalResponse) -> Void = { [weak self] response in
             guard response == .OK, let url = panel.url else { return }
             MainActor.assumeIsolated {
-                self?.insertNewImageEntry(url: url)
+                self?.handleImageDocumentSelected(url, entryID: entryID, in: workspaceID)
             }
         }
 
@@ -1877,6 +1861,7 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
         for workspace in store.workspaces {
             ensureWorkspaceInfrastructure(for: workspace)
             syncWorkspacePresentation(for: workspace.id)
+            updateImageRecents(for: workspace.id)
         }
 
         updateTabBar()
@@ -2081,7 +2066,7 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
                     case .webView(let url):
                         content = makeWebViewContent(url: url, title: entry.title, workspaceID: workspaceID, entryID: entry.id)
                     case .image(let url):
-                        content = makeImageContent(url: url, workspaceID: workspaceID, entryID: entry.id)
+                        content = makeImageContent(url: url, recentURLs: workspace.recentDocumentURLs, workspaceID: workspaceID, entryID: entry.id)
                     case .fileList(let url):
                         content = makeFileListContent(url: url, workspaceID: workspaceID, entryID: entry.id)
                     case .gitDiff(let url):
@@ -2146,13 +2131,23 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
     }
 
     private func makeImageContent(
-        url: URL,
+        url: URL?,
+        recentURLs: [URL],
         workspaceID: Workspace.ID,
         entryID: WorkspaceEntry.ID
     ) -> ImageContent {
-        let content = ImageContent(url: url)
+        let content = ImageContent(url: url, recentURLs: recentURLs)
         content.onTitleChange = { [weak self] newTitle in
             self?.handleEntryTitleChange(newTitle, entryID: entryID, in: workspaceID)
+        }
+        content.onBecomeActive = { [weak self] in
+            self?.activateEntry(entryID, paneID: nil, in: workspaceID, scroll: false)
+        }
+        content.onChooseDocument = { [weak self] in
+            self?.promptForImageFile(entryID: entryID, in: workspaceID)
+        }
+        content.onDocumentSelected = { [weak self] url in
+            self?.handleImageDocumentSelected(url, entryID: entryID, in: workspaceID)
         }
         return content
     }
@@ -2223,6 +2218,49 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
         }
         containersByWorkspace[workspaceID]?[entryID]?.updateTitle(newTitle)
         updateWindowTitleForActiveEntry()
+    }
+
+    private func handleImageDocumentSelected(_ url: URL, entryID: WorkspaceEntry.ID, in workspaceID: Workspace.ID) {
+        let standardizedURL = url.standardizedFileURL
+        store.update(workspaceID) { workspace in
+            guard let index = workspace.entries.firstIndex(where: { $0.id == entryID }) else { return }
+            workspace.entries[index].kind = .image(standardizedURL)
+            workspace.entries[index].title = standardizedURL.lastPathComponent
+            Self.recordRecentDocument(standardizedURL, in: &workspace)
+        }
+
+        let recents = store.workspace(with: workspaceID)?.recentDocumentURLs ?? []
+        if let paneID = store.workspace(with: workspaceID)?
+            .entry(with: entryID)?
+            .splitTree
+            .firstPaneID,
+           let content = paneContentsByWorkspace[workspaceID]?[paneID] as? ImageContent {
+            content.displayDocument(standardizedURL, recentURLs: recents)
+        }
+
+        containersByWorkspace[workspaceID]?[entryID]?.updateTitle(standardizedURL.lastPathComponent)
+        updateImageRecents(for: workspaceID)
+        updateWindowTitleForActiveEntry()
+        if !minimapOverlay.isHidden {
+            updateMinimapContent()
+        }
+    }
+
+    private static func recordRecentDocument(_ url: URL, in workspace: inout Workspace) {
+        let standardizedURL = url.standardizedFileURL
+        workspace.recentDocumentURLs.removeAll { $0.standardizedFileURL == standardizedURL }
+        workspace.recentDocumentURLs.insert(standardizedURL, at: 0)
+        if workspace.recentDocumentURLs.count > 10 {
+            workspace.recentDocumentURLs = Array(workspace.recentDocumentURLs.prefix(10))
+        }
+    }
+
+    private func updateImageRecents(for workspaceID: Workspace.ID) {
+        guard let recents = store.workspace(with: workspaceID)?.recentDocumentURLs,
+              let panes = paneContentsByWorkspace[workspaceID] else { return }
+        for content in panes.values {
+            (content as? ImageContent)?.updateRecents(recents)
+        }
     }
 
     private func handlePaneTitleChange(_ newTitle: String, entryID: WorkspaceEntry.ID, paneID: PaneID, in workspaceID: Workspace.ID) {

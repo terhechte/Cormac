@@ -4,7 +4,7 @@ import CormacACP
 enum EntryKind: Codable, Sendable, Equatable {
     case terminal
     case webView(URL)
-    case image(URL)
+    case image(URL?)
     case fileList(URL)
     case gitDiff(URL)
     case codingAgent(ACPAgentEntryConfiguration)
@@ -59,9 +59,9 @@ struct WorkspaceEntry: Identifiable, Codable, Sendable {
         )
     }
 
-    static func image(url: URL) -> WorkspaceEntry {
+    static func image(url: URL? = nil) -> WorkspaceEntry {
         WorkspaceEntry(
-            title: url.lastPathComponent,
+            title: url?.lastPathComponent ?? "Image / PDF",
             kind: .image(url),
             splitTree: .leaf(UUID())
         )

@@ -1,34 +1,67 @@
 import AppKit
 import CormacVimBindings
 import PDFKit
+import UniformTypeIdentifiers
 
 @MainActor
 final class ImageContent: NSObject, WorkspaceEntryContent {
-    let url: URL
-    private let containerView = NSView()
+    private let containerView = DocumentDropView()
     private let toolbar = NSView()
     private let filenameLabel = NSTextField(labelWithString: "")
+    private let contentHost = NSView()
+    private let emptyStateView = NSView()
+    private let openButton = NSButton(title: "Open Image / PDF", target: nil, action: nil)
+    private let recentsTitleLabel = NSTextField(labelWithString: "Recents")
+    private let recentsStack = NSStackView()
     private let scrollView = NSScrollView()
     private let imageView = NSImageView()
     private let pdfView = PDFView()
-    private let isPDF: Bool
+    private var toolbarHeightConstraint: NSLayoutConstraint?
+    private var recentURLs: [URL]
+    private var currentURL: URL?
 
     private(set) var title: String
 
     var onTitleChange: ((String) -> Void)?
     var onBecomeActive: (() -> Void)?
+    var onChooseDocument: (() -> Void)?
+    var onDocumentSelected: ((URL) -> Void)?
 
-    init(url: URL) {
-        self.url = url
-        self.title = url.lastPathComponent
-        self.isPDF = url.pathExtension.lowercased() == "pdf"
+    init(url: URL?, recentURLs: [URL] = []) {
+        self.currentURL = url
+        self.recentURLs = Array(recentURLs.prefix(10))
+        self.title = url?.lastPathComponent ?? "Image / PDF"
         super.init()
         setupViews()
+        if let url {
+            loadDocument(url)
+        } else {
+            showEmptyState()
+        }
+    }
+
+    func updateRecents(_ urls: [URL]) {
+        recentURLs = Array(urls.prefix(10))
+        if currentURL == nil {
+            rebuildRecents()
+        }
+    }
+
+    func displayDocument(_ url: URL, recentURLs: [URL]) {
+        self.recentURLs = Array(recentURLs.prefix(10))
+        loadDocument(url)
+    }
+
+    private var isPDF: Bool {
+        currentURL?.pathExtension.lowercased() == "pdf"
     }
 
     private func setupViews() {
         containerView.wantsLayer = true
         containerView.autoresizingMask = [.width, .height]
+        containerView.onDocumentDropped = { [weak self] url in
+            self?.onDocumentSelected?(url)
+        }
 
         toolbar.translatesAutoresizingMaskIntoConstraints = false
         toolbar.wantsLayer = true
@@ -37,9 +70,8 @@ final class ImageContent: NSObject, WorkspaceEntryContent {
         filenameLabel.font = .systemFont(ofSize: 12, weight: .medium)
         filenameLabel.textColor = .secondaryLabelColor
         filenameLabel.lineBreakMode = .byTruncatingMiddle
-        filenameLabel.stringValue = url.lastPathComponent
 
-        let zoomOut = toolbarButton(title: "−", action: #selector(zoomOut))
+        let zoomOut = toolbarButton(title: "-", action: #selector(zoomOut))
         let zoomReset = toolbarButton(title: "1:1", action: #selector(zoomReset))
         let zoomIn = toolbarButton(title: "+", action: #selector(zoomIn))
 
@@ -50,19 +82,131 @@ final class ImageContent: NSObject, WorkspaceEntryContent {
         toolStack.translatesAutoresizingMaskIntoConstraints = false
         toolbar.addSubview(toolStack)
 
+        contentHost.translatesAutoresizingMaskIntoConstraints = false
+        contentHost.wantsLayer = true
+
         containerView.addSubview(toolbar)
+        containerView.addSubview(contentHost)
+
+        let toolbarHeight = toolbar.heightAnchor.constraint(equalToConstant: 30)
+        toolbarHeightConstraint = toolbarHeight
+
+        NSLayoutConstraint.activate([
+            toolbar.leadingAnchor.constraint(equalTo: containerView.leadingAnchor),
+            toolbar.trailingAnchor.constraint(equalTo: containerView.trailingAnchor),
+            toolbar.topAnchor.constraint(equalTo: containerView.topAnchor),
+            toolbarHeight,
+
+            toolStack.leadingAnchor.constraint(equalTo: toolbar.leadingAnchor, constant: 10),
+            toolStack.trailingAnchor.constraint(equalTo: toolbar.trailingAnchor, constant: -8),
+            toolStack.centerYAnchor.constraint(equalTo: toolbar.centerYAnchor),
+
+            contentHost.leadingAnchor.constraint(equalTo: containerView.leadingAnchor),
+            contentHost.trailingAnchor.constraint(equalTo: containerView.trailingAnchor),
+            contentHost.topAnchor.constraint(equalTo: toolbar.bottomAnchor),
+            contentHost.bottomAnchor.constraint(equalTo: containerView.bottomAnchor),
+        ])
+
+        setupEmptyState()
+    }
+
+    private func setupEmptyState() {
+        emptyStateView.translatesAutoresizingMaskIntoConstraints = false
+
+        openButton.bezelStyle = .rounded
+        openButton.controlSize = .large
+        openButton.font = .systemFont(ofSize: 14, weight: .medium)
+        openButton.target = self
+        openButton.action = #selector(chooseDocument)
+
+        recentsTitleLabel.font = .systemFont(ofSize: 11, weight: .semibold)
+        recentsTitleLabel.textColor = .secondaryLabelColor
+        recentsTitleLabel.alignment = .center
+
+        recentsStack.orientation = .vertical
+        recentsStack.spacing = 4
+        recentsStack.alignment = .centerX
+        recentsStack.translatesAutoresizingMaskIntoConstraints = false
+
+        let stack = NSStackView(views: [openButton, recentsTitleLabel, recentsStack])
+        stack.orientation = .vertical
+        stack.spacing = 12
+        stack.alignment = .centerX
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        emptyStateView.addSubview(stack)
+
+        NSLayoutConstraint.activate([
+            stack.centerXAnchor.constraint(equalTo: emptyStateView.centerXAnchor),
+            stack.centerYAnchor.constraint(equalTo: emptyStateView.centerYAnchor),
+            stack.leadingAnchor.constraint(greaterThanOrEqualTo: emptyStateView.leadingAnchor, constant: 24),
+            stack.trailingAnchor.constraint(lessThanOrEqualTo: emptyStateView.trailingAnchor, constant: -24),
+            recentsStack.widthAnchor.constraint(lessThanOrEqualToConstant: 360),
+        ])
+    }
+
+    private func showEmptyState() {
+        currentURL = nil
+        title = "Image / PDF"
+        toolbar.isHidden = true
+        toolbarHeightConstraint?.constant = 0
+        contentHost.subviews.forEach { $0.removeFromSuperview() }
+        pdfView.document = nil
+        imageView.image = nil
+        scrollView.documentView = nil
+
+        contentHost.addSubview(emptyStateView)
+        NSLayoutConstraint.activate([
+            emptyStateView.leadingAnchor.constraint(equalTo: contentHost.leadingAnchor),
+            emptyStateView.trailingAnchor.constraint(equalTo: contentHost.trailingAnchor),
+            emptyStateView.topAnchor.constraint(equalTo: contentHost.topAnchor),
+            emptyStateView.bottomAnchor.constraint(equalTo: contentHost.bottomAnchor),
+        ])
+        rebuildRecents()
+    }
+
+    private func rebuildRecents() {
+        recentsStack.arrangedSubviews.forEach { view in
+            recentsStack.removeArrangedSubview(view)
+            view.removeFromSuperview()
+        }
+
+        recentsTitleLabel.isHidden = recentURLs.isEmpty
+        recentsStack.isHidden = recentURLs.isEmpty
+
+        for url in recentURLs.prefix(10) {
+            let button = RecentDocumentButton(url: url, target: self, action: #selector(openRecent(_:)))
+            button.bezelStyle = .inline
+            button.isBordered = false
+            button.font = .systemFont(ofSize: 12)
+            button.contentTintColor = .secondaryLabelColor
+            button.lineBreakMode = .byTruncatingMiddle
+            button.toolTip = url.path
+            recentsStack.addArrangedSubview(button)
+        }
+    }
+
+    private func loadDocument(_ url: URL) {
+        currentURL = url
+        title = url.lastPathComponent
+        filenameLabel.stringValue = url.lastPathComponent
+        toolbar.isHidden = false
+        toolbarHeightConstraint?.constant = 30
+        contentHost.subviews.forEach { $0.removeFromSuperview() }
+        pdfView.document = nil
+        imageView.image = nil
+        scrollView.documentView = nil
 
         if isPDF {
             pdfView.document = PDFDocument(url: url)
             pdfView.autoScales = true
             pdfView.translatesAutoresizingMaskIntoConstraints = false
-            containerView.addSubview(pdfView)
+            contentHost.addSubview(pdfView)
 
             NSLayoutConstraint.activate([
-                pdfView.leadingAnchor.constraint(equalTo: containerView.leadingAnchor),
-                pdfView.trailingAnchor.constraint(equalTo: containerView.trailingAnchor),
-                pdfView.topAnchor.constraint(equalTo: toolbar.bottomAnchor),
-                pdfView.bottomAnchor.constraint(equalTo: containerView.bottomAnchor),
+                pdfView.leadingAnchor.constraint(equalTo: contentHost.leadingAnchor),
+                pdfView.trailingAnchor.constraint(equalTo: contentHost.trailingAnchor),
+                pdfView.topAnchor.constraint(equalTo: contentHost.topAnchor),
+                pdfView.bottomAnchor.constraint(equalTo: contentHost.bottomAnchor),
             ])
         } else {
             let image = NSImage(contentsOf: url)
@@ -82,26 +226,15 @@ final class ImageContent: NSObject, WorkspaceEntryContent {
             scrollView.backgroundColor = NSColor(calibratedWhite: 0.08, alpha: 1.0)
             scrollView.drawsBackground = true
             scrollView.translatesAutoresizingMaskIntoConstraints = false
-            containerView.addSubview(scrollView)
+            contentHost.addSubview(scrollView)
 
             NSLayoutConstraint.activate([
-                scrollView.leadingAnchor.constraint(equalTo: containerView.leadingAnchor),
-                scrollView.trailingAnchor.constraint(equalTo: containerView.trailingAnchor),
-                scrollView.topAnchor.constraint(equalTo: toolbar.bottomAnchor),
-                scrollView.bottomAnchor.constraint(equalTo: containerView.bottomAnchor),
+                scrollView.leadingAnchor.constraint(equalTo: contentHost.leadingAnchor),
+                scrollView.trailingAnchor.constraint(equalTo: contentHost.trailingAnchor),
+                scrollView.topAnchor.constraint(equalTo: contentHost.topAnchor),
+                scrollView.bottomAnchor.constraint(equalTo: contentHost.bottomAnchor),
             ])
         }
-
-        NSLayoutConstraint.activate([
-            toolbar.leadingAnchor.constraint(equalTo: containerView.leadingAnchor),
-            toolbar.trailingAnchor.constraint(equalTo: containerView.trailingAnchor),
-            toolbar.topAnchor.constraint(equalTo: containerView.topAnchor),
-            toolbar.heightAnchor.constraint(equalToConstant: 30),
-
-            toolStack.leadingAnchor.constraint(equalTo: toolbar.leadingAnchor, constant: 10),
-            toolStack.trailingAnchor.constraint(equalTo: toolbar.trailingAnchor, constant: -8),
-            toolStack.centerYAnchor.constraint(equalTo: toolbar.centerYAnchor),
-        ])
     }
 
     private func toolbarButton(title: String, action: Selector) -> NSButton {
@@ -112,6 +245,15 @@ final class ImageContent: NSObject, WorkspaceEntryContent {
         button.contentTintColor = .secondaryLabelColor
         button.setContentHuggingPriority(.required, for: .horizontal)
         return button
+    }
+
+    @objc private func chooseDocument() {
+        onChooseDocument?()
+    }
+
+    @objc private func openRecent(_ sender: NSButton) {
+        guard let button = sender as? RecentDocumentButton else { return }
+        onDocumentSelected?(button.url)
     }
 
     @objc func zoomIn() {
@@ -171,6 +313,10 @@ final class ImageContent: NSObject, WorkspaceEntryContent {
     var isProcessAlive: Bool { false }
 
     func makeFirstResponder() {
+        guard currentURL != nil else {
+            openButton.window?.makeFirstResponder(openButton)
+            return
+        }
         let target: NSView = isPDF ? pdfView : scrollView
         target.window?.makeFirstResponder(target)
     }
@@ -248,10 +394,69 @@ extension ImageContent: VimCommandHandling {
             }
             return .handled
         case .activate:
-            zoomReset()
+            if currentURL == nil {
+                onChooseDocument?()
+            } else {
+                zoomReset()
+            }
             return .handled
         default:
             return .ignored
         }
+    }
+}
+
+private final class RecentDocumentButton: NSButton {
+    let url: URL
+
+    init(url: URL, target: AnyObject?, action: Selector) {
+        self.url = url
+        super.init(frame: .zero)
+        title = url.lastPathComponent
+        self.target = target
+        self.action = action
+    }
+
+    required init?(coder: NSCoder) {
+        nil
+    }
+}
+
+@MainActor
+private final class DocumentDropView: NSView {
+    var onDocumentDropped: ((URL) -> Void)?
+
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        registerForDraggedTypes([.fileURL])
+    }
+
+    required init?(coder: NSCoder) {
+        super.init(coder: coder)
+        registerForDraggedTypes([.fileURL])
+    }
+
+    override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
+        documentURL(from: sender) == nil ? [] : .copy
+    }
+
+    override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
+        guard let url = documentURL(from: sender) else { return false }
+        onDocumentDropped?(url)
+        return true
+    }
+
+    private func documentURL(from draggingInfo: NSDraggingInfo) -> URL? {
+        guard let urlString = draggingInfo.draggingPasteboard.string(forType: .fileURL),
+              let url = URL(string: urlString),
+              Self.isSupportedDocument(url) else {
+            return nil
+        }
+        return url
+    }
+
+    private static func isSupportedDocument(_ url: URL) -> Bool {
+        guard let type = UTType(filenameExtension: url.pathExtension) else { return false }
+        return type.conforms(to: .image) || type.conforms(to: .pdf)
     }
 }
