@@ -14,7 +14,9 @@ current behavior until the host maps a non-Escape shortcut to
 - `VimKeyStroke` is a neutral key representation. AppKit code should translate
   `NSEvent` into this type.
 - `VimCommand` is semantic, for example `.move(.down, count: 5)` or
-  `.copySelection`.
+  `.copySelection`. Browser and diff-style hosts can also opt into semantic
+  commands such as `.history(.back)`, `.reload`, `.focusPrimaryInput`,
+  `.stageSelection`, `.stashSelection`, and `.commentSelection`.
 - `VimCapabilities` lets a card advertise only the commands that make sense.
   Unsupported commands are deterministic no-ops.
 - `VimCommandHandling` is the protocol a card or card adapter implements.
@@ -96,6 +98,9 @@ Web browser:
 - `.horizontalNavigation`
 - `.boundaryNavigation`
 - `.pageNavigation`
+- `.historyNavigation`
+- `.reload`
+- `.primaryInput`
 
 File browser:
 
@@ -106,6 +111,31 @@ File browser:
 - `.clipboard`
 - `.deletion`
 - `.paste`
+
+Git diff:
+
+- `.verticalNavigation`
+- `.horizontalNavigation`
+- `.boundaryNavigation`
+- `.pageNavigation`
+- `.staging`
+- `.stash`
+- `.deletion`
+- `.commenting`
+- `.clipboard`
+- `.reload`
+
+Default host-level bindings:
+
+- `Ctrl+;`: toggle Insert / Normal mode
+- `j` / `k` / `h` / `l`: move or scroll
+- `gg` / `G` / `0` / `$`: jump to boundaries
+- `d` / `u`: page down / up when the target is navigable; `d` deletes only
+  when the target advertises `.deletion`
+- Browser-style cards: `H` / `L` navigate history, `r` reloads, `o` focuses
+  the primary input
+- Git diff cards: `s` stages, `S` stashes, `x` or `d` discards, `c` comments,
+  `y` copies the prompt summary, and `r` refreshes
 
 Terminal cards should not opt into this engine.
 

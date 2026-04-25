@@ -1,4 +1,5 @@
 import AppKit
+import CormacVimBindings
 
 /// One card in the scrollable strip: header bar + content region + right-edge
 /// resize handle. Owns the WorkspaceEntryContent for one entry.
@@ -12,11 +13,15 @@ final class EntryContainerView: NSView {
     private let cardDecorationView = NSView()
     private let headerLabel = NSTextField(labelWithString: "")
     private let indexLabel = NSTextField(labelWithString: "")
+    private let vimModeLabel = NSTextField(labelWithString: "")
     private let runningIndicator = NSView()
     private let kindDot = NSView()
     private let headerView = NSView()
     private let contentContainer = NSView()
     private let splitTreeView = SplitTreeView()
+    private let vimHelpOverlay = NSView()
+    private let vimHelpTitleLabel = NSTextField(labelWithString: "")
+    private let vimHelpTextLabel = NSTextField(labelWithString: "")
     private let splitButton = NSButton(title: "▤", target: nil, action: nil)
     private let closeButton = NSButton(title: "✕", target: nil, action: nil)
     private let historyButton = NSButton(title: "⏱", target: nil, action: nil)
@@ -24,6 +29,7 @@ final class EntryContainerView: NSView {
     private var isActive = false
     private var isAnyPaneRunning = false
     private var hasHistory = false
+    private var isVimHelpVisible = false
 
     var onResizeCommit: ((CGFloat) -> Void)?
     var onActivate: (() -> Void)?
@@ -87,6 +93,24 @@ final class EntryContainerView: NSView {
         refreshHeaderState()
     }
 
+    func setVimModeIndicator(isVisible: Bool, mode: VimMode) {
+        vimModeLabel.isHidden = !isVisible
+        vimModeLabel.stringValue = mode == .normal ? "NOR" : "INS"
+        vimModeLabel.textColor = mode == .normal ? .systemBlue : .systemYellow
+        vimModeLabel.toolTip = mode == .normal
+            ? "Vim Normal mode is active for this card. Press Ctrl+; to return to Insert mode."
+            : "Vim Insert mode is active for this card. Press Ctrl+; to enter Normal mode."
+        needsLayout = true
+    }
+
+    func setVimShortcutHelp(isVisible: Bool, title: String, rows: [(String, String)]) {
+        isVimHelpVisible = isVisible
+        vimHelpOverlay.isHidden = !isVisible
+        vimHelpTitleLabel.stringValue = title
+        vimHelpTextLabel.stringValue = Self.formattedShortcutRows(rows)
+        needsLayout = true
+    }
+
     func viewportDidChange() {
         contentContainer.needsDisplay = true
         splitTreeView.needsLayout = true
@@ -131,6 +155,8 @@ final class EntryContainerView: NSView {
         )
 
         splitTreeView.frame = contentContainer.bounds
+        vimHelpOverlay.frame = vimHelpFrame()
+        layoutVimHelpOverlay()
 
         refreshHeaderState()
         layoutHeaderSubviews()
@@ -184,6 +210,14 @@ final class EntryContainerView: NSView {
         indexLabel.drawsBackground = false
         headerView.addSubview(indexLabel)
 
+        vimModeLabel.font = NSFont.monospacedSystemFont(ofSize: 10, weight: .semibold)
+        vimModeLabel.textColor = .systemYellow
+        vimModeLabel.isBordered = false
+        vimModeLabel.drawsBackground = false
+        vimModeLabel.alignment = .center
+        vimModeLabel.isHidden = true
+        headerView.addSubview(vimModeLabel)
+
         runningIndicator.wantsLayer = true
         runningIndicator.layer?.cornerRadius = 3
         headerView.addSubview(runningIndicator)
@@ -208,6 +242,28 @@ final class EntryContainerView: NSView {
         splitTreeView.autoresizingMask = [.width, .height]
         splitTreeView.frame = contentContainer.bounds
         contentContainer.addSubview(splitTreeView)
+
+        vimHelpOverlay.wantsLayer = true
+        vimHelpOverlay.layer?.backgroundColor = NSColor(calibratedWhite: 0.04, alpha: 0.92).cgColor
+        vimHelpOverlay.layer?.borderColor = NSColor.separatorColor.withAlphaComponent(0.65).cgColor
+        vimHelpOverlay.layer?.borderWidth = 1
+        vimHelpOverlay.layer?.cornerRadius = 6
+        vimHelpOverlay.isHidden = true
+        contentContainer.addSubview(vimHelpOverlay)
+
+        vimHelpTitleLabel.font = NSFont.systemFont(ofSize: 12, weight: .semibold)
+        vimHelpTitleLabel.textColor = .labelColor
+        vimHelpTitleLabel.isBordered = false
+        vimHelpTitleLabel.drawsBackground = false
+        vimHelpOverlay.addSubview(vimHelpTitleLabel)
+
+        vimHelpTextLabel.font = NSFont.monospacedSystemFont(ofSize: 11, weight: .regular)
+        vimHelpTextLabel.textColor = .secondaryLabelColor
+        vimHelpTextLabel.isBordered = false
+        vimHelpTextLabel.drawsBackground = false
+        vimHelpTextLabel.maximumNumberOfLines = 0
+        vimHelpTextLabel.lineBreakMode = .byWordWrapping
+        vimHelpOverlay.addSubview(vimHelpTextLabel)
     }
 
     private func setupResizeHandle() {
@@ -280,8 +336,21 @@ final class EntryContainerView: NSView {
             height: indexSize.height
         )
 
+        if vimModeLabel.isHidden {
+            vimModeLabel.frame = .zero
+        } else {
+            let modeSize = vimModeLabel.intrinsicContentSize
+            vimModeLabel.frame = NSRect(
+                x: indexLabel.frame.minX - 8 - modeSize.width,
+                y: (headerView.bounds.height - modeSize.height) / 2,
+                width: modeSize.width,
+                height: modeSize.height
+            )
+        }
+
         let labelX = kindDot.frame.maxX + 8
-        let labelWidth = indexLabel.frame.minX - labelX - 8
+        let labelRightX = vimModeLabel.isHidden ? indexLabel.frame.minX : vimModeLabel.frame.minX
+        let labelWidth = labelRightX - labelX - 8
         let labelSize = headerLabel.intrinsicContentSize
         headerLabel.frame = NSRect(
             x: labelX,
@@ -289,6 +358,54 @@ final class EntryContainerView: NSView {
             width: max(0, labelWidth),
             height: labelSize.height
         )
+    }
+
+    private func vimHelpFrame() -> NSRect {
+        guard isVimHelpVisible else { return .zero }
+        let horizontalInset: CGFloat = 12
+        let bottomInset: CGFloat = 12
+        let contentWidth = max(0, contentContainer.bounds.width - horizontalInset * 2)
+        vimHelpTextLabel.preferredMaxLayoutWidth = max(0, contentWidth - 24)
+        let textHeight = vimHelpTextLabel.intrinsicContentSize.height
+        let height = min(
+            max(96, textHeight + 48),
+            max(96, contentContainer.bounds.height * 0.55)
+        )
+        return NSRect(
+            x: horizontalInset,
+            y: bottomInset,
+            width: contentWidth,
+            height: height
+        )
+    }
+
+    private func layoutVimHelpOverlay() {
+        guard !vimHelpOverlay.isHidden else { return }
+        let inset: CGFloat = 12
+        let titleHeight = vimHelpTitleLabel.intrinsicContentSize.height
+        vimHelpTitleLabel.frame = NSRect(
+            x: inset,
+            y: vimHelpOverlay.bounds.height - inset - titleHeight,
+            width: max(0, vimHelpOverlay.bounds.width - inset * 2),
+            height: titleHeight
+        )
+
+        let textTop = vimHelpTitleLabel.frame.minY - 8
+        vimHelpTextLabel.preferredMaxLayoutWidth = max(0, vimHelpOverlay.bounds.width - inset * 2)
+        vimHelpTextLabel.frame = NSRect(
+            x: inset,
+            y: inset,
+            width: max(0, vimHelpOverlay.bounds.width - inset * 2),
+            height: max(0, textTop - inset)
+        )
+    }
+
+    private static func formattedShortcutRows(_ rows: [(String, String)]) -> String {
+        let keyWidth = min(18, max(0, rows.map { $0.0.count }.max() ?? 0))
+        return rows.map { key, description in
+            let padding = String(repeating: " ", count: max(1, keyWidth - key.count + 2))
+            return "\(key)\(padding)\(description)"
+        }.joined(separator: "\n")
     }
 
     private func applyActiveStyling() {

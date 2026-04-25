@@ -23,6 +23,7 @@ final class AppPreferences {
         case ghostyConfigOverridePath = "Cormac.preferences.ghostyConfigOverridePath"
         case shortcutOverrides = "Cormac.preferences.shortcutOverrides"
         case skipCloseConfirmation = "Cormac.preferences.skipCloseConfirmation"
+        case vimBindingsEnabled = "Cormac.preferences.vimBindingsEnabled"
     }
 
     private let defaults: UserDefaults
@@ -125,6 +126,16 @@ final class AppPreferences {
         set {
             defaults.set(newValue, forKey: Key.skipCloseConfirmation.rawValue)
             post(.skipCloseConfirmation)
+        }
+    }
+
+    // MARK: - Vim bindings
+
+    var vimBindingsEnabled: Bool {
+        get { defaults.bool(forKey: Key.vimBindingsEnabled.rawValue) }
+        set {
+            defaults.set(newValue, forKey: Key.vimBindingsEnabled.rawValue)
+            post(.vimBindingsEnabled)
         }
     }
 

@@ -18,6 +18,12 @@ public struct VimCapabilities: OptionSet, Sendable, Equatable {
     public static let clipboard = VimCapabilities(rawValue: 1 << 6)
     public static let deletion = VimCapabilities(rawValue: 1 << 7)
     public static let paste = VimCapabilities(rawValue: 1 << 8)
+    public static let historyNavigation = VimCapabilities(rawValue: 1 << 9)
+    public static let reload = VimCapabilities(rawValue: 1 << 10)
+    public static let primaryInput = VimCapabilities(rawValue: 1 << 11)
+    public static let staging = VimCapabilities(rawValue: 1 << 12)
+    public static let stash = VimCapabilities(rawValue: 1 << 13)
+    public static let commenting = VimCapabilities(rawValue: 1 << 14)
 
     public static let navigation: VimCapabilities = [
         .verticalNavigation,
@@ -31,5 +37,20 @@ public struct VimCapabilities: OptionSet, Sendable, Equatable {
         .clipboard,
         .deletion,
         .paste,
+    ]
+
+    public static let browserActions: VimCapabilities = [
+        .historyNavigation,
+        .reload,
+        .primaryInput,
+    ]
+
+    public static let diffActions: VimCapabilities = [
+        .staging,
+        .stash,
+        .deletion,
+        .commenting,
+        .clipboard,
+        .reload,
     ]
 }

@@ -1,4 +1,5 @@
 import AppKit
+import CormacVimBindings
 
 @MainActor
 final class FileListContent: NSObject, WorkspaceEntryContent {
@@ -22,6 +23,7 @@ final class FileListContent: NSObject, WorkspaceEntryContent {
 
     private var currentURL: URL
     private var rows: [FileRow] = []
+    private var visualAnchorRow: Int?
 
     private(set) var title: String
     var onTitleChange: ((String) -> Void)?
@@ -79,6 +81,7 @@ final class FileListContent: NSObject, WorkspaceEntryContent {
         tableView.usesAlternatingRowBackgroundColors = true
         tableView.rowHeight = 20
         tableView.allowsColumnResizing = true
+        tableView.allowsMultipleSelection = true
         tableView.style = .inset
         tableView.target = self
         tableView.doubleAction = #selector(rowDoubleClicked)
@@ -210,6 +213,15 @@ final class FileListContent: NSObject, WorkspaceEntryContent {
     @objc private func rowDoubleClicked() {
         let row = tableView.clickedRow
         guard rows.indices.contains(row) else { return }
+        open(row: row)
+    }
+
+    private func openSelectedRow() {
+        open(row: selectedRowOrDefault)
+    }
+
+    private func open(row: Int) {
+        guard rows.indices.contains(row) else { return }
         let entry = rows[row]
         if entry.isDirectory {
             currentURL = entry.url
@@ -217,6 +229,49 @@ final class FileListContent: NSObject, WorkspaceEntryContent {
         } else {
             NSWorkspace.shared.open(entry.url)
         }
+    }
+
+    private var selectedRowOrDefault: Int {
+        if rows.isEmpty { return -1 }
+        let row = tableView.selectedRow
+        return rows.indices.contains(row) ? row : 0
+    }
+
+    private var visibleRowCount: Int {
+        max(1, Int(scrollView.contentView.bounds.height / max(1, tableView.rowHeight)))
+    }
+
+    private func moveSelection(by delta: Int, mode: VimMode) {
+        selectRow(selectedRowOrDefault + delta, mode: mode)
+    }
+
+    private func selectRow(_ row: Int, mode: VimMode) {
+        guard !rows.isEmpty else { return }
+        let clamped = min(max(row, 0), rows.count - 1)
+        if mode == .visual {
+            selectVisualRange(to: clamped)
+        } else {
+            tableView.selectRowIndexes(IndexSet(integer: clamped), byExtendingSelection: false)
+        }
+        tableView.scrollRowToVisible(clamped)
+    }
+
+    private func selectVisualRange(to row: Int) {
+        guard !rows.isEmpty else { return }
+        let anchor = visualAnchorRow ?? selectedRowOrDefault
+        visualAnchorRow = anchor
+        let lower = min(anchor, row)
+        let upper = max(anchor, row)
+        tableView.selectRowIndexes(IndexSet(integersIn: lower...upper), byExtendingSelection: false)
+        tableView.scrollRowToVisible(row)
+    }
+
+    private func copySelectedPaths() {
+        let selected = tableView.selectedRowIndexes
+            .compactMap { rows.indices.contains($0) ? rows[$0].url.path : nil }
+        guard !selected.isEmpty else { return }
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(selected.joined(separator: "\n"), forType: .string)
     }
 
     private func cell(for identifier: String) -> NSTableCellView {
@@ -263,6 +318,74 @@ final class FileListContent: NSObject, WorkspaceEntryContent {
     }
 
     func willClose() {}
+}
+
+extension FileListContent: VimCommandHandling {
+    var vimCapabilities: VimCapabilities {
+        [
+            .verticalNavigation,
+            .horizontalNavigation,
+            .boundaryNavigation,
+            .pageNavigation,
+            .activation,
+            .visualSelection,
+            .clipboard,
+        ]
+    }
+
+    func handleVimCommand(_ command: VimCommand, context: VimCommandContext) -> VimCommandHandlingResult {
+        switch command {
+        case .move(.down, let count):
+            moveSelection(by: count, mode: context.mode)
+            return .handled
+        case .move(.up, let count):
+            moveSelection(by: -count, mode: context.mode)
+            return .handled
+        case .move(.left, _):
+            goUp()
+            return .handled
+        case .move(.right, _), .activate:
+            openSelectedRow()
+            return .handled
+        case .page(.down, let count):
+            moveSelection(by: visibleRowCount * count, mode: context.mode)
+            return .handled
+        case .page(.up, let count):
+            moveSelection(by: -visibleRowCount * count, mode: context.mode)
+            return .handled
+        case .jump(.first, let count):
+            selectRow((count ?? 1) - 1, mode: context.mode)
+            return .handled
+        case .jump(.last, let count):
+            selectRow(count.map { $0 - 1 } ?? rows.count - 1, mode: context.mode)
+            return .handled
+        case .jump(.lineStart, _):
+            goUp()
+            return .handled
+        case .jump(.lineEnd, _):
+            selectRow(rows.count - 1, mode: context.mode)
+            return .handled
+        case .enterVisualMode:
+            visualAnchorRow = selectedRowOrDefault
+            selectVisualRange(to: selectedRowOrDefault)
+            return .handled
+        case .exitVisualMode:
+            visualAnchorRow = nil
+            return .handled
+        case .copySelection:
+            copySelectedPaths()
+            visualAnchorRow = nil
+            return .handled
+        default:
+            return .ignored
+        }
+    }
+
+    func vimModeDidChange(to mode: VimMode) {
+        if mode != .visual {
+            visualAnchorRow = nil
+        }
+    }
 }
 
 extension FileListContent: NSTableViewDataSource {

@@ -105,19 +105,40 @@ public final class VimEngine {
             return dispatch(.move(.left, count: takeCount()), target: target, rawKeys: takeRawKeys())
         case .character("l"), .special(.rightArrow):
             return dispatch(.move(.right, count: takeCount()), target: target, rawKeys: takeRawKeys())
+        case .character("H"):
+            return dispatch(.history(.back), target: target, rawKeys: takeRawKeys())
+        case .character("L"):
+            return dispatch(.history(.forward), target: target, rawKeys: takeRawKeys())
         case .character("G"), .special(.end):
             return dispatch(.jump(.last, count: takeCountOrNil()), target: target, rawKeys: takeRawKeys())
         case .character("$"):
             return dispatch(.jump(.lineEnd, count: nil), target: target, rawKeys: takeRawKeys())
         case .special(.pageUp):
             return dispatch(.page(.up, count: takeCount()), target: target, rawKeys: takeRawKeys())
+        case .character("u"):
+            return dispatch(.page(.up, count: takeCount()), target: target, rawKeys: takeRawKeys())
         case .character("d"), .special(.pageDown):
             if key == .character("d") {
+                if !supports(.deleteSelection, target: target), supports(.page(.down, count: 1), target: target) {
+                    return dispatch(.page(.down, count: takeCount()), target: target, rawKeys: takeRawKeys())
+                }
                 return dispatch(.deleteSelection, target: target, rawKeys: takeRawKeys(), exitVisualAfterHandling: true)
             }
             return dispatch(.page(.down, count: takeCount()), target: target, rawKeys: takeRawKeys())
         case .special(.enter):
             return dispatch(.activate, target: target, rawKeys: takeRawKeys())
+        case .character("r"):
+            return dispatch(.reload, target: target, rawKeys: takeRawKeys())
+        case .character("o"):
+            return dispatch(.focusPrimaryInput, target: target, rawKeys: takeRawKeys(), enterInsertAfterHandling: true)
+        case .character("s"):
+            return dispatch(.stageSelection, target: target, rawKeys: takeRawKeys())
+        case .character("S"):
+            return dispatch(.stashSelection, target: target, rawKeys: takeRawKeys())
+        case .character("c"):
+            return dispatch(.commentSelection, target: target, rawKeys: takeRawKeys())
+        case .character("x"):
+            return dispatch(.deleteSelection, target: target, rawKeys: takeRawKeys(), exitVisualAfterHandling: true)
         case .character("i"):
             return enterInsertMode(target: target, modeBefore: modeBefore)
         case .character("v"):
@@ -206,7 +227,8 @@ public final class VimEngine {
         _ command: VimCommand,
         target: any VimCommandHandling,
         rawKeys: [VimKeyStroke],
-        exitVisualAfterHandling: Bool = false
+        exitVisualAfterHandling: Bool = false,
+        enterInsertAfterHandling: Bool = false
     ) -> VimKeyHandlingResult {
         let modeBefore = mode
         let count = command.countValue ?? 1
@@ -228,6 +250,11 @@ public final class VimEngine {
 
         if result == .handled, exitVisualAfterHandling, mode == .visual {
             mode = .normal
+            target.vimModeDidChange(to: mode)
+        }
+
+        if result == .handled, enterInsertAfterHandling {
+            mode = .insert
             target.vimModeDidChange(to: mode)
         }
 
@@ -325,6 +352,12 @@ private extension VimCommand {
         case .jump(_, let count):
             return count
         case .activate,
+             .history,
+             .reload,
+             .focusPrimaryInput,
+             .stageSelection,
+             .stashSelection,
+             .commentSelection,
              .enterInsertMode,
              .enterNormalMode,
              .enterVisualMode,
@@ -348,6 +381,18 @@ private extension VimCommand {
             return .boundaryNavigation
         case .activate:
             return .activation
+        case .history:
+            return .historyNavigation
+        case .reload:
+            return .reload
+        case .focusPrimaryInput:
+            return .primaryInput
+        case .stageSelection:
+            return .staging
+        case .stashSelection:
+            return .stash
+        case .commentSelection:
+            return .commenting
         case .enterVisualMode, .exitVisualMode:
             return .visualSelection
         case .copySelection:

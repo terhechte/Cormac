@@ -1,6 +1,7 @@
 import AppKit
 import CormacACP
 import CormacGitDiff
+import CormacVimBindings
 import Foundation
 import GhosttyKit
 
@@ -26,6 +27,10 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
     private var quickTerminalPanels: [Workspace.ID: QuickTerminalPanel] = [:]
     private var historyWindows: [WorkspaceEntry.ID: PaneHistoryWindowController] = [:]
     private let commandComposer = TerminalCommandComposerController()
+    private let vimEngine = VimEngine()
+    private var activeVimTargetID: ObjectIdentifier?
+    private var visibleVimHelpEntryID: WorkspaceEntry.ID?
+    private var preferencesObserverToken: NSObjectProtocol?
 
     private let minimapOverlay = MinimapOverlayView()
     private let minimapHoverEdge = MinimapHoverEdgeView()
@@ -79,6 +84,20 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
         }
         window.overlayKeyInterceptor = { [weak self] event in
             self?.interceptWindowKey(event) ?? false
+        }
+
+        preferencesObserverToken = NotificationCenter.default.addObserver(
+            forName: AppPreferences.didChange,
+            object: nil,
+            queue: .main
+        ) { [weak self] notification in
+            guard let key = notification.userInfo?[AppPreferences.changedKeyInfoKey] as? String,
+                  key == AppPreferences.Key.vimBindingsEnabled.rawValue else {
+                return
+            }
+            MainActor.assumeIsolated {
+                self?.syncVimTargetForActiveCard()
+            }
         }
 
         tabBarView.onSelectWorkspace = { [weak self] workspaceID in
@@ -1481,6 +1500,7 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
         if let content = paneContentsByWorkspace[workspaceID]?[resolvedPaneID] {
             content.makeFirstResponder()
         }
+        syncVimTargetForActiveCard()
 
         if scroll {
             stripViews[workspaceID]?.scrollEntryIntoView(entryID, animated: true)
@@ -1500,7 +1520,10 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
         if commandComposer.interceptKeyDown(event) {
             return true
         }
-        return interceptOverlayKey(event)
+        if interceptOverlayKey(event) {
+            return true
+        }
+        return interceptVimKey(event)
     }
 
     private func interceptOverlayKey(_ event: NSEvent) -> Bool {
@@ -1510,6 +1533,244 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
             return true
         }
         return false
+    }
+
+    private func interceptVimKey(_ event: NSEvent) -> Bool {
+        guard AppPreferences.shared.vimBindingsEnabled else {
+            activeVimTargetID = nil
+            visibleVimHelpEntryID = nil
+            if vimEngine.mode != .insert {
+                _ = vimEngine.reset(to: .insert)
+            }
+            updateVimModeIndicators()
+            return false
+        }
+        guard let target = activeVimTarget() else {
+            activeVimTargetID = nil
+            visibleVimHelpEntryID = nil
+            if vimEngine.mode != .insert {
+                _ = vimEngine.reset(to: .insert)
+            }
+            updateVimModeIndicators()
+            return false
+        }
+        guard let key = vimKeyStroke(for: event) else { return false }
+
+        let targetID = ObjectIdentifier(target)
+        if activeVimTargetID != targetID {
+            activeVimTargetID = targetID
+            visibleVimHelpEntryID = nil
+            _ = vimEngine.reset(to: .insert)
+        }
+
+        if vimEngine.mode != .insert, key == .character("?") {
+            toggleVimShortcutHelp()
+            return true
+        }
+
+        let result = vimEngine.handle(key, target: target)
+        updateVimModeIndicators()
+        return result.disposition != .passedThrough
+    }
+
+    private func activeVimTarget() -> (any VimCommandHandling)? {
+        guard let workspace else { return nil }
+        let entryID = workspace.activeEntryID ?? workspace.entries.first?.id
+        guard let entryID, let entry = workspace.entry(with: entryID) else { return nil }
+        let paneID = workspace.activePaneID.flatMap { entry.splitTree.contains($0) ? $0 : nil }
+            ?? entry.splitTree.firstPaneID
+        guard let content = paneContentsByWorkspace[workspace.id]?[paneID],
+              !(content is TerminalContent) else {
+            return nil
+        }
+        return content as? any VimCommandHandling
+    }
+
+    private func vimKeyStroke(for event: NSEvent) -> VimKeyStroke? {
+        guard event.type == .keyDown else { return nil }
+        let relevantModifiers = event.modifierFlags.intersection([.command, .control, .option, .shift])
+        if relevantModifiers == [.control],
+           event.charactersIgnoringModifiers == ";" || event.keyCode == 41 {
+            return .modeToggle
+        }
+        if relevantModifiers.contains(.command) || relevantModifiers.contains(.control) || relevantModifiers.contains(.option) {
+            return nil
+        }
+
+        switch event.keyCode {
+        case 36, 76:
+            return .enter
+        case 48:
+            return .tab
+        case 51:
+            return .backspace
+        case 53:
+            return .escape
+        case 115:
+            return .home
+        case 116:
+            return .pageUp
+        case 117:
+            return .delete
+        case 119:
+            return .end
+        case 121:
+            return .pageDown
+        case 123:
+            return .leftArrow
+        case 124:
+            return .rightArrow
+        case 125:
+            return .downArrow
+        case 126:
+            return .upArrow
+        default:
+            break
+        }
+
+        guard let characters = event.characters, characters.count == 1, let character = characters.first else {
+            return nil
+        }
+        guard !character.isNewline, character != "\t" else { return nil }
+        return .character(character)
+    }
+
+    private func syncVimTargetForActiveCard() {
+        guard AppPreferences.shared.vimBindingsEnabled,
+              let target = activeVimTarget() else {
+            activeVimTargetID = nil
+            visibleVimHelpEntryID = nil
+            if vimEngine.mode != .insert {
+                _ = vimEngine.reset(to: .insert)
+            }
+            updateVimModeIndicators()
+            return
+        }
+
+        let targetID = ObjectIdentifier(target)
+        if activeVimTargetID != targetID {
+            activeVimTargetID = targetID
+            visibleVimHelpEntryID = nil
+            _ = vimEngine.reset(to: .insert, notifying: target)
+        }
+        updateVimModeIndicators()
+    }
+
+    private func updateVimModeIndicators() {
+        let enabled = AppPreferences.shared.vimBindingsEnabled
+        let activeWorkspaceID = store.activeWorkspaceID
+        let activeEntryID = store.activeWorkspace?.activeEntryID
+        if !enabled || vimEngine.mode == .insert {
+            visibleVimHelpEntryID = nil
+        }
+        for workspace in store.workspaces {
+            for entry in workspace.entries {
+                guard let container = containersByWorkspace[workspace.id]?[entry.id] else { continue }
+                let paneID = workspace.activePaneID.flatMap { entry.splitTree.contains($0) ? $0 : nil }
+                    ?? entry.splitTree.firstPaneID
+                let content = paneContentsByWorkspace[workspace.id]?[paneID]
+                let isVimCapable = content is any VimCommandHandling && !(content is TerminalContent)
+                let isActive = workspace.id == activeWorkspaceID && entry.id == activeEntryID
+                let mode: VimMode = isActive && vimEngine.mode != .insert ? .normal : .insert
+                container.setVimModeIndicator(isVisible: enabled && isVimCapable, mode: mode)
+                let shouldShowHelp = enabled && isVimCapable && isActive && mode == .normal && visibleVimHelpEntryID == entry.id
+                let help = vimShortcutHelp(for: content)
+                container.setVimShortcutHelp(
+                    isVisible: shouldShowHelp,
+                    title: help.title,
+                    rows: help.rows
+                )
+            }
+        }
+    }
+
+    private func toggleVimShortcutHelp() {
+        guard let workspace,
+              let entryID = workspace.activeEntryID ?? workspace.entries.first?.id else {
+            return
+        }
+        visibleVimHelpEntryID = visibleVimHelpEntryID == entryID ? nil : entryID
+        updateVimModeIndicators()
+    }
+
+    private func vimShortcutHelp(for content: (any WorkspaceEntryContent)?) -> (title: String, rows: [(String, String)]) {
+        let common: [(String, String)] = [
+            ("Ctrl+;", "Toggle Insert / Normal mode"),
+            ("?", "Toggle this shortcut layer"),
+            ("i", "Return to Insert mode"),
+            ("j / k", "Move or scroll down / up"),
+            ("h / l", "Move or scroll left / right"),
+            ("gg / G", "Jump to top / bottom"),
+            ("0 / $", "Jump to start / end"),
+            ("u / d", "Page up / down"),
+        ]
+
+        if content is WebViewContent {
+            return (
+                "Browser Vim Shortcuts",
+                common + [
+                    ("H / L", "Go back / forward"),
+                    ("r", "Reload"),
+                    ("o", "Focus address bar"),
+                    ("Enter", "Focus address bar"),
+                ]
+            )
+        }
+
+        if content is GitDiffContent {
+            return (
+                "Git Diff Vim Shortcuts",
+                [
+                    ("Ctrl+;", "Toggle Insert / Normal mode"),
+                    ("?", "Toggle this shortcut layer"),
+                    ("j / k", "Move selected file, hunk, or line"),
+                    ("h / l", "Scroll horizontally"),
+                    ("gg / G", "Jump to first / last diff item"),
+                    ("0 / $", "Scroll to left / right edge"),
+                    ("u / PageUp", "Move selection up by a page"),
+                    ("PageDown", "Move selection down by a page"),
+                    ("s", "Stage selected file, hunk, or line"),
+                    ("S", "Stash selected file, hunk, or line"),
+                    ("x / d", "Discard selected file, hunk, or line"),
+                    ("c / Enter", "Comment selected file, hunk, or line"),
+                    ("y", "Copy prompt summary"),
+                    ("r", "Refresh diff"),
+                    ("i", "Return to Insert mode"),
+                ]
+            )
+        }
+
+        if content is FileListContent {
+            return (
+                "File List Vim Shortcuts",
+                common + [
+                    ("h", "Go up a directory"),
+                    ("l / Enter", "Open selected item"),
+                    ("v", "Start or end row selection"),
+                    ("y", "Copy selected paths"),
+                ]
+            )
+        }
+
+        if content is ImageContent {
+            return (
+                "Image / PDF Vim Shortcuts",
+                common + [
+                    ("Enter", "Reset zoom"),
+                ]
+            )
+        }
+
+        if content is ACPAgentContent {
+            return (
+                "Coding Agent Vim Shortcuts",
+                common + [
+                    ("o / Enter", "Focus composer"),
+                ]
+            )
+        }
+
+        return ("Vim Shortcuts", common)
     }
 
     func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
@@ -1568,6 +1829,7 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
         for (entryID, container) in containersByWorkspace[workspaceID] ?? [:] {
             container.setActive(entryID == activeEntryID)
         }
+        updateVimModeIndicators()
     }
 
     // MARK: - Setup
@@ -2479,6 +2741,10 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
     }
 
     func windowWillClose(_ notification: Notification) {
+        if let preferencesObserverToken {
+            NotificationCenter.default.removeObserver(preferencesObserverToken)
+            self.preferencesObserverToken = nil
+        }
         if let storeObserverToken {
             store.removeObserver(storeObserverToken)
             self.storeObserverToken = nil

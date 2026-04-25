@@ -1,4 +1,5 @@
 import AppKit
+import CormacVimBindings
 import PDFKit
 
 @MainActor
@@ -137,6 +138,32 @@ final class ImageContent: NSObject, WorkspaceEntryContent {
         }
     }
 
+    private func scrollImageBy(x: CGFloat, y: CGFloat) {
+        guard !isPDF, let documentView = scrollView.documentView else { return }
+        let visible = scrollView.contentView.bounds
+        let maxX = max(0, documentView.bounds.width - visible.width)
+        let maxY = max(0, documentView.bounds.height - visible.height)
+        let point = NSPoint(
+            x: min(max(visible.origin.x + x, 0), maxX),
+            y: min(max(visible.origin.y + y, 0), maxY)
+        )
+        scrollView.contentView.scroll(to: point)
+        scrollView.reflectScrolledClipView(scrollView.contentView)
+    }
+
+    private func jumpImage(x: CGFloat? = nil, y: CGFloat? = nil) {
+        guard !isPDF, let documentView = scrollView.documentView else { return }
+        let visible = scrollView.contentView.bounds
+        let maxX = max(0, documentView.bounds.width - visible.width)
+        let maxY = max(0, documentView.bounds.height - visible.height)
+        let point = NSPoint(
+            x: min(max(x ?? visible.origin.x, 0), maxX),
+            y: min(max(y ?? visible.origin.y, 0), maxY)
+        )
+        scrollView.contentView.scroll(to: point)
+        scrollView.reflectScrolledClipView(scrollView.contentView)
+    }
+
     // MARK: - WorkspaceEntryContent
 
     var view: NSView { containerView }
@@ -149,4 +176,82 @@ final class ImageContent: NSObject, WorkspaceEntryContent {
     }
 
     func willClose() {}
+}
+
+extension ImageContent: VimCommandHandling {
+    var vimCapabilities: VimCapabilities {
+        [
+            .verticalNavigation,
+            .horizontalNavigation,
+            .boundaryNavigation,
+            .pageNavigation,
+            .activation,
+        ]
+    }
+
+    func handleVimCommand(_ command: VimCommand, context: VimCommandContext) -> VimCommandHandlingResult {
+        switch command {
+        case .move(.down, let count):
+            if isPDF {
+                for _ in 0..<count { pdfView.scrollLineDown(nil) }
+            } else {
+                scrollImageBy(x: 0, y: CGFloat(72 * count))
+            }
+            return .handled
+        case .move(.up, let count):
+            if isPDF {
+                for _ in 0..<count { pdfView.scrollLineUp(nil) }
+            } else {
+                scrollImageBy(x: 0, y: CGFloat(-72 * count))
+            }
+            return .handled
+        case .move(.right, let count):
+            scrollImageBy(x: CGFloat(96 * count), y: 0)
+            return .handled
+        case .move(.left, let count):
+            scrollImageBy(x: CGFloat(-96 * count), y: 0)
+            return .handled
+        case .page(.down, let count):
+            if isPDF {
+                for _ in 0..<count { pdfView.goToNextPage(nil) }
+            } else {
+                scrollImageBy(x: 0, y: scrollView.contentView.bounds.height * 0.85 * CGFloat(count))
+            }
+            return .handled
+        case .page(.up, let count):
+            if isPDF {
+                for _ in 0..<count { pdfView.goToPreviousPage(nil) }
+            } else {
+                scrollImageBy(x: 0, y: -scrollView.contentView.bounds.height * 0.85 * CGFloat(count))
+            }
+            return .handled
+        case .jump(.first, _):
+            if isPDF {
+                pdfView.goToFirstPage(nil)
+            } else {
+                jumpImage(y: 0)
+            }
+            return .handled
+        case .jump(.last, _):
+            if isPDF {
+                pdfView.goToLastPage(nil)
+            } else if let documentView = scrollView.documentView {
+                jumpImage(y: max(0, documentView.bounds.height - scrollView.contentView.bounds.height))
+            }
+            return .handled
+        case .jump(.lineStart, _):
+            jumpImage(x: 0)
+            return .handled
+        case .jump(.lineEnd, _):
+            if let documentView = scrollView.documentView {
+                jumpImage(x: max(0, documentView.bounds.width - scrollView.contentView.bounds.width))
+            }
+            return .handled
+        case .activate:
+            zoomReset()
+            return .handled
+        default:
+            return .ignored
+        }
+    }
 }

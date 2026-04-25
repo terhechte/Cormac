@@ -1,5 +1,6 @@
 import AppKit
 import CormacGitDiff
+import CormacVimBindings
 
 @MainActor
 final class GitDiffContent: NSObject, WorkspaceEntryContent, GitDiffViewDelegate {
@@ -30,5 +31,19 @@ final class GitDiffContent: NSObject, WorkspaceEntryContent, GitDiffViewDelegate
 
     func gitDiffViewDidRequestFocus(_ view: GitDiffView) {
         onBecomeActive?()
+    }
+}
+
+extension GitDiffContent: VimCommandHandling {
+    var vimCapabilities: VimCapabilities {
+        diffView.vimCapabilities
+    }
+
+    func handleVimCommand(_ command: VimCommand, context: VimCommandContext) -> VimCommandHandlingResult {
+        diffView.handleVimCommand(command, context: context)
+    }
+
+    func vimModeDidChange(to mode: VimMode) {
+        diffView.vimModeDidChange(to: mode)
     }
 }

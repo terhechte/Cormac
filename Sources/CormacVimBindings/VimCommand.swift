@@ -19,10 +19,21 @@ public enum VimBoundary: String, Sendable, Equatable {
 }
 
 public enum VimCommand: Sendable, Equatable {
+    public enum HistoryDirection: String, Sendable, Equatable {
+        case back
+        case forward
+    }
+
     case move(VimDirection, count: Int)
     case page(VimDirection, count: Int)
     case jump(VimBoundary, count: Int?)
     case activate
+    case history(HistoryDirection)
+    case reload
+    case focusPrimaryInput
+    case stageSelection
+    case stashSelection
+    case commentSelection
     case enterInsertMode
     case enterNormalMode
     case enterVisualMode

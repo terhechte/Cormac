@@ -1,4 +1,5 @@
 import AppKit
+import CormacVimBindings
 import WebKit
 
 @MainActor
@@ -148,6 +149,18 @@ final class WebViewContent: NSObject, WorkspaceEntryContent, WKNavigationDelegat
         webView.evaluateJavaScript(js, completionHandler: nil)
     }
 
+    private func scrollBy(x: CGFloat, y: CGFloat) {
+        let js = "window.scrollBy({ left: \(Int(x)), top: \(Int(y)), behavior: 'auto' });"
+        webView.evaluateJavaScript(js, completionHandler: nil)
+    }
+
+    private func scrollTo(x: String? = nil, y: String? = nil) {
+        let xValue = x ?? "window.scrollX"
+        let yValue = y ?? "window.scrollY"
+        let js = "window.scrollTo({ left: \(xValue), top: \(yValue), behavior: 'auto' });"
+        webView.evaluateJavaScript(js, completionHandler: nil)
+    }
+
     /// Extract visible text content from the loaded document. Returns nil
     /// if nothing has loaded yet, or if the page doesn't expose a body
     /// (e.g. blank tab, error page). Runs asynchronously against WebKit
@@ -221,6 +234,73 @@ final class WebViewContent: NSObject, WorkspaceEntryContent, WKNavigationDelegat
                 self.currentURL = url
                 self.urlField.stringValue = url.absoluteString
             }
+        }
+    }
+}
+
+extension WebViewContent: VimCommandHandling {
+    var vimCapabilities: VimCapabilities {
+        [
+            .verticalNavigation,
+            .horizontalNavigation,
+            .boundaryNavigation,
+            .pageNavigation,
+            .activation,
+            .historyNavigation,
+            .reload,
+            .primaryInput,
+        ]
+    }
+
+    func handleVimCommand(_ command: VimCommand, context: VimCommandContext) -> VimCommandHandlingResult {
+        switch command {
+        case .move(.down, let count):
+            scrollBy(x: 0, y: CGFloat(72 * count))
+            return .handled
+        case .move(.up, let count):
+            scrollBy(x: 0, y: CGFloat(-72 * count))
+            return .handled
+        case .move(.right, let count):
+            scrollBy(x: CGFloat(96 * count), y: 0)
+            return .handled
+        case .move(.left, let count):
+            scrollBy(x: CGFloat(-96 * count), y: 0)
+            return .handled
+        case .page(.down, let count):
+            scrollBy(x: 0, y: webView.bounds.height * 0.85 * CGFloat(count))
+            return .handled
+        case .page(.up, let count):
+            scrollBy(x: 0, y: -webView.bounds.height * 0.85 * CGFloat(count))
+            return .handled
+        case .jump(.first, _):
+            scrollTo(y: "0")
+            return .handled
+        case .jump(.last, _):
+            scrollTo(y: "document.scrollingElement ? document.scrollingElement.scrollHeight : document.body.scrollHeight")
+            return .handled
+        case .jump(.lineStart, _):
+            scrollTo(x: "0")
+            return .handled
+        case .jump(.lineEnd, _):
+            scrollTo(x: "document.scrollingElement ? document.scrollingElement.scrollWidth : document.body.scrollWidth")
+            return .handled
+        case .history(.back):
+            goBack()
+            return .handled
+        case .history(.forward):
+            goForward()
+            return .handled
+        case .reload:
+            reload()
+            return .handled
+        case .focusPrimaryInput:
+            focusAddressBar()
+            return .handled
+        case .activate:
+            focusAddressBar()
+            return .handled
+        default:
+            return .ignored
         }
     }
 }

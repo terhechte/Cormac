@@ -11,6 +11,11 @@ final class GeneralSettingsViewController: NSViewController {
         target: nil,
         action: nil
     )
+    private let vimBindingsCheckbox = NSButton(
+        checkboxWithTitle: "Enable Vim bindings for non-terminal cards",
+        target: nil,
+        action: nil
+    )
 
     override func loadView() {
         let root = NSView(frame: NSRect(x: 0, y: 0, width: 560, height: 440))
@@ -71,7 +76,15 @@ final class GeneralSettingsViewController: NSViewController {
             skipConfirmCheckbox
         ])
 
-        let note = NSTextField(labelWithString: "Width applies to newly created entries. Height applies the next time the quick terminal is opened in a workspace. When closing is unconfirmed, ⌘W and the close button skip the \"process is still running\" alert.")
+        vimBindingsCheckbox.state = AppPreferences.shared.vimBindingsEnabled ? .on : .off
+        vimBindingsCheckbox.target = self
+        vimBindingsCheckbox.action = #selector(vimBindingsChanged(_:))
+        grid.addRow(with: [
+            makeLabel("Keyboard:"),
+            vimBindingsCheckbox
+        ])
+
+        let note = NSTextField(labelWithString: "Width applies to newly created entries. Height applies the next time the quick terminal is opened in a workspace. Vim bindings use ⌃; to switch between Insert and Normal mode, and never apply to terminal cards.")
         note.font = .systemFont(ofSize: 11)
         note.textColor = .secondaryLabelColor
         note.maximumNumberOfLines = 4
@@ -188,5 +201,9 @@ final class GeneralSettingsViewController: NSViewController {
 
     @objc private func skipConfirmChanged(_ sender: NSButton) {
         AppPreferences.shared.skipCloseConfirmation = sender.state == .on
+    }
+
+    @objc private func vimBindingsChanged(_ sender: NSButton) {
+        AppPreferences.shared.vimBindingsEnabled = sender.state == .on
     }
 }

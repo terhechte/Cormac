@@ -1,4 +1,5 @@
 import AppKit
+import CormacVimBindings
 import Foundation
 
 @MainActor
@@ -24,6 +25,9 @@ public final class GitDiffView: NSView {
     private var displayedFiles: [DiffFile] = []
     private var comments: [DiffLocation: String] = [:]
     private var isLoading = false
+    private var selectionItems: [DiffSelectionItem] = []
+    private var selectionViews: [String: NSView] = [:]
+    private var selectedItemIndex = 0
 
     public init(repositoryURL: URL) {
         self.repository = GitRepository(rootURL: repositoryURL)
@@ -194,6 +198,8 @@ public final class GitDiffView: NSView {
             stackView.removeArrangedSubview(view)
             view.removeFromSuperview()
         }
+        selectionViews.removeAll(keepingCapacity: true)
+        rebuildSelectionItems()
 
         guard !displayedFiles.isEmpty else {
             let empty = NSTextField(labelWithString: allFiles.isEmpty ? "No unstaged changes." : "No files match the current filter.")
@@ -207,10 +213,11 @@ public final class GitDiffView: NSView {
             return
         }
 
-        for file in displayedFiles {
-            stackView.addArrangedSubview(makeFileView(file))
+        for (fileIndex, file) in displayedFiles.enumerated() {
+            stackView.addArrangedSubview(makeFileView(file, fileIndex: fileIndex))
         }
         setStatus(statusSummary)
+        refreshSelectionHighlight()
     }
 
     private var statusSummary: String {
@@ -220,7 +227,7 @@ public final class GitDiffView: NSView {
         return "\(fileCount) file\(fileCount == 1 ? "" : "s"), \(hunkCount) hunk\(hunkCount == 1 ? "" : "s"), \(commentCount) comment\(commentCount == 1 ? "" : "s")"
     }
 
-    private func makeFileView(_ file: DiffFile) -> NSView {
+    private func makeFileView(_ file: DiffFile, fileIndex: Int) -> NSView {
         let outer = NSStackView()
         outer.orientation = .vertical
         outer.alignment = .leading
@@ -263,20 +270,21 @@ public final class GitDiffView: NSView {
         title.setContentHuggingPriority(.defaultLow, for: .horizontal)
 
         outer.addArrangedSubview(header)
+        selectionViews[DiffSelectionItem.file(fileIndex).id] = header
         header.widthAnchor.constraint(greaterThanOrEqualToConstant: 760).isActive = true
 
         if file.isBinary {
             let binary = paddedLabel("Binary file not shown", color: .secondaryLabelColor)
             outer.addArrangedSubview(binary)
         } else {
-            for hunk in file.hunks {
-                outer.addArrangedSubview(makeHunkView(file: file, hunk: hunk))
+            for (hunkIndex, hunk) in file.hunks.enumerated() {
+                outer.addArrangedSubview(makeHunkView(file: file, fileIndex: fileIndex, hunk: hunk, hunkIndex: hunkIndex))
             }
         }
         return outer
     }
 
-    private func makeHunkView(file: DiffFile, hunk: DiffHunk) -> NSView {
+    private func makeHunkView(file: DiffFile, fileIndex: Int, hunk: DiffHunk, hunkIndex: Int) -> NSView {
         let outer = NSStackView()
         outer.orientation = .vertical
         outer.alignment = .leading
@@ -314,14 +322,15 @@ public final class GitDiffView: NSView {
         ])
         title.setContentHuggingPriority(.defaultLow, for: .horizontal)
         outer.addArrangedSubview(hunkHeader)
+        selectionViews[DiffSelectionItem.hunk(fileIndex, hunkIndex).id] = hunkHeader
 
-        for line in hunk.lines {
-            outer.addArrangedSubview(makeLineView(file: file, hunk: hunk, line: line))
+        for (lineIndex, line) in hunk.lines.enumerated() {
+            outer.addArrangedSubview(makeLineView(file: file, fileIndex: fileIndex, hunk: hunk, hunkIndex: hunkIndex, line: line, lineIndex: lineIndex))
         }
         return outer
     }
 
-    private func makeLineView(file: DiffFile, hunk: DiffHunk, line: DiffLine) -> NSView {
+    private func makeLineView(file: DiffFile, fileIndex: Int, hunk: DiffHunk, hunkIndex: Int, line: DiffLine, lineIndex: Int) -> NSView {
         let row = NSView()
         row.translatesAutoresizingMaskIntoConstraints = false
         row.wantsLayer = true
@@ -382,6 +391,7 @@ public final class GitDiffView: NSView {
             row.layer?.borderWidth = 1
         }
 
+        selectionViews[DiffSelectionItem.line(fileIndex, hunkIndex, lineIndex).id] = row
         return row
     }
 
@@ -587,6 +597,163 @@ public final class GitDiffView: NSView {
         return parts.joined(separator: "\n")
     }
 
+    // MARK: - Vim selection
+
+    private func rebuildSelectionItems() {
+        selectionItems = []
+        for (fileIndex, file) in displayedFiles.enumerated() {
+            selectionItems.append(.file(fileIndex))
+            guard !file.isBinary else { continue }
+            for (hunkIndex, hunk) in file.hunks.enumerated() {
+                selectionItems.append(.hunk(fileIndex, hunkIndex))
+                for lineIndex in hunk.lines.indices {
+                    selectionItems.append(.line(fileIndex, hunkIndex, lineIndex))
+                }
+            }
+        }
+        selectedItemIndex = min(selectedItemIndex, max(0, selectionItems.count - 1))
+    }
+
+    private func moveSelection(by delta: Int) {
+        guard !selectionItems.isEmpty else { return }
+        selectedItemIndex = min(max(selectedItemIndex + delta, 0), selectionItems.count - 1)
+        refreshSelectionHighlight(scrollIntoView: true)
+    }
+
+    private func jumpSelection(to index: Int) {
+        guard !selectionItems.isEmpty else { return }
+        selectedItemIndex = min(max(index, 0), selectionItems.count - 1)
+        refreshSelectionHighlight(scrollIntoView: true)
+    }
+
+    private func refreshSelectionHighlight(scrollIntoView: Bool = false) {
+        let selectedID = selectionItems.indices.contains(selectedItemIndex) ? selectionItems[selectedItemIndex].id : nil
+        for (id, view) in selectionViews {
+            let selected = id == selectedID
+            view.layer?.shadowColor = selected ? NSColor.controlAccentColor.cgColor : nil
+            view.layer?.shadowOpacity = selected ? 0.95 : 0
+            view.layer?.shadowRadius = selected ? 4 : 0
+            view.layer?.shadowOffset = .zero
+        }
+        if scrollIntoView, let selectedID, let view = selectionViews[selectedID] {
+            view.scrollToVisible(view.bounds)
+        }
+    }
+
+    private var selectedItem: DiffSelectionItem? {
+        guard selectionItems.indices.contains(selectedItemIndex) else { return nil }
+        return selectionItems[selectedItemIndex]
+    }
+
+    private func selectedFile(_ index: Int) -> DiffFile? {
+        displayedFiles.indices.contains(index) ? displayedFiles[index] : nil
+    }
+
+    private func selectedHunk(fileIndex: Int, hunkIndex: Int) -> (file: DiffFile, hunk: DiffHunk)? {
+        guard let file = selectedFile(fileIndex), file.hunks.indices.contains(hunkIndex) else { return nil }
+        return (file, file.hunks[hunkIndex])
+    }
+
+    private func selectedLine(fileIndex: Int, hunkIndex: Int, lineIndex: Int) -> (file: DiffFile, hunk: DiffHunk, line: DiffLine)? {
+        guard let pair = selectedHunk(fileIndex: fileIndex, hunkIndex: hunkIndex),
+              pair.hunk.lines.indices.contains(lineIndex) else { return nil }
+        return (pair.file, pair.hunk, pair.hunk.lines[lineIndex])
+    }
+
+    private func stageSelectedItem() -> Bool {
+        guard let selectedItem else { return false }
+        switch selectedItem {
+        case .file(let fileIndex):
+            guard let file = selectedFile(fileIndex) else { return false }
+            runOperation("Staging \(file.pathForGit)") { try await self.repository.stageFile(file.pathForGit) }
+            return true
+        case .hunk(let fileIndex, let hunkIndex):
+            guard let pair = selectedHunk(fileIndex: fileIndex, hunkIndex: hunkIndex) else { return false }
+            let patch = GitDiffPatchBuilder.patch(for: pair.file, hunk: pair.hunk)
+            runPatchOperation("Staging hunk", patch: patch) { try await self.repository.stagePatch($0) }
+            return true
+        case .line(let fileIndex, let hunkIndex, let lineIndex):
+            guard let item = selectedLine(fileIndex: fileIndex, hunkIndex: hunkIndex, lineIndex: lineIndex),
+                  item.line.isChange,
+                  let patch = GitDiffPatchBuilder.patch(for: item.file, hunk: item.hunk, line: item.line) else { return false }
+            runPatchOperation("Staging line", patch: patch) { try await self.repository.stagePatch($0) }
+            return true
+        }
+    }
+
+    private func stashSelectedItem() -> Bool {
+        guard let selectedItem else { return false }
+        switch selectedItem {
+        case .file(let fileIndex):
+            guard let file = selectedFile(fileIndex) else { return false }
+            runOperation("Stashing \(file.pathForGit)") { try await self.repository.stashFile(file.pathForGit) }
+            return true
+        case .hunk(let fileIndex, let hunkIndex):
+            guard let pair = selectedHunk(fileIndex: fileIndex, hunkIndex: hunkIndex) else { return false }
+            let patch = GitDiffPatchBuilder.patch(for: pair.file, hunk: pair.hunk)
+            runPatchOperation("Stashing hunk", patch: patch) {
+                try await self.repository.stashPatch($0, message: "Cormac diff card: \(pair.file.pathForGit) \(pair.hunk.header)")
+            }
+            return true
+        case .line(let fileIndex, let hunkIndex, let lineIndex):
+            guard let item = selectedLine(fileIndex: fileIndex, hunkIndex: hunkIndex, lineIndex: lineIndex),
+                  item.line.isChange,
+                  let patch = GitDiffPatchBuilder.patch(for: item.file, hunk: item.hunk, line: item.line) else { return false }
+            runPatchOperation("Stashing line", patch: patch) {
+                try await self.repository.stashPatch($0, message: "Cormac diff card: \(item.file.pathForGit) \(item.line.raw.prefix(60))")
+            }
+            return true
+        }
+    }
+
+    private func deleteSelectedItem() -> Bool {
+        guard let selectedItem else { return false }
+        switch selectedItem {
+        case .file(let fileIndex):
+            guard let file = selectedFile(fileIndex) else { return false }
+            confirm("Reset \(file.pathForGit)?", detail: "This discards all unstaged changes in the file.") {
+                self.runOperation("Resetting \(file.pathForGit)") { try await self.repository.resetFile(file.pathForGit) }
+            }
+            return true
+        case .hunk(let fileIndex, let hunkIndex):
+            guard let pair = selectedHunk(fileIndex: fileIndex, hunkIndex: hunkIndex) else { return false }
+            confirm("Drop hunk?", detail: "This discards the selected hunk from the working tree.") {
+                let patch = GitDiffPatchBuilder.patch(for: pair.file, hunk: pair.hunk)
+                self.runPatchOperation("Dropping hunk", patch: patch) { try await self.repository.dropPatch($0) }
+            }
+            return true
+        case .line(let fileIndex, let hunkIndex, let lineIndex):
+            guard let item = selectedLine(fileIndex: fileIndex, hunkIndex: hunkIndex, lineIndex: lineIndex),
+                  item.line.isChange,
+                  let patch = GitDiffPatchBuilder.patch(for: item.file, hunk: item.hunk, line: item.line) else { return false }
+            confirm("Drop line?", detail: "This discards the selected line from the working tree.") {
+                self.runPatchOperation("Dropping line", patch: patch) { _ in try await self.repository.dropPatch(patch) }
+            }
+            return true
+        }
+    }
+
+    private func commentSelectedItem() -> Bool {
+        guard let selectedItem else { return false }
+        switch selectedItem {
+        case .file(let fileIndex):
+            guard let file = selectedFile(fileIndex) else { return false }
+            editComment(
+                location: DiffLocation(filePath: file.pathForGit, hunkHeader: "file", oldLine: nil, newLine: nil, kind: "file"),
+                code: file.displayName
+            )
+            return true
+        case .hunk(let fileIndex, let hunkIndex):
+            guard let pair = selectedHunk(fileIndex: fileIndex, hunkIndex: hunkIndex) else { return false }
+            editComment(location: location(file: pair.file, hunk: pair.hunk, line: nil), code: pair.hunk.header)
+            return true
+        case .line(let fileIndex, let hunkIndex, let lineIndex):
+            guard let item = selectedLine(fileIndex: fileIndex, hunkIndex: hunkIndex, lineIndex: lineIndex) else { return false }
+            editComment(location: location(file: item.file, hunk: item.hunk, line: item.line), code: item.line.raw)
+            return true
+        }
+    }
+
     // MARK: - Helpers
 
     private func location(file: DiffFile, hunk: DiffHunk, line: DiffLine?) -> DiffLocation {
@@ -659,6 +826,101 @@ public final class GitDiffView: NSView {
             return NSColor(calibratedRed: 1.0, green: 0.72, blue: 0.70, alpha: 1)
         case .context:
             return .labelColor
+        }
+    }
+}
+
+@MainActor
+extension GitDiffView: VimCommandHandling {
+    public var vimCapabilities: VimCapabilities {
+        [
+            .verticalNavigation,
+            .horizontalNavigation,
+            .boundaryNavigation,
+            .pageNavigation,
+            .activation,
+            .diffActions,
+        ]
+    }
+
+    public func handleVimCommand(_ command: VimCommand, context: VimCommandContext) -> VimCommandHandlingResult {
+        switch command {
+        case .move(.down, let count):
+            moveSelection(by: count)
+            return .handled
+        case .move(.up, let count):
+            moveSelection(by: -count)
+            return .handled
+        case .move(.right, let count):
+            scrollBy(x: CGFloat(96 * count), y: 0)
+            return .handled
+        case .move(.left, let count):
+            scrollBy(x: CGFloat(-96 * count), y: 0)
+            return .handled
+        case .page(.down, let count):
+            moveSelection(by: 10 * count)
+            return .handled
+        case .page(.up, let count):
+            moveSelection(by: -10 * count)
+            return .handled
+        case .jump(.first, let count):
+            jumpSelection(to: (count ?? 1) - 1)
+            return .handled
+        case .jump(.last, let count):
+            jumpSelection(to: count.map { $0 - 1 } ?? selectionItems.count - 1)
+            return .handled
+        case .jump(.lineStart, _):
+            scrollBy(x: -scrollView.contentView.bounds.width, y: 0)
+            return .handled
+        case .jump(.lineEnd, _):
+            scrollBy(x: scrollView.contentView.bounds.width, y: 0)
+            return .handled
+        case .stageSelection:
+            return stageSelectedItem() ? .handled : .ignored
+        case .stashSelection:
+            return stashSelectedItem() ? .handled : .ignored
+        case .deleteSelection:
+            return deleteSelectedItem() ? .handled : .ignored
+        case .commentSelection, .activate:
+            return commentSelectedItem() ? .handled : .ignored
+        case .copySelection:
+            copyPromptPressed(nil)
+            return .handled
+        case .reload:
+            reload()
+            return .handled
+        default:
+            return .ignored
+        }
+    }
+
+    private func scrollBy(x: CGFloat, y: CGFloat) {
+        guard let documentView = scrollView.documentView else { return }
+        let visible = scrollView.contentView.bounds
+        let maxX = max(0, documentView.bounds.width - visible.width)
+        let maxY = max(0, documentView.bounds.height - visible.height)
+        let point = NSPoint(
+            x: min(max(visible.origin.x + x, 0), maxX),
+            y: min(max(visible.origin.y + y, 0), maxY)
+        )
+        scrollView.contentView.scroll(to: point)
+        scrollView.reflectScrolledClipView(scrollView.contentView)
+    }
+}
+
+private enum DiffSelectionItem {
+    case file(Int)
+    case hunk(Int, Int)
+    case line(Int, Int, Int)
+
+    var id: String {
+        switch self {
+        case .file(let fileIndex):
+            return "file:\(fileIndex)"
+        case .hunk(let fileIndex, let hunkIndex):
+            return "hunk:\(fileIndex):\(hunkIndex)"
+        case .line(let fileIndex, let hunkIndex, let lineIndex):
+            return "line:\(fileIndex):\(hunkIndex):\(lineIndex)"
         }
     }
 }

@@ -1,4 +1,5 @@
 import AppKit
+import CormacVimBindings
 import CormacWorkspaceUI
 
 @MainActor
@@ -261,6 +262,70 @@ public final class ACPAgentContent: NSObject, WorkspaceEntryContent {
             let y = max(0, documentView.bounds.height - clipHeight)
             self.scrollView.contentView.scroll(to: NSPoint(x: 0, y: y))
             self.scrollView.reflectScrolledClipView(self.scrollView.contentView)
+        }
+    }
+
+    private func scrollTranscriptBy(_ deltaY: CGFloat) {
+        guard let documentView = scrollView.documentView else { return }
+        let visible = scrollView.contentView.bounds
+        let maxY = max(0, documentView.bounds.height - visible.height)
+        let point = NSPoint(x: visible.origin.x, y: min(max(visible.origin.y + deltaY, 0), maxY))
+        scrollView.contentView.scroll(to: point)
+        scrollView.reflectScrolledClipView(scrollView.contentView)
+    }
+
+    private func jumpTranscript(toBottom: Bool) {
+        guard let documentView = scrollView.documentView else { return }
+        let visible = scrollView.contentView.bounds
+        let y = toBottom ? max(0, documentView.bounds.height - visible.height) : 0
+        scrollView.contentView.scroll(to: NSPoint(x: visible.origin.x, y: y))
+        scrollView.reflectScrolledClipView(scrollView.contentView)
+    }
+}
+
+extension ACPAgentContent: VimCommandHandling {
+    public var vimCapabilities: VimCapabilities {
+        [
+            .verticalNavigation,
+            .boundaryNavigation,
+            .pageNavigation,
+            .primaryInput,
+            .activation,
+        ]
+    }
+
+    public func handleVimCommand(_ command: VimCommand, context: VimCommandContext) -> VimCommandHandlingResult {
+        switch command {
+        case .move(.down, let count):
+            scrollTranscriptBy(CGFloat(72 * count))
+            return .handled
+        case .move(.up, let count):
+            scrollTranscriptBy(CGFloat(-72 * count))
+            return .handled
+        case .page(.down, let count):
+            scrollTranscriptBy(scrollView.contentView.bounds.height * 0.85 * CGFloat(count))
+            return .handled
+        case .page(.up, let count):
+            scrollTranscriptBy(-scrollView.contentView.bounds.height * 0.85 * CGFloat(count))
+            return .handled
+        case .jump(.first, _):
+            jumpTranscript(toBottom: false)
+            return .handled
+        case .jump(.last, _):
+            jumpTranscript(toBottom: true)
+            return .handled
+        case .focusPrimaryInput, .activate:
+            rootView.window?.makeFirstResponder(composer)
+            composer.scrollRangeToVisible(NSRange(location: composer.string.count, length: 0))
+            return .handled
+        default:
+            return .ignored
+        }
+    }
+
+    public func vimModeDidChange(to mode: VimMode) {
+        if mode == .insert {
+            rootView.window?.makeFirstResponder(composer)
         }
     }
 }

@@ -28,7 +28,7 @@ let package = Package(
     targets: [
         .executableTarget(
             name: "Cormac",
-            dependencies: ["GhosttyKit", "GridLinked", "CormacAI", "CormacGitDiff", "CormacWorkspaceUI", "CormacACP"],
+            dependencies: ["GhosttyKit", "GridLinked", "CormacAI", "CormacGitDiff", "CormacWorkspaceUI", "CormacACP", "CormacVimBindings"],
             linkerSettings: [
                 .linkedFramework("ApplicationServices"),
                 .linkedFramework("Carbon"),
@@ -51,6 +51,7 @@ let package = Package(
         ),
         .target(
             name: "CormacGitDiff",
+            dependencies: ["CormacVimBindings"],
             exclude: ["LICENSE.gitdiff"]
         ),
         .target(
@@ -60,6 +61,7 @@ let package = Package(
             name: "CormacACP",
             dependencies: [
                 "CormacWorkspaceUI",
+                "CormacVimBindings",
                 .product(name: "ACP", package: "swift-acp"),
                 .product(name: "ACPModel", package: "swift-acp"),
                 .product(name: "ACPRegistry", package: "swift-acp"),

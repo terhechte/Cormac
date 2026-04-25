@@ -262,7 +262,15 @@ private final class RecordingCard: VimCommandHandling {
             return .handled
         case .activate:
             return .handled
-        case .page, .enterInsertMode, .enterNormalMode:
+        case .page,
+             .history,
+             .reload,
+             .focusPrimaryInput,
+             .stageSelection,
+             .stashSelection,
+             .commentSelection,
+             .enterInsertMode,
+             .enterNormalMode:
             return .ignored
         }
     }
