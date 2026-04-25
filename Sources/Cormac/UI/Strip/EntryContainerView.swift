@@ -1,4 +1,5 @@
 import AppKit
+import CormacDesignSystem
 import CormacVimBindings
 
 struct CodingAgentPickerItem: Equatable {
@@ -17,7 +18,7 @@ enum CodingAgentPickerSelection: Equatable {
 final class EntryContainerView: NSView {
     static let headerHeight: CGFloat = 28
     static let cardInset: CGFloat = 6
-    private static let headerButtonSize = NSSize(width: 18, height: 18)
+    private static let headerButtonSize = CormacDesign.Size.headerButton
 
     private let entryID: WorkspaceEntry.ID
     private let cardDecorationView = NSView()
@@ -219,24 +220,23 @@ final class EntryContainerView: NSView {
     // MARK: - Setup
 
     private func setupCardDecoration() {
-        cardDecorationView.wantsLayer = true
-        cardDecorationView.layer?.cornerRadius = 6
-        cardDecorationView.layer?.borderWidth = 1
+        cardDecorationView.applyCormacLayer(
+            cornerRadius: CormacDesign.Radius.small,
+            borderWidth: 1
+        )
         addSubview(cardDecorationView)
     }
 
     private func setupHeader(title: String, index: Int, kind: EntryKind) {
-        headerView.wantsLayer = true
-        headerView.layer?.backgroundColor = NSColor.black.withAlphaComponent(0.35).cgColor
+        headerView.applyCormacLayer(backgroundColor: CormacDesign.Color.headerBackground)
         addSubview(headerView)
 
-        kindDot.wantsLayer = true
-        kindDot.layer?.cornerRadius = 4
+        kindDot.applyCormacLayer(cornerRadius: CormacDesign.Size.kindDot / 2)
         kindDot.layer?.backgroundColor = color(for: kind).cgColor
         headerView.addSubview(kindDot)
 
         headerLabel.stringValue = Self.sanitizedForDisplay(title)
-        headerLabel.font = NSFont.systemFont(ofSize: 11, weight: .medium)
+        headerLabel.applyCormacLabelStyle(.captionMedium)
         headerLabel.textColor = .labelColor
         headerLabel.lineBreakMode = .byTruncatingTail
         headerLabel.isBordered = false
@@ -250,7 +250,7 @@ final class EntryContainerView: NSView {
         indexLabel.drawsBackground = false
         headerView.addSubview(indexLabel)
 
-        vimModeLabel.font = NSFont.monospacedSystemFont(ofSize: 10, weight: .semibold)
+        vimModeLabel.applyCormacLabelStyle(.monospaceCaptionSemibold)
         vimModeLabel.textColor = .systemYellow
         vimModeLabel.isBordered = false
         vimModeLabel.drawsBackground = false
@@ -258,8 +258,7 @@ final class EntryContainerView: NSView {
         vimModeLabel.isHidden = true
         headerView.addSubview(vimModeLabel)
 
-        runningIndicator.wantsLayer = true
-        runningIndicator.layer?.cornerRadius = 3
+        runningIndicator.applyCormacLayer(cornerRadius: CormacDesign.Size.statusDot / 2)
         headerView.addSubview(runningIndicator)
 
         configureHeaderButton(splitButton, action: #selector(splitButtonPressed(_:)))
@@ -278,7 +277,7 @@ final class EntryContainerView: NSView {
 
     private func setupContent() {
         contentContainer.wantsLayer = true
-        contentContainer.layer?.backgroundColor = NSColor.black.cgColor
+        contentContainer.layer?.backgroundColor = CormacDesign.Color.cardBackground.cgColor
         contentContainer.clipsToBounds = true
         contentContainer.layer?.masksToBounds = true
         addSubview(contentContainer)
@@ -287,21 +286,22 @@ final class EntryContainerView: NSView {
         splitTreeView.frame = contentContainer.bounds
         contentContainer.addSubview(splitTreeView)
 
-        vimHelpOverlay.wantsLayer = true
-        vimHelpOverlay.layer?.backgroundColor = NSColor(calibratedWhite: 0.04, alpha: 0.92).cgColor
-        vimHelpOverlay.layer?.borderColor = NSColor.separatorColor.withAlphaComponent(0.65).cgColor
-        vimHelpOverlay.layer?.borderWidth = 1
-        vimHelpOverlay.layer?.cornerRadius = 6
+        vimHelpOverlay.applyCormacLayer(
+            backgroundColor: CormacDesign.Color.helpBackground,
+            cornerRadius: CormacDesign.Radius.small,
+            borderColor: CormacDesign.Color.elevatedBorder,
+            borderWidth: 1
+        )
         vimHelpOverlay.isHidden = true
         contentContainer.addSubview(vimHelpOverlay)
 
-        vimHelpTitleLabel.font = NSFont.systemFont(ofSize: 12, weight: .semibold)
+        vimHelpTitleLabel.applyCormacLabelStyle(.captionSemibold)
         vimHelpTitleLabel.textColor = .labelColor
         vimHelpTitleLabel.isBordered = false
         vimHelpTitleLabel.drawsBackground = false
         vimHelpOverlay.addSubview(vimHelpTitleLabel)
 
-        vimHelpTextLabel.font = NSFont.monospacedSystemFont(ofSize: 11, weight: .regular)
+        vimHelpTextLabel.applyCormacLabelStyle(.monospaceSmall)
         vimHelpTextLabel.textColor = .secondaryLabelColor
         vimHelpTextLabel.isBordered = false
         vimHelpTextLabel.drawsBackground = false
@@ -480,11 +480,11 @@ final class EntryContainerView: NSView {
     }
 
     private func applyActiveStyling() {
-        cardDecorationView.layer?.backgroundColor = NSColor.black.cgColor
+        cardDecorationView.layer?.backgroundColor = CormacDesign.Color.cardBackground.cgColor
         if isActive {
-            cardDecorationView.layer?.borderColor = NSColor.controlAccentColor.withAlphaComponent(0.9).cgColor
+            cardDecorationView.layer?.borderColor = CormacDesign.Color.activeBorder.cgColor
         } else {
-            cardDecorationView.layer?.borderColor = NSColor.separatorColor.withAlphaComponent(0.4).cgColor
+            cardDecorationView.layer?.borderColor = CormacDesign.Color.inactiveBorder.cgColor
         }
     }
 
@@ -497,12 +497,7 @@ final class EntryContainerView: NSView {
     private func configureHeaderButton(_ button: NSButton, action: Selector) {
         button.target = self
         button.action = action
-        button.setButtonType(.momentaryPushIn)
-        button.bezelStyle = .texturedRounded
-        button.isBordered = false
-        button.focusRingType = .none
-        button.font = NSFont.systemFont(ofSize: 11, weight: .medium)
-        button.contentTintColor = .secondaryLabelColor
+        button.applyCormacButtonStyle(.chrome)
     }
 
     private static let manageCodingAgentsRepresentedObject = "__manage_coding_agents__"
@@ -510,10 +505,7 @@ final class EntryContainerView: NSView {
     private func configureCodingAgentPopup() {
         codingAgentPopup.target = self
         codingAgentPopup.action = #selector(codingAgentPopupChanged(_:))
-        codingAgentPopup.controlSize = .small
-        codingAgentPopup.font = NSFont.systemFont(ofSize: 11, weight: .medium)
-        codingAgentPopup.bezelStyle = .texturedRounded
-        codingAgentPopup.focusRingType = .none
+        codingAgentPopup.applyCormacPopupStyle()
         codingAgentPopup.toolTip = "Change ACP agent"
         codingAgentPopup.isHidden = true
     }
@@ -521,11 +513,7 @@ final class EntryContainerView: NSView {
     private func configureCodingAgentConversationsButton() {
         codingAgentConversationsButton.target = self
         codingAgentConversationsButton.action = #selector(codingAgentConversationsButtonPressed(_:))
-        codingAgentConversationsButton.setButtonType(.momentaryPushIn)
-        codingAgentConversationsButton.bezelStyle = .texturedRounded
-        codingAgentConversationsButton.isBordered = false
-        codingAgentConversationsButton.focusRingType = .none
-        codingAgentConversationsButton.contentTintColor = .secondaryLabelColor
+        codingAgentConversationsButton.applyCormacButtonStyle(.chrome)
         codingAgentConversationsButton.toolTip = "Resume past conversation"
         codingAgentConversationsButton.isHidden = true
         if let image = NSImage(systemSymbolName: "clock.arrow.circlepath", accessibilityDescription: "Past conversations") {

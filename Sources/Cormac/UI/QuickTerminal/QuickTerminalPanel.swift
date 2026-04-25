@@ -1,4 +1,5 @@
 import AppKit
+import CormacDesignSystem
 import GhosttyKit
 
 /// Collapsible bottom-pinned terminal for a workspace. Lazily creates its
@@ -23,10 +24,11 @@ final class QuickTerminalPanel: NSView {
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
-        wantsLayer = true
-        layer?.backgroundColor = NSColor.black.cgColor
-        layer?.borderWidth = 1
-        layer?.borderColor = NSColor.separatorColor.withAlphaComponent(0.35).cgColor
+        applyCormacLayer(
+            backgroundColor: CormacDesign.Color.cardBackground,
+            borderColor: NSColor.separatorColor.withAlphaComponent(0.35),
+            borderWidth: 1
+        )
 
         handleView.translatesAutoresizingMaskIntoConstraints = false
         handleView.heightProvider = { [weak self] in self?.bounds.height ?? 0 }
@@ -132,8 +134,7 @@ private final class QuickTerminalResizeHandle: NSView {
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
-        wantsLayer = true
-        layer?.backgroundColor = NSColor.separatorColor.withAlphaComponent(0.4).cgColor
+        applyCormacLayer(backgroundColor: CormacDesign.Color.inactiveBorder)
     }
 
     required init?(coder: NSCoder) {

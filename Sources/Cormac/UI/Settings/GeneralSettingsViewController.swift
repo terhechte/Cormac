@@ -1,4 +1,5 @@
 import AppKit
+import CormacDesignSystem
 
 @MainActor
 final class GeneralSettingsViewController: NSViewController {
@@ -85,8 +86,7 @@ final class GeneralSettingsViewController: NSViewController {
         ])
 
         let note = NSTextField(labelWithString: "Width applies to newly created entries. Height applies the next time the quick terminal is opened in a workspace. Vim bindings use ⌃; to switch between Insert and Normal mode, and never apply to terminal cards.")
-        note.font = .systemFont(ofSize: 11)
-        note.textColor = .secondaryLabelColor
+        note.applyCormacLabelStyle(.caption, color: .secondaryLabelColor)
         note.maximumNumberOfLines = 4
         note.lineBreakMode = .byWordWrapping
         note.preferredMaxLayoutWidth = 480
@@ -102,32 +102,19 @@ final class GeneralSettingsViewController: NSViewController {
     // MARK: - Helpers
 
     private func makeLabel(_ text: String) -> NSTextField {
-        let label = NSTextField(labelWithString: text)
-        label.alignment = .right
-        label.font = .systemFont(ofSize: 13)
-        return label
+        CormacSettingsControls.label(text, alignment: .right)
     }
 
     private func makeUnitLabel(_ text: String) -> NSTextField {
-        let label = NSTextField(labelWithString: text)
-        label.font = .systemFont(ofSize: 12)
-        label.textColor = .secondaryLabelColor
-        return label
+        CormacSettingsControls.unitLabel(text)
     }
 
     private func makeResetButton(action: Selector) -> NSButton {
-        let button = NSButton(title: "Reset", target: self, action: action)
-        button.bezelStyle = .inline
-        button.controlSize = .small
-        return button
+        CormacSettingsControls.resetButton(target: self, action: action)
     }
 
     private func horizontalStack(_ views: [NSView]) -> NSStackView {
-        let stack = NSStackView(views: views)
-        stack.orientation = .horizontal
-        stack.spacing = 6
-        stack.alignment = .firstBaseline
-        return stack
+        CormacSettingsControls.horizontalStack(views)
     }
 
     private func configureNumberField(
@@ -139,26 +126,17 @@ final class GeneralSettingsViewController: NSViewController {
         value: Double,
         action: Selector
     ) {
-        let formatter = NumberFormatter()
-        formatter.numberStyle = .none
-        formatter.minimum = min as NSNumber
-        formatter.maximum = max as NSNumber
-        formatter.allowsFloats = false
-        field.formatter = formatter
-        field.alignment = .right
-        field.doubleValue = value
-        field.target = self
-        field.action = action
-        field.translatesAutoresizingMaskIntoConstraints = false
-        field.widthAnchor.constraint(equalToConstant: 70).isActive = true
-
-        stepper.minValue = min
-        stepper.maxValue = max
-        stepper.increment = increment
-        stepper.valueWraps = false
-        stepper.doubleValue = value
-        stepper.target = self
-        stepper.action = action
+        CormacSettingsControls.configureIntegerField(
+            field,
+            stepper: stepper,
+            min: min,
+            max: max,
+            increment: increment,
+            value: value,
+            target: self,
+            action: action,
+            width: 70
+        )
     }
 
     // MARK: - Actions

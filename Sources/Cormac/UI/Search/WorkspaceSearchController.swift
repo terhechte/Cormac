@@ -1,4 +1,5 @@
 import AppKit
+import CormacDesignSystem
 import GridLinked
 
 /// Process-wide cache of parsed GridLinked sessions, keyed by workspace. The
@@ -272,7 +273,6 @@ final class WorkspaceSearchController: NSObject {
     static let contentHeight: CGFloat = 580
 
     private let contentView: WorkspaceSearchContentView
-    private let background = NSVisualEffectView()
     private let searchField = NSSearchField()
     private let scopeControl = NSSegmentedControl()
     private let liveTerminalsToggle = NSButton(checkboxWithTitle: "Live terminals", target: nil, action: nil)
@@ -438,21 +438,8 @@ final class WorkspaceSearchController: NSObject {
     }
 
     private func setupViews() {
-        contentView.wantsLayer = true
-        contentView.layer?.cornerRadius = 12
-        contentView.layer?.masksToBounds = true
-
-        background.material = .hudWindow
-        background.state = .active
-        background.blendingMode = .behindWindow
-        background.translatesAutoresizingMaskIntoConstraints = false
-        contentView.addSubview(background)
-
         searchField.placeholderString = "Search live terminals and past agent sessions…"
-        searchField.font = NSFont.systemFont(ofSize: 15)
-        searchField.isBordered = false
-        searchField.focusRingType = .none
-        searchField.drawsBackground = false
+        searchField.applyCormacOverlaySearchStyle()
         searchField.delegate = self
         searchField.translatesAutoresizingMaskIntoConstraints = false
         contentView.addSubview(searchField)
@@ -504,14 +491,14 @@ final class WorkspaceSearchController: NSObject {
         timeChip.translatesAutoresizingMaskIntoConstraints = false
         contentView.addSubview(timeChip)
 
-        statusLabel.font = NSFont.systemFont(ofSize: 11, weight: .regular)
+        statusLabel.applyCormacLabelStyle(.caption)
         statusLabel.textColor = .tertiaryLabelColor
         statusLabel.alignment = .left
         statusLabel.lineBreakMode = .byTruncatingTail
         statusLabel.translatesAutoresizingMaskIntoConstraints = false
         contentView.addSubview(statusLabel)
 
-        keyHintLabel.font = NSFont.monospacedSystemFont(ofSize: 10, weight: .regular)
+        keyHintLabel.applyCormacLabelStyle(.monospaceCaption)
         keyHintLabel.textColor = .tertiaryLabelColor
         keyHintLabel.alignment = .right
         keyHintLabel.translatesAutoresizingMaskIntoConstraints = false
@@ -552,11 +539,6 @@ final class WorkspaceSearchController: NSObject {
         contentView.addSubview(scrollView)
 
         NSLayoutConstraint.activate([
-            background.leadingAnchor.constraint(equalTo: contentView.leadingAnchor),
-            background.trailingAnchor.constraint(equalTo: contentView.trailingAnchor),
-            background.topAnchor.constraint(equalTo: contentView.topAnchor),
-            background.bottomAnchor.constraint(equalTo: contentView.bottomAnchor),
-
             searchField.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 16),
             searchField.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -16),
             searchField.topAnchor.constraint(equalTo: contentView.topAnchor, constant: 14),
@@ -1002,7 +984,7 @@ extension WorkspaceSearchController: NSTableViewDelegate {
 /// intercepted by the hosting `WorkspaceWindow` so this view only needs
 /// to be a plain first-responder-accepting container.
 @MainActor
-final class WorkspaceSearchContentView: NSView {
+final class WorkspaceSearchContentView: CormacOverlayPanelView {
     var onCancel: (() -> Void)?
 
     override var acceptsFirstResponder: Bool { true }
@@ -1057,7 +1039,7 @@ private final class WorkspaceSearchResultCellView: NSTableCellView {
     }
 
     private func setupViews() {
-        providerBadge.font = NSFont.monospacedSystemFont(ofSize: 10, weight: .semibold)
+        providerBadge.applyCormacLabelStyle(.monospaceCaptionSemibold)
         providerBadge.textColor = .secondaryLabelColor
         providerBadge.alignment = .center
         providerBadge.wantsLayer = true
@@ -1067,25 +1049,25 @@ private final class WorkspaceSearchResultCellView: NSTableCellView {
         providerBadge.translatesAutoresizingMaskIntoConstraints = false
         addSubview(providerBadge)
 
-        titleLabel.font = NSFont.systemFont(ofSize: 13, weight: .semibold)
+        titleLabel.applyCormacLabelStyle(.bodyMedium)
         titleLabel.textColor = .labelColor
         titleLabel.lineBreakMode = .byTruncatingTail
         titleLabel.translatesAutoresizingMaskIntoConstraints = false
         addSubview(titleLabel)
 
-        workspaceChip.font = NSFont.systemFont(ofSize: 10, weight: .regular)
+        workspaceChip.applyCormacLabelStyle(.monospaceCaption)
         workspaceChip.textColor = .tertiaryLabelColor
         workspaceChip.lineBreakMode = .byTruncatingTail
         workspaceChip.translatesAutoresizingMaskIntoConstraints = false
         addSubview(workspaceChip)
 
-        snippetLabel.font = NSFont.systemFont(ofSize: 11, weight: .regular)
+        snippetLabel.applyCormacLabelStyle(.caption)
         snippetLabel.textColor = .secondaryLabelColor
         snippetLabel.lineBreakMode = .byTruncatingTail
         snippetLabel.translatesAutoresizingMaskIntoConstraints = false
         addSubview(snippetLabel)
 
-        timeLabel.font = NSFont.systemFont(ofSize: 11, weight: .regular)
+        timeLabel.applyCormacLabelStyle(.caption)
         timeLabel.textColor = .tertiaryLabelColor
         timeLabel.alignment = .right
         timeLabel.translatesAutoresizingMaskIntoConstraints = false

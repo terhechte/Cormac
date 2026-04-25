@@ -1,4 +1,5 @@
 import AppKit
+import CormacDesignSystem
 
 @MainActor
 final class SplitDividerView: NSView {
@@ -12,8 +13,7 @@ final class SplitDividerView: NSView {
     init(axis: SplitAxis) {
         self.axis = axis
         super.init(frame: .zero)
-        wantsLayer = true
-        layer?.backgroundColor = NSColor.black.withAlphaComponent(0.55).cgColor
+        applyCormacLayer(backgroundColor: NSColor.black.withAlphaComponent(0.55))
     }
 
     required init?(coder: NSCoder) {

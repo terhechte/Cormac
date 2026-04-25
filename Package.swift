@@ -14,6 +14,7 @@ let package = Package(
         .library(name: "CormacAI", targets: ["CormacAI"]),
         .library(name: "CormacGitDiff", targets: ["CormacGitDiff"]),
         .library(name: "CormacWorkspaceUI", targets: ["CormacWorkspaceUI"]),
+        .library(name: "CormacDesignSystem", targets: ["CormacDesignSystem"]),
         .library(name: "CormacACP", targets: ["CormacACP"]),
         .library(name: "ConversationView", targets: ["ConversationView"]),
     ],
@@ -31,7 +32,7 @@ let package = Package(
     targets: [
         .executableTarget(
             name: "Cormac",
-            dependencies: ["GhosttyKit", "GridLinked", "CormacAI", "CormacGitDiff", "CormacWorkspaceUI", "CormacACP", "CormacVimBindings"],
+            dependencies: ["GhosttyKit", "GridLinked", "CormacAI", "CormacGitDiff", "CormacWorkspaceUI", "CormacDesignSystem", "CormacACP", "CormacVimBindings"],
             linkerSettings: [
                 .linkedFramework("ApplicationServices"),
                 .linkedFramework("Carbon"),
@@ -53,8 +54,11 @@ let package = Package(
             name: "GridLinked"
         ),
         .target(
+            name: "CormacDesignSystem"
+        ),
+        .target(
             name: "CormacGitDiff",
-            dependencies: ["CormacVimBindings"],
+            dependencies: ["CormacDesignSystem", "CormacVimBindings"],
             exclude: ["LICENSE.gitdiff"]
         ),
         .target(

@@ -1,4 +1,5 @@
 import AppKit
+import CormacDesignSystem
 
 /// Full-viewport overlay that hosts a single entry's split tree for the
 /// "maximize card" mode (⌃Space). It's a thin wrapper around a
@@ -17,11 +18,10 @@ final class MaximizedEntryOverlay: NSView {
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
-        wantsLayer = true
         // Match the workspace viewport's dark background so there's no
-        // visible seam if the overlay is briefly smaller than the
-        // viewport during animation.
-        layer?.backgroundColor = NSColor(calibratedWhite: 0.07, alpha: 1.0).cgColor
+        // visible edge if the overlay is briefly smaller than the viewport
+        // during animation.
+        applyCormacLayer(backgroundColor: CormacDesign.Color.appBackground)
 
         splitTreeView.translatesAutoresizingMaskIntoConstraints = false
         addSubview(splitTreeView)

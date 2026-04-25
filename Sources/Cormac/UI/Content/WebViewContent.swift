@@ -1,4 +1,5 @@
 import AppKit
+import CormacDesignSystem
 import CormacVimBindings
 import WebKit
 
@@ -6,7 +7,7 @@ import WebKit
 final class WebViewContent: NSObject, WorkspaceEntryContent, WKNavigationDelegate {
     private let containerView = NSView()
     private let webView: WKWebView
-    private let toolbar = NSView()
+    private let toolbar = CormacToolbarView()
     private let urlField = NSTextField()
     private let backButton = NSButton(title: "◀", target: nil, action: nil)
     private let forwardButton = NSButton(title: "▶", target: nil, action: nil)
@@ -50,15 +51,8 @@ final class WebViewContent: NSObject, WorkspaceEntryContent, WKNavigationDelegat
         containerView.autoresizingMask = [.width, .height]
         containerView.wantsLayer = true
 
-        toolbar.translatesAutoresizingMaskIntoConstraints = false
-        toolbar.wantsLayer = true
-        toolbar.layer?.backgroundColor = NSColor.windowBackgroundColor.withAlphaComponent(0.6).cgColor
-
         for button in [backButton, forwardButton, reloadButton] {
-            button.bezelStyle = .texturedRounded
-            button.isBordered = false
-            button.font = .systemFont(ofSize: 12, weight: .medium)
-            button.contentTintColor = .secondaryLabelColor
+            button.applyCormacButtonStyle(.toolbar)
             button.translatesAutoresizingMaskIntoConstraints = false
         }
         backButton.target = self

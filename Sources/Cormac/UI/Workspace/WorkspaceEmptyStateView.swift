@@ -1,4 +1,5 @@
 import AppKit
+import CormacDesignSystem
 
 @MainActor
 final class WorkspaceEmptyStateView: NSView {
@@ -16,8 +17,7 @@ final class WorkspaceEmptyStateView: NSView {
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
-        wantsLayer = true
-        layer?.backgroundColor = NSColor(calibratedWhite: 0.07, alpha: 1.0).cgColor
+        applyCormacLayer(backgroundColor: CormacDesign.Color.appBackground)
         setupViews()
     }
 
@@ -31,8 +31,8 @@ final class WorkspaceEmptyStateView: NSView {
         rootStack.spacing = 14
         rootStack.translatesAutoresizingMaskIntoConstraints = false
 
-        titleLabel.font = .systemFont(ofSize: 24, weight: .semibold)
-        subtitleLabel.font = .systemFont(ofSize: 13)
+        titleLabel.applyCormacLabelStyle(.largeTitle)
+        subtitleLabel.applyCormacLabelStyle(.body)
         subtitleLabel.textColor = .secondaryLabelColor
         subtitleLabel.alignment = .center
         subtitleLabel.maximumNumberOfLines = 2
@@ -54,7 +54,7 @@ final class WorkspaceEmptyStateView: NSView {
         buttonRow.addArrangedSubview(newTerminalButton)
         buttonRow.addArrangedSubview(openFolderButton)
 
-        recentHeader.font = .systemFont(ofSize: 11, weight: .medium)
+        recentHeader.applyCormacLabelStyle(.captionMedium)
         recentHeader.textColor = .tertiaryLabelColor
 
         recentStack.orientation = .vertical
@@ -96,7 +96,7 @@ final class WorkspaceEmptyStateView: NSView {
             button.isBordered = false
             button.contentTintColor = .secondaryLabelColor
             button.alignment = .left
-            button.font = .systemFont(ofSize: 12)
+            button.font = CormacLabelStyle.caption.font
             button.attributedTitle = Self.recentTitle(for: url)
             button.setButtonType(.momentaryChange)
             button.target = self

@@ -1,4 +1,5 @@
 import AppKit
+import CormacDesignSystem
 import CormacVimBindings
 import Foundation
 
@@ -11,7 +12,7 @@ public final class GitDiffView: NSView {
     public weak var delegate: GitDiffViewDelegate?
 
     private let repository: GitRepository
-    private let toolbar = NSView()
+    private let toolbar = CormacToolbarView()
     private let repositoryLabel = NSTextField(labelWithString: "")
     private let folderField = NSTextField()
     private let extensionsField = NSTextField()
@@ -74,17 +75,13 @@ public final class GitDiffView: NSView {
     // MARK: - Setup
 
     private func setupViews() {
-        wantsLayer = true
-        layer?.backgroundColor = NSColor(calibratedWhite: 0.08, alpha: 1).cgColor
+        applyCormacLayer(backgroundColor: CormacDesign.Color.stripBackground)
         autoresizingMask = [.width, .height]
 
-        toolbar.translatesAutoresizingMaskIntoConstraints = false
-        toolbar.wantsLayer = true
-        toolbar.layer?.backgroundColor = NSColor.windowBackgroundColor.withAlphaComponent(0.62).cgColor
         addSubview(toolbar)
 
         repositoryLabel.stringValue = repository.rootURL.path
-        repositoryLabel.font = .systemFont(ofSize: 11, weight: .medium)
+        repositoryLabel.applyCormacLabelStyle(.captionMedium)
         repositoryLabel.textColor = .secondaryLabelColor
         repositoryLabel.lineBreakMode = .byTruncatingMiddle
 
@@ -97,10 +94,12 @@ public final class GitDiffView: NSView {
 
         refreshButton.target = self
         refreshButton.action = #selector(refreshPressed)
+        refreshButton.applyCormacButtonStyle(.toolbarCompact)
         copyPromptButton.target = self
         copyPromptButton.action = #selector(copyPromptPressed)
+        copyPromptButton.applyCormacButtonStyle(.toolbarCompact)
 
-        statusLabel.font = .systemFont(ofSize: 11)
+        statusLabel.applyCormacLabelStyle(.caption)
         statusLabel.textColor = .tertiaryLabelColor
         statusLabel.lineBreakMode = .byTruncatingTail
 
@@ -772,20 +771,15 @@ public final class GitDiffView: NSView {
 
     private func smallButton(_ title: String, action: Selector) -> PayloadButton {
         let button = PayloadButton(title: title, target: self, action: action)
-        button.bezelStyle = .texturedRounded
-        button.isBordered = false
-        button.font = .systemFont(ofSize: 11, weight: .medium)
-        button.contentTintColor = .secondaryLabelColor
+        button.applyCormacButtonStyle(.toolbarCompact)
         return button
     }
 
     private func iconButton(_ tooltip: String, title: String, action: Selector) -> PayloadButton {
         let button = PayloadButton(title: title, target: self, action: action)
-        button.bezelStyle = .texturedRounded
-        button.isBordered = false
+        button.applyCormacButtonStyle(.toolbarCompact)
         button.font = .systemFont(ofSize: 10, weight: .semibold)
         button.toolTip = tooltip
-        button.contentTintColor = .secondaryLabelColor
         return button
     }
 

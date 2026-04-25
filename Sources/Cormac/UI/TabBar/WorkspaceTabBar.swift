@@ -1,4 +1,5 @@
 import AppKit
+import CormacDesignSystem
 
 struct WorkspaceTabItem {
     let id: Workspace.ID
@@ -23,9 +24,10 @@ final class WorkspaceTabBarView: NSView {
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
-        wantsLayer = true
-        layer?.backgroundColor = NSColor.windowBackgroundColor.withAlphaComponent(0.72).cgColor
-        layer?.cornerRadius = 10
+        applyCormacLayer(
+            backgroundColor: CormacDesign.Color.floatingChromeBackground,
+            cornerRadius: CormacDesign.Radius.medium
+        )
         setupViews()
     }
 
@@ -36,7 +38,7 @@ final class WorkspaceTabBarView: NSView {
     private func setupViews() {
         stackView.orientation = .horizontal
         stackView.alignment = .centerY
-        stackView.spacing = 6
+        stackView.spacing = CormacDesign.Spacing.small
         stackView.translatesAutoresizingMaskIntoConstraints = false
 
         addButton.bezelStyle = .texturedRounded
@@ -52,7 +54,7 @@ final class WorkspaceTabBarView: NSView {
             stackView.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 10),
             stackView.topAnchor.constraint(equalTo: topAnchor, constant: 4),
             stackView.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -4),
-            addButton.leadingAnchor.constraint(equalTo: stackView.trailingAnchor, constant: 8),
+            addButton.leadingAnchor.constraint(equalTo: stackView.trailingAnchor, constant: CormacDesign.Spacing.medium),
             addButton.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -10),
             addButton.centerYAnchor.constraint(equalTo: centerYAnchor),
         ])
@@ -144,8 +146,7 @@ private final class WorkspaceTabView: NSView {
         self.workspaceID = item.id
         super.init(frame: .zero)
         translatesAutoresizingMaskIntoConstraints = false
-        wantsLayer = true
-        layer?.cornerRadius = 6
+        applyCormacLayer(cornerRadius: CormacDesign.Radius.small)
         setContentHuggingPriority(.required, for: .horizontal)
         setContentCompressionResistancePriority(.defaultHigh, for: .horizontal)
         setupViews()
@@ -157,27 +158,24 @@ private final class WorkspaceTabView: NSView {
     }
 
     private func setupViews() {
-        accentDot.wantsLayer = true
-        accentDot.layer?.cornerRadius = 4
+        accentDot.applyCormacLayer(cornerRadius: CormacDesign.Size.kindDot / 2)
         accentDot.translatesAutoresizingMaskIntoConstraints = false
 
-        runningDot.wantsLayer = true
-        runningDot.layer?.cornerRadius = 3
+        runningDot.applyCormacLayer(cornerRadius: CormacDesign.Size.statusDot / 2)
         runningDot.translatesAutoresizingMaskIntoConstraints = false
 
-        titleLabel.font = .systemFont(ofSize: 12, weight: .medium)
+        titleLabel.applyCormacLabelStyle(.captionMedium)
         titleLabel.isSelectable = false
         titleLabel.lineBreakMode = .byTruncatingTail
         titleLabel.setContentHuggingPriority(.required, for: .horizontal)
         titleLabel.setContentCompressionResistancePriority(.defaultHigh, for: .horizontal)
 
-        countLabel.font = .systemFont(ofSize: 11, weight: .regular)
+        countLabel.applyCormacLabelStyle(.caption)
         countLabel.textColor = .tertiaryLabelColor
         countLabel.setContentHuggingPriority(.required, for: .horizontal)
         countLabel.setContentCompressionResistancePriority(.required, for: .horizontal)
 
-        closeButton.bezelStyle = .texturedRounded
-        closeButton.isBordered = false
+        closeButton.applyCormacButtonStyle(.chrome)
         closeButton.font = .systemFont(ofSize: 11, weight: .semibold)
         closeButton.contentTintColor = .secondaryLabelColor
         closeButton.target = self

@@ -1,4 +1,5 @@
 import AppKit
+import CormacDesignSystem
 
 @MainActor
 final class TerminalSettingsViewController: NSViewController {
@@ -31,9 +32,11 @@ final class TerminalSettingsViewController: NSViewController {
         let savedFontSize = AppPreferences.shared.terminalFontSize
         let initialFontSize: Double = savedFontSize > 0 ? Double(savedFontSize) : 13
         configureFontSizeField(initialValue: initialFontSize)
-        let fontReset = NSButton(title: "Use Ghostty default", target: self, action: #selector(resetFontSize(_:)))
-        fontReset.bezelStyle = .inline
-        fontReset.controlSize = .small
+        let fontReset = CormacSettingsControls.resetButton(
+            title: "Use Ghostty default",
+            target: self,
+            action: #selector(resetFontSize(_:))
+        )
         let fontRow = NSStackView(views: [
             makeLabel("Font size:"),
             fontSizeField,
@@ -57,7 +60,7 @@ final class TerminalSettingsViewController: NSViewController {
 
         // Ghostty config: override path row
         let overrideLabel = NSTextField(labelWithString: "Custom config file (overrides default if set):")
-        overrideLabel.font = .systemFont(ofSize: 13)
+        overrideLabel.applyCormacLabelStyle(.body)
         stack.addArrangedSubview(overrideLabel)
 
         overridePathField.isEditable = false
@@ -83,8 +86,7 @@ final class TerminalSettingsViewController: NSViewController {
 
         // Note
         let note = NSTextField(labelWithString: "Font size applies to all open terminals immediately. Ghostty config file changes take effect on next launch.")
-        note.font = .systemFont(ofSize: 11)
-        note.textColor = .secondaryLabelColor
+        note.applyCormacLabelStyle(.caption, color: .secondaryLabelColor)
         note.maximumNumberOfLines = 3
         note.lineBreakMode = .byWordWrapping
         note.preferredMaxLayoutWidth = 480
@@ -94,47 +96,29 @@ final class TerminalSettingsViewController: NSViewController {
     // MARK: - Helpers
 
     private func makeLabel(_ text: String) -> NSTextField {
-        let label = NSTextField(labelWithString: text)
-        label.font = .systemFont(ofSize: 13)
-        return label
+        CormacSettingsControls.label(text)
     }
 
     private func makeUnitLabel(_ text: String) -> NSTextField {
-        let label = NSTextField(labelWithString: text)
-        label.font = .systemFont(ofSize: 12)
-        label.textColor = .secondaryLabelColor
-        return label
+        CormacSettingsControls.unitLabel(text)
     }
 
     private func makeDivider(width: CGFloat) -> NSView {
-        let line = NSBox()
-        line.boxType = .separator
-        line.translatesAutoresizingMaskIntoConstraints = false
-        line.widthAnchor.constraint(equalToConstant: width).isActive = true
-        return line
+        CormacSeparator.make(width: width)
     }
 
     private func configureFontSizeField(initialValue: Double) {
-        let formatter = NumberFormatter()
-        formatter.numberStyle = .none
-        formatter.minimum = Double(AppPreferences.minimumFontSize) as NSNumber
-        formatter.maximum = Double(AppPreferences.maximumFontSize) as NSNumber
-        formatter.allowsFloats = false
-        fontSizeField.formatter = formatter
-        fontSizeField.alignment = .right
-        fontSizeField.doubleValue = initialValue
-        fontSizeField.target = self
-        fontSizeField.action = #selector(fontSizeChanged(_:))
-        fontSizeField.translatesAutoresizingMaskIntoConstraints = false
-        fontSizeField.widthAnchor.constraint(equalToConstant: 60).isActive = true
-
-        fontSizeStepper.minValue = Double(AppPreferences.minimumFontSize)
-        fontSizeStepper.maxValue = Double(AppPreferences.maximumFontSize)
-        fontSizeStepper.increment = 1
-        fontSizeStepper.valueWraps = false
-        fontSizeStepper.doubleValue = initialValue
-        fontSizeStepper.target = self
-        fontSizeStepper.action = #selector(fontSizeChanged(_:))
+        CormacSettingsControls.configureIntegerField(
+            fontSizeField,
+            stepper: fontSizeStepper,
+            min: Double(AppPreferences.minimumFontSize),
+            max: Double(AppPreferences.maximumFontSize),
+            increment: 1,
+            value: initialValue,
+            target: self,
+            action: #selector(fontSizeChanged(_:)),
+            width: 60
+        )
     }
 
     private func updateClearButtonState() {

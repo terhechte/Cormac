@@ -1,4 +1,5 @@
 import AppKit
+import CormacDesignSystem
 
 @MainActor
 final class CommandPaletteController: NSObject {
@@ -54,23 +55,9 @@ final class CommandPaletteController: NSObject {
     }
 
     private func setupViews() {
-        contentView.wantsLayer = true
-        contentView.layer?.cornerRadius = 12
-        contentView.layer?.masksToBounds = true
-
-        let background = NSVisualEffectView()
-        background.material = .hudWindow
-        background.state = .active
-        background.blendingMode = .behindWindow
-        background.translatesAutoresizingMaskIntoConstraints = false
-        contentView.addSubview(background)
-
         searchField.placeholderString = "Type a command…"
-        searchField.font = NSFont.systemFont(ofSize: 15)
+        searchField.applyCormacOverlaySearchStyle()
         searchField.bezelStyle = .roundedBezel
-        searchField.isBordered = false
-        searchField.focusRingType = .none
-        searchField.drawsBackground = false
         searchField.delegate = self
         searchField.translatesAutoresizingMaskIntoConstraints = false
         contentView.addSubview(searchField)
@@ -105,11 +92,6 @@ final class CommandPaletteController: NSObject {
         contentView.addSubview(scrollView)
 
         NSLayoutConstraint.activate([
-            background.leadingAnchor.constraint(equalTo: contentView.leadingAnchor),
-            background.trailingAnchor.constraint(equalTo: contentView.trailingAnchor),
-            background.topAnchor.constraint(equalTo: contentView.topAnchor),
-            background.bottomAnchor.constraint(equalTo: contentView.bottomAnchor),
-
             searchField.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 16),
             searchField.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -16),
             searchField.topAnchor.constraint(equalTo: contentView.topAnchor, constant: 14),
@@ -202,7 +184,7 @@ extension CommandPaletteController: NSTableViewDelegate {
 /// Root content view for the Command Palette. Owns a single cancel hook so
 /// the overlay host's `cancelOperation` can reach the controller.
 @MainActor
-private final class CommandPaletteContentView: NSView {
+private final class CommandPaletteContentView: CormacOverlayPanelView {
     var onCancel: (() -> Void)?
 
     override func cancelOperation(_ sender: Any?) {
@@ -228,18 +210,18 @@ private final class CommandResultCellView: NSTableCellView {
     }
 
     private func setupViews() {
-        titleLabel.font = NSFont.systemFont(ofSize: 13, weight: .regular)
+        titleLabel.applyCormacLabelStyle(.body)
         titleLabel.textColor = .labelColor
         titleLabel.lineBreakMode = .byTruncatingTail
         titleLabel.translatesAutoresizingMaskIntoConstraints = false
         addSubview(titleLabel)
 
-        subtitleLabel.font = NSFont.systemFont(ofSize: 11, weight: .regular)
+        subtitleLabel.applyCormacLabelStyle(.caption)
         subtitleLabel.textColor = .secondaryLabelColor
         subtitleLabel.translatesAutoresizingMaskIntoConstraints = false
         addSubview(subtitleLabel)
 
-        keybindLabel.font = NSFont.monospacedSystemFont(ofSize: 11, weight: .medium)
+        keybindLabel.applyCormacLabelStyle(.monospaceCaptionMedium)
         keybindLabel.textColor = .secondaryLabelColor
         keybindLabel.alignment = .right
         keybindLabel.translatesAutoresizingMaskIntoConstraints = false

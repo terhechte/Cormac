@@ -1,4 +1,5 @@
 import AppKit
+import CormacDesignSystem
 
 /// In-window overlay container for the Command Palette (⌘K) and Workspace
 /// Search (⌘F). Lives inside the workspace window's content view. When
@@ -31,9 +32,10 @@ final class WorkspaceOverlayHost: NSView {
         addSubview(scrim)
 
         contentContainer.translatesAutoresizingMaskIntoConstraints = false
-        contentContainer.wantsLayer = true
-        contentContainer.layer?.cornerRadius = 12
-        contentContainer.layer?.masksToBounds = true
+        contentContainer.applyCormacLayer(
+            cornerRadius: CormacDesign.Radius.overlay,
+            masksToBounds: true
+        )
         addSubview(contentContainer)
 
         NSLayoutConstraint.activate([
@@ -120,8 +122,7 @@ private final class OverlayScrimView: NSView {
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
-        wantsLayer = true
-        layer?.backgroundColor = NSColor.black.withAlphaComponent(0.35).cgColor
+        applyCormacLayer(backgroundColor: CormacDesign.Color.overlayScrim)
     }
 
     required init?(coder: NSCoder) {

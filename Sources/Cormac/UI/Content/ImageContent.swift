@@ -1,4 +1,5 @@
 import AppKit
+import CormacDesignSystem
 import CormacVimBindings
 import PDFKit
 import UniformTypeIdentifiers
@@ -6,7 +7,7 @@ import UniformTypeIdentifiers
 @MainActor
 final class ImageContent: NSObject, WorkspaceEntryContent {
     private let containerView = DocumentDropView()
-    private let toolbar = NSView()
+    private let toolbar = CormacToolbarView()
     private let filenameLabel = NSTextField(labelWithString: "")
     private let contentHost = NSView()
     private let emptyStateView = NSView()
@@ -63,11 +64,7 @@ final class ImageContent: NSObject, WorkspaceEntryContent {
             self?.onDocumentSelected?(url)
         }
 
-        toolbar.translatesAutoresizingMaskIntoConstraints = false
-        toolbar.wantsLayer = true
-        toolbar.layer?.backgroundColor = NSColor.windowBackgroundColor.withAlphaComponent(0.6).cgColor
-
-        filenameLabel.font = .systemFont(ofSize: 12, weight: .medium)
+        filenameLabel.applyCormacLabelStyle(.captionMedium)
         filenameLabel.textColor = .secondaryLabelColor
         filenameLabel.lineBreakMode = .byTruncatingMiddle
 
@@ -113,13 +110,11 @@ final class ImageContent: NSObject, WorkspaceEntryContent {
     private func setupEmptyState() {
         emptyStateView.translatesAutoresizingMaskIntoConstraints = false
 
-        openButton.bezelStyle = .rounded
-        openButton.controlSize = .large
-        openButton.font = .systemFont(ofSize: 14, weight: .medium)
+        openButton.applyCormacButtonStyle(.largeRounded)
         openButton.target = self
         openButton.action = #selector(chooseDocument)
 
-        recentsTitleLabel.font = .systemFont(ofSize: 11, weight: .semibold)
+        recentsTitleLabel.applyCormacLabelStyle(.captionSemibold)
         recentsTitleLabel.textColor = .secondaryLabelColor
         recentsTitleLabel.alignment = .center
 
@@ -239,10 +234,8 @@ final class ImageContent: NSObject, WorkspaceEntryContent {
 
     private func toolbarButton(title: String, action: Selector) -> NSButton {
         let button = NSButton(title: title, target: self, action: action)
-        button.bezelStyle = .texturedRounded
-        button.isBordered = false
+        button.applyCormacButtonStyle(.toolbar)
         button.font = .systemFont(ofSize: 13, weight: .medium)
-        button.contentTintColor = .secondaryLabelColor
         button.setContentHuggingPriority(.required, for: .horizontal)
         return button
     }

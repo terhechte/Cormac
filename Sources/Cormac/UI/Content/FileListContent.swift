@@ -1,4 +1,5 @@
 import AppKit
+import CormacDesignSystem
 import CormacVimBindings
 
 @MainActor
@@ -14,7 +15,7 @@ final class FileListContent: NSObject, WorkspaceEntryContent {
     let rootURL: URL
     var currentDirectoryURL: URL { currentURL }
     private let containerView = NSView()
-    private let toolbar = NSView()
+    private let toolbar = CormacToolbarView()
     private let pathLabel = NSTextField(labelWithString: "")
     private let upButton = NSButton(title: "↑", target: nil, action: nil)
     private let openHereButton = NSButton(title: "Terminal Here", target: nil, action: nil)
@@ -43,25 +44,15 @@ final class FileListContent: NSObject, WorkspaceEntryContent {
         containerView.wantsLayer = true
         containerView.autoresizingMask = [.width, .height]
 
-        toolbar.translatesAutoresizingMaskIntoConstraints = false
-        toolbar.wantsLayer = true
-        toolbar.layer?.backgroundColor = NSColor.windowBackgroundColor.withAlphaComponent(0.6).cgColor
-
-        upButton.bezelStyle = .texturedRounded
-        upButton.isBordered = false
-        upButton.font = .systemFont(ofSize: 12, weight: .medium)
-        upButton.contentTintColor = .secondaryLabelColor
+        upButton.applyCormacButtonStyle(.toolbar)
         upButton.target = self
         upButton.action = #selector(goUp)
 
-        openHereButton.bezelStyle = .texturedRounded
-        openHereButton.isBordered = false
-        openHereButton.font = .systemFont(ofSize: 11, weight: .medium)
-        openHereButton.contentTintColor = .secondaryLabelColor
+        openHereButton.applyCormacButtonStyle(.toolbarCompact)
         openHereButton.target = self
         openHereButton.action = #selector(openTerminalHere)
 
-        pathLabel.font = .systemFont(ofSize: 12, weight: .medium)
+        pathLabel.applyCormacLabelStyle(.captionMedium)
         pathLabel.textColor = .secondaryLabelColor
         pathLabel.lineBreakMode = .byTruncatingMiddle
         pathLabel.stringValue = currentURL.path
@@ -282,7 +273,7 @@ final class FileListContent: NSObject, WorkspaceEntryContent {
         cell.identifier = NSUserInterfaceItemIdentifier(identifier)
         let text = NSTextField(labelWithString: "")
         text.translatesAutoresizingMaskIntoConstraints = false
-        text.font = .systemFont(ofSize: 12)
+        text.applyCormacLabelStyle(.caption)
         text.lineBreakMode = .byTruncatingTail
         cell.addSubview(text)
         cell.textField = text
