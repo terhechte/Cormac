@@ -3,6 +3,7 @@ import CormacGitDiff
 
 @MainActor
 final class GitDiffContent: NSObject, WorkspaceEntryContent, GitDiffViewDelegate {
+    let repositoryURL: URL
     private let diffView: GitDiffView
     private(set) var title: String
 
@@ -10,6 +11,7 @@ final class GitDiffContent: NSObject, WorkspaceEntryContent, GitDiffViewDelegate
     var onBecomeActive: (() -> Void)?
 
     init(repositoryURL: URL) {
+        self.repositoryURL = repositoryURL
         self.diffView = GitDiffView(repositoryURL: repositoryURL)
         self.title = "Git Diff"
         super.init()

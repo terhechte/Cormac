@@ -43,6 +43,7 @@ public final class ACPAgentContent: NSObject, WorkspaceEntryContent {
         eventRelay.owner = self
         setupViews()
         appendSystem("ACP client: \(configuration.client.displayCommand)")
+        appendSystem("Working directory: \(workingDirectory)")
         startIfNeeded()
     }
 

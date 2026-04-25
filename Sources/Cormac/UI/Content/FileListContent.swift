@@ -11,6 +11,7 @@ final class FileListContent: NSObject, WorkspaceEntryContent {
     }
 
     let rootURL: URL
+    var currentDirectoryURL: URL { currentURL }
     private let containerView = NSView()
     private let toolbar = NSView()
     private let pathLabel = NSTextField(labelWithString: "")

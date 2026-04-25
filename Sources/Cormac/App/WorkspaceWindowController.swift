@@ -312,6 +312,90 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
         return paneContentsByWorkspace[workspace.id]?[paneID] as? TerminalContent
     }
 
+    private func workspaceWorkingDirectory(for workspaceID: Workspace.ID) -> URL {
+        guard let workspace = store.workspace(with: workspaceID) else {
+            return URL(fileURLWithPath: FileManager.default.currentDirectoryPath, isDirectory: true).standardizedFileURL
+        }
+
+        if let rootFolder = workspace.rootFolder {
+            return rootFolder.standardizedFileURL
+        }
+
+        if let activeEntryID = workspace.activeEntryID,
+           let activeEntry = workspace.entry(with: activeEntryID) {
+            if let url = workingDirectory(for: activeEntry) {
+                return url
+            }
+
+            let activePaneID = workspace.activePaneID.flatMap { activeEntry.splitTree.contains($0) ? $0 : nil }
+                ?? activeEntry.splitTree.firstPaneID
+            if let content = paneContentsByWorkspace[workspaceID]?[activePaneID],
+               let url = workingDirectory(for: content) {
+                return url
+            }
+        }
+
+        for entry in workspace.entries {
+            if let url = workingDirectory(for: entry) {
+                return url
+            }
+        }
+
+        let paneIDs = workspace.entries.flatMap { entry in
+            entry.splitTree.allPaneIDs()
+        }
+
+        for paneID in paneIDs {
+            guard let content = paneContentsByWorkspace[workspaceID]?[paneID],
+                  let url = workingDirectory(for: content),
+                  !(content is TerminalContent) else {
+                continue
+            }
+            return url
+        }
+
+        for paneID in paneIDs {
+            guard let content = paneContentsByWorkspace[workspaceID]?[paneID],
+                  let url = workingDirectory(for: content) else {
+                continue
+            }
+            return url
+        }
+
+        if let url = quickTerminalPanels[workspaceID]?.surfaceView?.configuredWorkingDirectoryURL {
+            return url.standardizedFileURL
+        }
+
+        return URL(fileURLWithPath: FileManager.default.currentDirectoryPath, isDirectory: true).standardizedFileURL
+    }
+
+    private func workingDirectory(for entry: WorkspaceEntry) -> URL? {
+        switch entry.kind {
+        case .fileList(let url), .gitDiff(let url):
+            return url.standardizedFileURL
+        case .image(let url):
+            return url.deletingLastPathComponent().standardizedFileURL
+        case .terminal, .webView, .codingAgent:
+            return nil
+        }
+    }
+
+    private func workingDirectory(for content: any WorkspaceEntryContent) -> URL? {
+        if let fileList = content as? FileListContent {
+            return fileList.currentDirectoryURL.standardizedFileURL
+        }
+
+        if let gitDiff = content as? GitDiffContent {
+            return gitDiff.repositoryURL.standardizedFileURL
+        }
+
+        if let terminal = content as? TerminalContent {
+            return terminal.surfaceView.configuredWorkingDirectoryURL?.standardizedFileURL
+        }
+
+        return nil
+    }
+
     /// Called whenever the store changes — keeps the maximized overlay
     /// in sync with pane/split changes, and bails out cleanly if the
     /// entry or its workspace disappeared.
@@ -1870,8 +1954,7 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
         workspaceID: Workspace.ID,
         entryID: WorkspaceEntry.ID
     ) -> ACPAgentContent {
-        let workingDirectory = store.workspace(with: workspaceID)?.rootFolder?.path
-            ?? FileManager.default.homeDirectoryForCurrentUser.path
+        let workingDirectory = workspaceWorkingDirectory(for: workspaceID).path
         let content = ACPAgentContent(configuration: configuration, workingDirectory: workingDirectory)
         content.onTitleChange = { [weak self] newTitle in
             self?.handleEntryTitleChange(newTitle, entryID: entryID, in: workspaceID)
