@@ -195,12 +195,14 @@ public struct ConversationView: View {
                     .onSubmit(actions.submit)
                     .accessibilityLabel("Message input")
 
-                composerIconButton(
-                    systemImage: "brain",
-                    accessibilityLabel: "Insert memory snippet",
-                    help: "Insert memory snippet",
-                    action: actions.insertMemory
-                )
+                if state.memoryMode != .off {
+                    composerIconButton(
+                        systemImage: "brain",
+                        accessibilityLabel: "Insert memory snippet",
+                        help: "Insert memory snippet",
+                        action: actions.insertMemory
+                    )
+                }
 
                 composerIconButton(
                     systemImage: "paperclip",
@@ -208,6 +210,15 @@ public struct ConversationView: View {
                     help: "Attach files or images",
                     action: actions.attachFiles
                 )
+
+                if !state.extensionItems.isEmpty {
+                    composerIconButton(
+                        systemImage: "square.grid.2x2",
+                        accessibilityLabel: "Open skills and extensions",
+                        help: "Skills and extensions",
+                        action: actions.openSkillsAndExtensions
+                    )
+                }
 
                 Button(action: actions.submit) {
                     ZStack {
@@ -233,7 +244,9 @@ public struct ConversationView: View {
                 skillAutocompleteList
             }
 
-            ComposerControlBar(state: $state, actions: actions)
+            if state.hasVisibleComposerControls {
+                ComposerControlBar(state: $state, actions: actions)
+            }
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 12)
@@ -384,65 +397,69 @@ private struct ComposerControlBar: View {
 
     var body: some View {
         HStack(spacing: 8) {
-            controlsPopoverButton
+            if showsControlPopover {
+                controlsPopoverButton
+            }
 
-            Menu {
-                if state.runtimeDefaultModelDisplayName != nil {
-                    Button {
-                        actions.setModel("")
-                    } label: {
-                        menuOptionLabel(
-                            title: "Runtime default",
-                            subtitle: state.runtimeDefaultModelDisplayName,
-                            isSelected: state.selectedModelID.isEmpty,
-                            leadingSymbol: "gearshape.2"
-                        )
+            if showsModelPicker {
+                Menu {
+                    if state.runtimeDefaultModelDisplayName != nil {
+                        Button {
+                            actions.setModel("")
+                        } label: {
+                            menuOptionLabel(
+                                title: "Runtime default",
+                                subtitle: state.runtimeDefaultModelDisplayName,
+                                isSelected: state.selectedModelID.isEmpty,
+                                leadingSymbol: "gearshape.2"
+                            )
+                        }
+                        if !state.featuredModelIDs.isEmpty || !state.overflowModelIDs.isEmpty {
+                            Divider()
+                        }
                     }
-                    if !state.featuredModelIDs.isEmpty || !state.overflowModelIDs.isEmpty {
+
+                    ForEach(state.featuredModelIDs, id: \.self) { modelID in
+                        Button {
+                            actions.setModel(modelID)
+                        } label: {
+                            menuOptionLabel(
+                                title: modelID,
+                                isSelected: state.selectedModelID.caseInsensitiveCompare(modelID) == .orderedSame,
+                                leadingSymbol: "circle.grid.2x2"
+                            )
+                        }
+                    }
+
+                    if !state.overflowModelIDs.isEmpty {
                         Divider()
-                    }
-                }
-
-                ForEach(state.featuredModelIDs, id: \.self) { modelID in
-                    Button {
-                        actions.setModel(modelID)
-                    } label: {
-                        menuOptionLabel(
-                            title: modelID,
-                            isSelected: state.selectedModelID.caseInsensitiveCompare(modelID) == .orderedSame,
-                            leadingSymbol: "circle.grid.2x2"
-                        )
-                    }
-                }
-
-                if !state.overflowModelIDs.isEmpty {
-                    Divider()
-                    Menu("More...") {
-                        ForEach(state.overflowModelIDs, id: \.self) { modelID in
-                            Button {
-                                actions.setModel(modelID)
-                            } label: {
-                                menuOptionLabel(
-                                    title: modelID,
-                                    isSelected: state.selectedModelID.caseInsensitiveCompare(modelID) == .orderedSame,
-                                    leadingSymbol: "circle.grid.2x2"
-                                )
+                        Menu("More...") {
+                            ForEach(state.overflowModelIDs, id: \.self) { modelID in
+                                Button {
+                                    actions.setModel(modelID)
+                                } label: {
+                                    menuOptionLabel(
+                                        title: modelID,
+                                        isSelected: state.selectedModelID.caseInsensitiveCompare(modelID) == .orderedSame,
+                                        leadingSymbol: "circle.grid.2x2"
+                                    )
+                                }
                             }
                         }
                     }
-                }
 
-                Divider()
-                Button("Custom...") {
-                    customModelDraft = state.selectedModelID
-                    isCustomModelSheetVisible = true
+                    Divider()
+                    Button("Custom...") {
+                        customModelDraft = state.selectedModelID
+                        isCustomModelSheetVisible = true
+                    }
+                } label: {
+                    controlChip(value: state.selectedModelDisplayName, minWidth: 148)
                 }
-            } label: {
-                controlChip(value: state.selectedModelDisplayName, minWidth: 148)
+                .menuStyle(.borderlessButton)
+                .accessibilityLabel("Model")
+                .accessibilityValue(state.selectedModelDisplayName)
             }
-            .menuStyle(.borderlessButton)
-            .accessibilityLabel("Model")
-            .accessibilityValue(state.selectedModelDisplayName)
 
             if !state.availableReasoningEfforts.isEmpty {
                 Menu {
@@ -485,6 +502,17 @@ private struct ComposerControlBar: View {
         }
     }
 
+    private var showsModelPicker: Bool {
+        state.runtimeDefaultModelDisplayName != nil
+            || !state.featuredModelIDs.isEmpty
+            || !state.overflowModelIDs.isEmpty
+            || !state.selectedModelID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    private var showsControlPopover: Bool {
+        !state.availableWebSearchModes.isEmpty || state.memoryMode != .off
+    }
+
     private var controlsPopoverButton: some View {
         Button {
             isControlPopoverVisible = true
@@ -503,31 +531,35 @@ private struct ComposerControlBar: View {
                 Text("Thread Controls")
                     .font(.headline)
 
-                Picker(
-                    "Web search",
-                    selection: Binding(
-                        get: { state.webSearchMode },
-                        set: { actions.setWebSearchMode($0) }
-                    )
-                ) {
-                    ForEach(state.availableWebSearchModes, id: \.self) { mode in
-                        Text(mode.title).tag(mode)
+                if !state.availableWebSearchModes.isEmpty {
+                    Picker(
+                        "Web search",
+                        selection: Binding(
+                            get: { state.webSearchMode },
+                            set: { actions.setWebSearchMode($0) }
+                        )
+                    ) {
+                        ForEach(state.availableWebSearchModes, id: \.self) { mode in
+                            Text(mode.title).tag(mode)
+                        }
                     }
+                    .pickerStyle(.menu)
                 }
-                .pickerStyle(.menu)
 
-                Picker(
-                    "Memory mode",
-                    selection: Binding(
-                        get: { state.memoryMode },
-                        set: { actions.setMemoryMode($0) }
-                    )
-                ) {
-                    ForEach(ConversationMemoryMode.allCases, id: \.self) { mode in
-                        Text(mode.title).tag(mode)
+                if state.memoryMode != .off {
+                    Picker(
+                        "Memory mode",
+                        selection: Binding(
+                            get: { state.memoryMode },
+                            set: { actions.setMemoryMode($0) }
+                        )
+                    ) {
+                        ForEach(ConversationMemoryMode.allCases, id: \.self) { mode in
+                            Text(mode.title).tag(mode)
+                        }
                     }
+                    .pickerStyle(.menu)
                 }
-                .pickerStyle(.menu)
 
                 Button {
                     executionDraft = state.safetySettings
@@ -649,6 +681,18 @@ private struct ComposerControlBar: View {
 
     private func executionSummaryText(_ settings: ConversationSafetySettings) -> String {
         "\(settings.sandboxMode.title), \(settings.approvalPolicy.title), \(settings.networkAccess ? "network on" : "network off")"
+    }
+}
+
+private extension ConversationViewState {
+    var hasVisibleComposerControls: Bool {
+        runtimeDefaultModelDisplayName != nil
+            || !featuredModelIDs.isEmpty
+            || !overflowModelIDs.isEmpty
+            || !selectedModelID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            || !availableReasoningEfforts.isEmpty
+            || !availableWebSearchModes.isEmpty
+            || memoryMode != .off
     }
 }
 

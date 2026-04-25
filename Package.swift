@@ -65,6 +65,7 @@ let package = Package(
             dependencies: [
                 "CormacWorkspaceUI",
                 "CormacVimBindings",
+                "ConversationView",
                 .product(name: "ACP", package: "swift-acp"),
                 .product(name: "ACPModel", package: "swift-acp"),
                 .product(name: "ACPRegistry", package: "swift-acp"),

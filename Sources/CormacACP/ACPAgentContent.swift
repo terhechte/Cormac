@@ -1,6 +1,10 @@
+import ACPModel
 import AppKit
+import ConversationView
 import CormacVimBindings
 import CormacWorkspaceUI
+import SwiftUI
+import UniformTypeIdentifiers
 
 @MainActor
 public final class ACPAgentContent: NSObject, WorkspaceEntryContent {
@@ -13,21 +17,51 @@ public final class ACPAgentContent: NSObject, WorkspaceEntryContent {
     private let configuration: ACPAgentEntryConfiguration
     private let workingDirectory: String
     private let session: ACPAgentSessionController
-    private let transcriptStack = NSStackView()
-    private let scrollView = NSScrollView()
-    private let statusLabel = NSTextField(labelWithString: "")
-    private let composerScrollView = NSScrollView()
-    private let composer = NSTextView()
-    private let sendButton = NSButton(title: "Send", target: nil, action: nil)
-    private let cancelButton = NSButton(title: "Cancel", target: nil, action: nil)
-    private var lastRole: ACPTranscriptRole?
-    private weak var lastRow: ACPTranscriptRowView?
+    private let store: ACPConversationStore
+    private var hostingView: NSHostingView<AnyView>?
+
+    private var rows: [ConversationTranscriptRow] = []
+    private var lastCoalescedMessage: (role: ConversationRole, id: UUID)?
+    private var toolPresentations: [String: ACPToolPresentation] = [:]
+    private var actionIDsByToolID: [String: UUID] = [:]
+    private var pendingPermissions: [String: ACPAgentPermissionRequest] = [:]
+    private var availableModes: [ModeInfo] = []
+    private var currentModeID: String?
+    private var availableModels: [ModelInfo] = []
+    private var availableCommands: [AvailableCommand] = []
+    private var configOptions: [SessionConfigOption] = []
     private var busy = false
     private var hasStarted = false
 
     public init(configuration: ACPAgentEntryConfiguration, workingDirectory: String) {
         self.configuration = configuration
         self.workingDirectory = workingDirectory
+        self.store = ACPConversationStore(
+            state: ConversationViewState(
+                surface: .loading,
+                composerPlaceholder: "Message \(configuration.client.name)...",
+                selectedModelID: "",
+                selectedModelDisplayName: "",
+                featuredModelIDs: [],
+                overflowModelIDs: [],
+                availableReasoningEfforts: [],
+                availableWebSearchModes: [],
+                memoryMode: .off,
+                safetySettings: ConversationSafetySettings(
+                    sandboxMode: .workspaceWrite,
+                    approvalPolicy: .onRequest,
+                    networkAccess: false,
+                    webSearch: .off
+                ),
+                transcriptDetailLevel: .balanced,
+                statusMessage: "Starting \(configuration.client.name)...",
+                isBusy: false,
+                allowsExternalMarkdownContent: false,
+                projectPath: workingDirectory,
+                isProjectTrusted: true
+            )
+        )
+
         var controller: ACPAgentSessionController!
         let eventRelay = ACPAgentEventRelay()
         controller = ACPAgentSessionController(
@@ -40,11 +74,12 @@ public final class ACPAgentContent: NSObject, WorkspaceEntryContent {
             }
         )
         self.session = controller
+
         super.init()
         eventRelay.owner = self
         setupViews()
-        appendSystem("ACP client: \(configuration.client.displayCommand)")
-        appendSystem("Working directory: \(workingDirectory)")
+        appendMessage(.system, "ACP client: \(configuration.client.displayCommand)")
+        appendMessage(.system, "Working directory: \(workingDirectory)")
         startIfNeeded()
     }
 
@@ -53,242 +88,579 @@ public final class ACPAgentContent: NSObject, WorkspaceEntryContent {
     public var isProcessAlive: Bool { busy }
 
     public func makeFirstResponder() {
-        rootView.window?.makeFirstResponder(composer)
+        rootView.window?.makeFirstResponder(rootView)
     }
 
     public func willClose() {
         Task { await session.close() }
     }
 
-    public func viewportDidChange() {
-        scrollToBottom()
-    }
+    public func viewportDidChange() {}
 
     private func setupViews() {
         rootView.wantsLayer = true
-        rootView.layer?.backgroundColor = NSColor(calibratedWhite: 0.085, alpha: 1).cgColor
+        rootView.layer?.backgroundColor = NSColor.windowBackgroundColor.cgColor
         rootView.onActivate = { [weak self] in
             self?.onBecomeActive?()
         }
 
-        let header = NSView()
-        header.wantsLayer = true
-        header.layer?.backgroundColor = NSColor(calibratedWhite: 0.11, alpha: 1).cgColor
-        header.translatesAutoresizingMaskIntoConstraints = false
-
-        let nameLabel = NSTextField(labelWithString: configuration.client.name)
-        nameLabel.font = .systemFont(ofSize: 13, weight: .semibold)
-        nameLabel.textColor = .labelColor
-        nameLabel.translatesAutoresizingMaskIntoConstraints = false
-
-        statusLabel.font = .systemFont(ofSize: 11)
-        statusLabel.textColor = .secondaryLabelColor
-        statusLabel.lineBreakMode = .byTruncatingTail
-        statusLabel.translatesAutoresizingMaskIntoConstraints = false
-        statusLabel.stringValue = "Starting"
-
-        header.addSubview(nameLabel)
-        header.addSubview(statusLabel)
-
-        transcriptStack.orientation = .vertical
-        transcriptStack.alignment = .leading
-        transcriptStack.spacing = 10
-        transcriptStack.edgeInsets = NSEdgeInsets(top: 14, left: 14, bottom: 14, right: 14)
-        transcriptStack.translatesAutoresizingMaskIntoConstraints = false
-
-        let documentView = NSView()
-        documentView.translatesAutoresizingMaskIntoConstraints = false
-        documentView.addSubview(transcriptStack)
-
-        scrollView.drawsBackground = false
-        scrollView.hasVerticalScroller = true
-        scrollView.documentView = documentView
-        scrollView.translatesAutoresizingMaskIntoConstraints = false
-
-        composer.isRichText = false
-        composer.font = .systemFont(ofSize: 13)
-        composer.textColor = .labelColor
-        composer.backgroundColor = NSColor(calibratedWhite: 0.13, alpha: 1)
-        composer.insertionPointColor = .labelColor
-        composer.textContainerInset = NSSize(width: 8, height: 8)
-        composer.minSize = NSSize(width: 0, height: 64)
-        composer.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: 96)
-        composer.isVerticallyResizable = true
-        composer.isHorizontallyResizable = false
-        composer.autoresizingMask = [.width]
-
-        composerScrollView.drawsBackground = false
-        composerScrollView.borderType = .noBorder
-        composerScrollView.documentView = composer
-        composerScrollView.hasVerticalScroller = true
-        composerScrollView.translatesAutoresizingMaskIntoConstraints = false
-        composerScrollView.wantsLayer = true
-        composerScrollView.layer?.cornerRadius = 8
-        composerScrollView.layer?.borderWidth = 1
-        composerScrollView.layer?.borderColor = NSColor.separatorColor.withAlphaComponent(0.45).cgColor
-
-        sendButton.target = self
-        sendButton.action = #selector(sendPressed(_:))
-        sendButton.keyEquivalent = "\r"
-        sendButton.bezelStyle = .rounded
-
-        cancelButton.target = self
-        cancelButton.action = #selector(cancelPressed(_:))
-        cancelButton.bezelStyle = .rounded
-        cancelButton.isEnabled = false
-
-        let composerBar = NSStackView(views: [composerScrollView, sendButton, cancelButton])
-        composerBar.orientation = .horizontal
-        composerBar.alignment = .bottom
-        composerBar.spacing = 8
-        composerBar.edgeInsets = NSEdgeInsets(top: 10, left: 12, bottom: 12, right: 12)
-        composerBar.translatesAutoresizingMaskIntoConstraints = false
-        composerBar.wantsLayer = true
-        composerBar.layer?.backgroundColor = NSColor(calibratedWhite: 0.1, alpha: 1).cgColor
-
-        rootView.addSubview(header)
-        rootView.addSubview(scrollView)
-        rootView.addSubview(composerBar)
-
+        let view = ACPAgentConversationContainer(store: store, actions: makeActions())
+            .conversationAdaptiveDesignTokens()
+        let hostingView = NSHostingView(rootView: AnyView(view))
+        hostingView.translatesAutoresizingMaskIntoConstraints = false
+        rootView.addSubview(hostingView)
         NSLayoutConstraint.activate([
-            header.leadingAnchor.constraint(equalTo: rootView.leadingAnchor),
-            header.trailingAnchor.constraint(equalTo: rootView.trailingAnchor),
-            header.topAnchor.constraint(equalTo: rootView.topAnchor),
-            header.heightAnchor.constraint(equalToConstant: 36),
-
-            nameLabel.leadingAnchor.constraint(equalTo: header.leadingAnchor, constant: 12),
-            nameLabel.centerYAnchor.constraint(equalTo: header.centerYAnchor),
-            statusLabel.leadingAnchor.constraint(equalTo: nameLabel.trailingAnchor, constant: 10),
-            statusLabel.trailingAnchor.constraint(equalTo: header.trailingAnchor, constant: -12),
-            statusLabel.centerYAnchor.constraint(equalTo: header.centerYAnchor),
-
-            scrollView.leadingAnchor.constraint(equalTo: rootView.leadingAnchor),
-            scrollView.trailingAnchor.constraint(equalTo: rootView.trailingAnchor),
-            scrollView.topAnchor.constraint(equalTo: header.bottomAnchor),
-            scrollView.bottomAnchor.constraint(equalTo: composerBar.topAnchor),
-
-            documentView.leadingAnchor.constraint(equalTo: scrollView.contentView.leadingAnchor),
-            documentView.trailingAnchor.constraint(equalTo: scrollView.contentView.trailingAnchor),
-            documentView.topAnchor.constraint(equalTo: scrollView.contentView.topAnchor),
-            documentView.widthAnchor.constraint(equalTo: scrollView.contentView.widthAnchor),
-
-            transcriptStack.leadingAnchor.constraint(equalTo: documentView.leadingAnchor),
-            transcriptStack.trailingAnchor.constraint(equalTo: documentView.trailingAnchor),
-            transcriptStack.topAnchor.constraint(equalTo: documentView.topAnchor),
-            transcriptStack.bottomAnchor.constraint(equalTo: documentView.bottomAnchor),
-
-            composerBar.leadingAnchor.constraint(equalTo: rootView.leadingAnchor),
-            composerBar.trailingAnchor.constraint(equalTo: rootView.trailingAnchor),
-            composerBar.bottomAnchor.constraint(equalTo: rootView.bottomAnchor),
-
-            composerScrollView.heightAnchor.constraint(greaterThanOrEqualToConstant: 64),
-            composerScrollView.widthAnchor.constraint(greaterThanOrEqualToConstant: 220),
-            sendButton.widthAnchor.constraint(equalToConstant: 72),
-            cancelButton.widthAnchor.constraint(equalToConstant: 72),
+            hostingView.leadingAnchor.constraint(equalTo: rootView.leadingAnchor),
+            hostingView.trailingAnchor.constraint(equalTo: rootView.trailingAnchor),
+            hostingView.topAnchor.constraint(equalTo: rootView.topAnchor),
+            hostingView.bottomAnchor.constraint(equalTo: rootView.bottomAnchor),
         ])
+        self.hostingView = hostingView
+    }
+
+    private func makeActions() -> ConversationViewActions {
+        ConversationViewActions(
+            submit: { [weak self] in self?.submitPrompt() },
+            retryLoad: { [weak self] in self?.startIfNeeded() },
+            attachFiles: { [weak self] in self?.presentAttachmentPicker() },
+            insertMemory: { [weak self] in self?.toggleExtensionRail() },
+            removeAttachment: { [weak self] id in self?.removeAttachment(id) },
+            setModel: { [weak self] modelID in self?.setModel(modelID) },
+            setCustomModel: { [weak self] modelID in self?.setModel(modelID) },
+            setReasoningEffort: { [weak self] effort in self?.setReasoningEffort(effort) },
+            setWebSearchMode: { [weak self] mode in self?.setWebSearchMode(mode) },
+            setMemoryMode: { [weak self] mode in self?.store.state.memoryMode = mode },
+            setSafetySettings: { [weak self] settings in self?.store.state.safetySettings = settings },
+            declineApproval: { [weak self] approval in self?.resolveApproval(approval, decision: .decline) },
+            approveOnce: { [weak self] approval in self?.resolveApproval(approval, decision: .approveOnce) },
+            approveForSession: { [weak self] approval in self?.resolveApproval(approval, decision: .approveForSession) },
+            dismissGuardrail: { [weak self] notice in
+                if self?.store.state.guardrailNotice?.id == notice.id {
+                    self?.store.state.guardrailNotice = nil
+                }
+            },
+            openReviewChanges: { [weak self] in self?.showReviewSummary() },
+            acceptReviewChanges: { [weak self] in self?.store.state.reviewChanges.removeAll() },
+            revertReviewChanges: { [weak self] in self?.store.state.reviewChanges.removeAll() },
+            closeReviewChanges: { [weak self] in self?.store.state.reviewChanges.removeAll() },
+            openSkillsAndExtensions: { [weak self] in self?.toggleExtensionRail(forceVisible: true) },
+            selectExtensionItem: { [weak self] item in self?.selectExtensionItem(item) },
+            toggleExtensionRail: { [weak self] in self?.toggleExtensionRail() },
+            revealTranscript: { [weak self] in self?.store.state.isExtensionRailVisible = false }
+        )
     }
 
     private func startIfNeeded() {
-        guard !hasStarted else { return }
+        guard !hasStarted else {
+            if case .failed = store.state.surface {
+                store.state.surface = rows.isEmpty ? .loading : .loaded(rows)
+            }
+            return
+        }
         hasStarted = true
+        store.state.surface = rows.isEmpty ? .loading : .loaded(rows)
         Task { await session.start() }
     }
 
-    @objc private func sendPressed(_ sender: Any?) {
-        let text = composer.string.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty else { return }
-        composer.string = ""
-        Task { await session.send(text) }
+    private func submitPrompt() {
+        let text = store.state.composerText.trimmingCharacters(in: .whitespacesAndNewlines)
+        let attachments = store.state.attachments.map {
+            ACPAgentPromptAttachment(name: $0.name, path: $0.path, isImage: $0.kind == .image)
+        }
+        guard !text.isEmpty || !attachments.isEmpty else { return }
+        store.state.composerText = ""
+        store.state.attachments.removeAll()
+        store.state.isSkillAutocompleteActive = false
+        Task { await session.send(text, attachments: attachments) }
     }
 
-    @objc private func cancelPressed(_ sender: Any?) {
-        Task { await session.cancel() }
+    private func presentAttachmentPicker() {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = true
+        panel.allowsMultipleSelection = true
+        panel.begin { [weak self] response in
+            guard response == .OK else { return }
+            Task { @MainActor in
+                self?.addAttachments(panel.urls)
+            }
+        }
+    }
+
+    private func addAttachments(_ urls: [URL]) {
+        guard !urls.isEmpty else { return }
+        var attachments = store.state.attachments
+        for url in urls {
+            let values = try? url.resourceValues(forKeys: [.contentTypeKey])
+            let isImage = values?.contentType?.conforms(to: .image) == true
+            attachments.append(
+                ConversationAttachment(
+                    name: url.lastPathComponent,
+                    path: url.path,
+                    kind: isImage ? .image : .file
+                )
+            )
+        }
+        store.state.attachments = attachments
+    }
+
+    private func removeAttachment(_ id: ConversationAttachment.ID) {
+        store.state.attachments.removeAll { $0.id == id }
+    }
+
+    private func setModel(_ modelID: String) {
+        let trimmed = modelID.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        store.state.selectedModelID = trimmed
+        store.state.selectedModelDisplayName = displayName(forModelID: trimmed)
+        Task { await session.setModel(trimmed) }
+    }
+
+    private func setReasoningEffort(_ effort: ConversationReasoningEffort) {
+        guard let option = reasoningConfigOption(),
+              let value = valueID(in: option, matching: effort.rawValue)
+        else {
+            store.state.reasoningEffort = effort
+            return
+        }
+        store.state.reasoningEffort = effort
+        Task { await session.setConfigOption(id: option.id, value: .select(value)) }
+    }
+
+    private func setWebSearchMode(_ mode: ConversationWebSearchMode) {
+        guard let option = webSearchConfigOption() else {
+            store.state.webSearchMode = mode
+            return
+        }
+        store.state.webSearchMode = mode
+        switch option.kind {
+        case .boolean:
+            Task { await session.setConfigOption(id: option.id, value: .boolean(mode != .off)) }
+        case .select:
+            if let value = valueID(in: option, matching: mode.rawValue) {
+                Task { await session.setConfigOption(id: option.id, value: .select(value)) }
+            }
+        }
+    }
+
+    private func resolveApproval(_ approval: ConversationApprovalRequest, decision: ACPApprovalDecision) {
+        guard let permission = pendingPermissions[approval.id] else { return }
+        let optionID: String?
+        switch decision {
+        case .approveOnce:
+            optionID = allowOption(in: permission, preferSession: false)?.optionID
+        case .approveForSession:
+            optionID = allowOption(in: permission, preferSession: true)?.optionID
+        case .decline:
+            optionID = rejectOption(in: permission)?.optionID
+        }
+        pendingPermissions.removeValue(forKey: approval.id)
+        if store.state.pendingApproval?.id == approval.id {
+            store.state.pendingApproval = nil
+        }
+        Task { await session.resolvePermission(id: approval.id, optionID: optionID) }
+    }
+
+    private func toggleExtensionRail(forceVisible: Bool? = nil) {
+        guard !store.state.extensionItems.isEmpty else { return }
+        store.state.isExtensionRailVisible = forceVisible ?? !store.state.isExtensionRailVisible
+    }
+
+    private func selectExtensionItem(_ item: ConversationExtensionItem) {
+        if let modeID = item.id.removingPrefix("mode:") {
+            currentModeID = modeID
+            refreshExtensionItems()
+            Task { await session.setMode(modeID) }
+            return
+        }
+        if let commandName = item.id.removingPrefix("command:") {
+            insertCommand(commandName)
+            return
+        }
+        if let configID = item.id.removingPrefix("config:"),
+           let option = configOptions.first(where: { $0.id.value == configID }) {
+            cycleConfigOption(option)
+        }
+    }
+
+    private func insertCommand(_ commandName: String) {
+        var text = store.state.composerText
+        let command = commandName.hasPrefix("/") ? commandName : "/\(commandName)"
+        if text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            text = command + " "
+        } else if text.hasSuffix(" ") || text.hasSuffix("\n") {
+            text += command + " "
+        } else {
+            text += " " + command + " "
+        }
+        store.state.composerText = text
+        store.state.isExtensionRailVisible = false
+    }
+
+    private func cycleConfigOption(_ option: SessionConfigOption) {
+        switch option.kind {
+        case .boolean(let boolean):
+            Task { await session.setConfigOption(id: option.id, value: .boolean(!boolean.currentValue)) }
+        case .select(let select):
+            let values = select.options.flattened
+            guard !values.isEmpty else { return }
+            let currentIndex = values.firstIndex { $0.value.value == select.currentValue.value } ?? -1
+            let next = values[(currentIndex + 1) % values.count]
+            Task { await session.setConfigOption(id: option.id, value: .select(next.value)) }
+        }
+    }
+
+    private func showReviewSummary() {
+        guard !store.state.reviewChanges.isEmpty else { return }
+        let summary = store.state.reviewChanges
+            .map { "- \($0.kind): \($0.path)" }
+            .joined(separator: "\n")
+        appendAction(
+            ConversationActionCard(
+                method: "turn/diff/updated",
+                title: "File changes",
+                detail: summary,
+                itemType: "fileChange"
+            )
+        )
+        store.state.isExtensionRailVisible = false
     }
 
     fileprivate func handle(_ event: ACPAgentEvent) {
         switch event {
         case .status(let text):
-            statusLabel.stringValue = text
+            store.state.statusMessage = text
         case .userText(let text):
-            append(.user, text)
+            appendMessage(.user, text)
         case .agentText(let text):
-            append(.assistant, text)
+            appendMessage(.assistant, text, coalesces: true)
         case .thoughtText(let text):
-            append(.thought, text)
-        case .toolCall(_, let title, let status):
-            append(.tool, [title, status].compactMap { $0 }.joined(separator: " · "))
-        case .toolUpdate(_, let title, let status):
-            append(.tool, [title, status].compactMap { $0 }.joined(separator: " · "))
+            appendAction(
+                ConversationActionCard(
+                    method: "agent/thought",
+                    title: "Thinking",
+                    detail: text,
+                    itemType: "reasoning"
+                )
+            )
+        case .toolCall(let call):
+            upsertToolPresentation(ACPToolPresentation(call: call))
+        case .toolUpdate(let details):
+            mergeToolUpdate(details)
         case .plan(let entries):
-            append(.plan, entries.joined(separator: "\n"))
+            appendAction(
+                ConversationActionCard(
+                    method: "turn/plan/updated",
+                    title: "Plan updated",
+                    detail: entries.joined(separator: "\n"),
+                    itemType: "plan"
+                )
+            )
+        case .availableCommands(let commands):
+            availableCommands = commands
+            refreshExtensionItems()
+            store.state.statusMessage = commands.isEmpty ? "No runtime commands" : "\(commands.count) runtime command(s)"
+        case .modes(let modes):
+            availableModes = modes.availableModes
+            currentModeID = modes.currentModeId
+            refreshExtensionItems()
+        case .models(let models):
+            availableModels = models.availableModels
+            applyModelSelection(models.currentModelId)
+        case .configOptions(let options):
+            configOptions = options
+            applyConfigOptions()
+            refreshExtensionItems()
         case .mode(let mode):
-            statusLabel.stringValue = "Mode: \(mode)"
+            currentModeID = mode
+            refreshExtensionItems()
+            store.state.statusMessage = "Mode: \(displayName(forModeID: mode))"
         case .model(let model):
-            statusLabel.stringValue = "Model: \(model)"
+            applyModelSelection(model)
+        case .agentInfo(let info):
+            appendMessage(.system, "Agent: \(info)")
+        case .sessionTitle(let title):
+            onTitleChange?(title)
+            store.state.statusMessage = title
+        case .permissionRequest(let request):
+            presentPermissionRequest(request)
+        case .permissionResolved(let id):
+            pendingPermissions.removeValue(forKey: id)
+            if store.state.pendingApproval?.id == id {
+                store.state.pendingApproval = nil
+            }
+            appendAction(
+                ConversationActionCard(
+                    method: "approval/reset",
+                    title: "Approval resolved",
+                    detail: id,
+                    itemID: id,
+                    itemType: "approval"
+                )
+            )
         case .error(let message):
-            append(.error, message)
+            store.state.surface = rows.isEmpty ? .failed(message) : .loaded(rows)
+            appendAction(
+                ConversationActionCard(
+                    method: "turn/error",
+                    title: "Runtime issue",
+                    detail: message,
+                    itemType: "error"
+                )
+            )
         case .busy(let isBusy):
             busy = isBusy
-            sendButton.isEnabled = !isBusy
-            cancelButton.isEnabled = isBusy
+            store.state.isBusy = isBusy
+            if isBusy {
+                store.state.statusMessage = "Working..."
+            }
         case .sessionID(let id):
             onSessionIDChange?(id)
         }
     }
 
-    private func appendSystem(_ text: String) {
-        append(.system, text)
-    }
-
-    private func append(_ role: ACPTranscriptRole, _ text: String) {
+    private func appendMessage(_ role: ConversationRole, _ text: String, coalesces: Bool = false) {
         guard !text.isEmpty else { return }
-        if role == lastRole, role.canCoalesce, let lastRow {
-            lastRow.append(text)
+        if coalesces,
+           let lastCoalescedMessage,
+           lastCoalescedMessage.role == role,
+           let index = rows.firstIndex(where: { $0.id == "message:\(lastCoalescedMessage.id.uuidString)" }),
+           case var .message(message) = rows[index] {
+            message.text += text
+            rows[index] = .message(message)
         } else {
-            let row = ACPTranscriptRowView(role: role, text: text)
-            transcriptStack.addArrangedSubview(row)
-            row.widthAnchor.constraint(equalTo: transcriptStack.widthAnchor, constant: -28).isActive = true
-            lastRole = role
-            lastRow = row
+            let message = ConversationMessage(role: role, text: text)
+            rows.append(.message(message))
+            lastCoalescedMessage = coalesces ? (role, message.id) : nil
         }
-        scrollToBottom()
+        syncRows()
     }
 
-    private func scrollToBottom() {
-        DispatchQueue.main.async { [weak self] in
-            guard let self,
-                  let documentView = self.scrollView.documentView else { return }
-            let clipHeight = self.scrollView.contentView.bounds.height
-            let y = max(0, documentView.bounds.height - clipHeight)
-            self.scrollView.contentView.scroll(to: NSPoint(x: 0, y: y))
-            self.scrollView.reflectScrolledClipView(self.scrollView.contentView)
+    private func appendAction(_ action: ConversationActionCard) {
+        rows.append(.action(action))
+        lastCoalescedMessage = nil
+        syncRows()
+    }
+
+    private func upsertToolPresentation(_ presentation: ACPToolPresentation) {
+        toolPresentations[presentation.id] = presentation
+        let actionID = actionIDsByToolID[presentation.id] ?? UUID()
+        actionIDsByToolID[presentation.id] = actionID
+        let card = presentation.actionCard(id: actionID)
+        if let index = rows.firstIndex(where: { $0.id == "action:\(actionID.uuidString)" }) {
+            rows[index] = .action(card)
+        } else {
+            rows.append(.action(card))
+        }
+        mergeReviewChanges(from: presentation)
+        lastCoalescedMessage = nil
+        syncRows()
+    }
+
+    private func mergeToolUpdate(_ details: ToolCallUpdateDetails) {
+        var presentation = toolPresentations[details.toolCallId] ?? ACPToolPresentation(id: details.toolCallId)
+        presentation.merge(details)
+        upsertToolPresentation(presentation)
+    }
+
+    private func mergeReviewChanges(from presentation: ACPToolPresentation) {
+        let changes = presentation.fileChanges()
+        guard !changes.isEmpty else { return }
+        var current = store.state.reviewChanges
+        for change in changes {
+            current.removeAll { $0.path == change.path }
+            current.append(change)
+        }
+        store.state.reviewChanges = current
+    }
+
+    private func syncRows() {
+        store.state.surface = .loaded(rows)
+    }
+
+    private func presentPermissionRequest(_ request: ACPAgentPermissionRequest) {
+        pendingPermissions[request.id] = request
+        let allowOnce = allowOption(in: request, preferSession: false)
+        let allowSession = allowOption(in: request, preferSession: true)
+        store.state.pendingApproval = ConversationApprovalRequest(
+            id: request.id,
+            kind: approvalKind(for: request),
+            title: request.title,
+            reason: "The ACP agent is requesting permission.",
+            detail: request.detail,
+            risk: request.risk,
+            cwd: request.cwd,
+            command: request.command,
+            providerDisplayName: configuration.client.name,
+            confirmLabel: allowOnce?.name ?? "Approve Once",
+            allowSessionApproval: allowSession != nil && allowSession?.optionID != allowOnce?.optionID
+        )
+        appendAction(
+            ConversationActionCard(
+                method: "approval/requested",
+                title: request.title,
+                detail: request.detail,
+                itemID: request.id,
+                itemType: "approval"
+            )
+        )
+    }
+
+    private func approvalKind(for request: ACPAgentPermissionRequest) -> ConversationApprovalKind {
+        let haystack = ([request.title, request.detail] + request.command).joined(separator: " ").lowercased()
+        if haystack.contains("terminal") || haystack.contains("command") || haystack.contains("shell") {
+            return .command
+        }
+        if haystack.contains("write") || haystack.contains("edit") || haystack.contains("file") {
+            return .fileChange
+        }
+        if haystack.contains("network") || haystack.contains("fetch") || haystack.contains("web") {
+            return .network
+        }
+        return .tool
+    }
+
+    private func allowOption(in request: ACPAgentPermissionRequest, preferSession: Bool) -> ACPAgentPermissionOption? {
+        let allowing = request.options.filter { option in
+            let text = "\(option.kind) \(option.name)".lowercased()
+            return text.contains("allow") || text.contains("approve") || text.contains("accept") || text.contains("yes")
+        }
+        guard !allowing.isEmpty else { return request.options.first }
+        if preferSession {
+            return allowing.first { option in
+                let text = "\(option.kind) \(option.name)".lowercased()
+                return text.contains("always") || text.contains("session") || text.contains("all")
+            } ?? allowing.first
+        }
+        return allowing.first { option in
+            let text = "\(option.kind) \(option.name)".lowercased()
+            return !text.contains("always") && !text.contains("session")
+        } ?? allowing.first
+    }
+
+    private func rejectOption(in request: ACPAgentPermissionRequest) -> ACPAgentPermissionOption? {
+        request.options.first { option in
+            let text = "\(option.kind) \(option.name)".lowercased()
+            return text.contains("reject") || text.contains("deny") || text.contains("cancel") || text.contains("no")
         }
     }
 
-    private func scrollTranscriptBy(_ deltaY: CGFloat) {
-        guard let documentView = scrollView.documentView else { return }
-        let visible = scrollView.contentView.bounds
-        let maxY = max(0, documentView.bounds.height - visible.height)
-        let point = NSPoint(x: visible.origin.x, y: min(max(visible.origin.y + deltaY, 0), maxY))
-        scrollView.contentView.scroll(to: point)
-        scrollView.reflectScrolledClipView(scrollView.contentView)
+    private func applyModelSelection(_ modelID: String) {
+        store.state.selectedModelID = modelID
+        store.state.selectedModelDisplayName = displayName(forModelID: modelID)
+        let modelIDs = availableModels.map(\.modelId)
+        store.state.featuredModelIDs = Array(modelIDs.prefix(5))
+        store.state.overflowModelIDs = Array(modelIDs.dropFirst(5))
     }
 
-    private func jumpTranscript(toBottom: Bool) {
-        guard let documentView = scrollView.documentView else { return }
-        let visible = scrollView.contentView.bounds
-        let y = toBottom ? max(0, documentView.bounds.height - visible.height) : 0
-        scrollView.contentView.scroll(to: NSPoint(x: visible.origin.x, y: y))
-        scrollView.reflectScrolledClipView(scrollView.contentView)
+    private func applyConfigOptions() {
+        if let option = reasoningConfigOption(),
+           case .select(let select) = option.kind {
+            let efforts = select.options.flattened.compactMap { ConversationReasoningEffort(rawValue: normalized($0.value.value)) }
+            store.state.availableReasoningEfforts = efforts
+            if let current = ConversationReasoningEffort(rawValue: normalized(select.currentValue.value)) {
+                store.state.reasoningEffort = current
+            }
+        } else {
+            store.state.availableReasoningEfforts = []
+        }
+
+        if let option = webSearchConfigOption() {
+            switch option.kind {
+            case .boolean(let boolean):
+                store.state.availableWebSearchModes = [.standard, .off]
+                store.state.webSearchMode = boolean.currentValue ? .standard : .off
+            case .select(let select):
+                let modes = select.options.flattened.compactMap { ConversationWebSearchMode(rawValue: normalized($0.value.value)) }
+                store.state.availableWebSearchModes = modes
+                if let current = ConversationWebSearchMode(rawValue: normalized(select.currentValue.value)) {
+                    store.state.webSearchMode = current
+                }
+            }
+        } else {
+            store.state.availableWebSearchModes = []
+            store.state.webSearchMode = .off
+        }
+    }
+
+    private func refreshExtensionItems() {
+        var items: [ConversationExtensionItem] = []
+        for mode in availableModes {
+            let selected = mode.id == currentModeID
+            items.append(
+                ConversationExtensionItem(
+                    id: "mode:\(mode.id)",
+                    title: mode.name,
+                    subtitle: selected ? "Current mode" : mode.description,
+                    symbolName: selected ? "checkmark.circle.fill" : "arrow.left.arrow.right",
+                    isSelected: selected
+                )
+            )
+        }
+        for option in configOptions {
+            items.append(
+                ConversationExtensionItem(
+                    id: "config:\(option.id.value)",
+                    title: option.name,
+                    subtitle: option.subtitle,
+                    symbolName: option.symbolName
+                )
+            )
+        }
+        for command in availableCommands {
+            items.append(
+                ConversationExtensionItem(
+                    id: "command:\(command.name)",
+                    title: command.name.hasPrefix("/") ? command.name : "/\(command.name)",
+                    subtitle: command.description,
+                    symbolName: "command"
+                )
+            )
+        }
+        store.state.extensionItems = items
+        if items.isEmpty {
+            store.state.isExtensionRailVisible = false
+        }
+    }
+
+    private func reasoningConfigOption() -> SessionConfigOption? {
+        configOptions.first { option in
+            let text = "\(option.id.value) \(option.name)".lowercased()
+            return text.contains("reasoning") || text.contains("effort")
+        }
+    }
+
+    private func webSearchConfigOption() -> SessionConfigOption? {
+        configOptions.first { option in
+            let text = "\(option.id.value) \(option.name)".lowercased()
+            return text.contains("web") || text.contains("search")
+        }
+    }
+
+    private func valueID(in option: SessionConfigOption, matching rawValue: String) -> SessionConfigValueId? {
+        guard case .select(let select) = option.kind else { return nil }
+        let normalizedRawValue = normalized(rawValue)
+        return select.options.flattened.first { candidate in
+            normalized(candidate.value.value) == normalizedRawValue || normalized(candidate.name) == normalizedRawValue
+        }?.value
+    }
+
+    private func displayName(forModeID modeID: String) -> String {
+        availableModes.first { $0.id == modeID }?.name ?? modeID
+    }
+
+    private func displayName(forModelID modelID: String) -> String {
+        availableModels.first { $0.modelId == modelID }?.name ?? modelID
+    }
+
+    private func normalized(_ value: String) -> String {
+        value.lowercased().replacingOccurrences(of: "[^a-z0-9-]", with: "", options: .regularExpression)
     }
 }
 
 extension ACPAgentContent: VimCommandHandling {
     public var vimCapabilities: VimCapabilities {
         [
-            .verticalNavigation,
-            .boundaryNavigation,
-            .pageNavigation,
             .primaryInput,
             .activation,
         ]
@@ -296,27 +668,8 @@ extension ACPAgentContent: VimCommandHandling {
 
     public func handleVimCommand(_ command: VimCommand, context: VimCommandContext) -> VimCommandHandlingResult {
         switch command {
-        case .move(.down, let count):
-            scrollTranscriptBy(CGFloat(72 * count))
-            return .handled
-        case .move(.up, let count):
-            scrollTranscriptBy(CGFloat(-72 * count))
-            return .handled
-        case .page(.down, let count):
-            scrollTranscriptBy(scrollView.contentView.bounds.height * 0.85 * CGFloat(count))
-            return .handled
-        case .page(.up, let count):
-            scrollTranscriptBy(-scrollView.contentView.bounds.height * 0.85 * CGFloat(count))
-            return .handled
-        case .jump(.first, _):
-            jumpTranscript(toBottom: false)
-            return .handled
-        case .jump(.last, _):
-            jumpTranscript(toBottom: true)
-            return .handled
         case .focusPrimaryInput, .activate:
-            rootView.window?.makeFirstResponder(composer)
-            composer.scrollRangeToVisible(NSRange(location: composer.string.count, length: 0))
+            makeFirstResponder()
             return .handled
         default:
             return .ignored
@@ -325,7 +678,7 @@ extension ACPAgentContent: VimCommandHandling {
 
     public func vimModeDidChange(to mode: VimMode) {
         if mode == .insert {
-            rootView.window?.makeFirstResponder(composer)
+            makeFirstResponder()
         }
     }
 }
@@ -333,6 +686,7 @@ extension ACPAgentContent: VimCommandHandling {
 @MainActor
 private final class ACPAgentEventRelay {
     weak var owner: ACPAgentContent?
+
     func handle(_ event: ACPAgentEvent) {
         owner?.handle(event)
     }
@@ -344,121 +698,215 @@ public final class ACPAgentRootView: NSView {
 
     public override var acceptsFirstResponder: Bool { true }
 
+    public override func becomeFirstResponder() -> Bool {
+        onActivate?()
+        return true
+    }
+
     public override func mouseDown(with event: NSEvent) {
         onActivate?()
         super.mouseDown(with: event)
     }
 }
 
-private enum ACPTranscriptRole: Equatable {
-    case system
-    case user
-    case assistant
-    case thought
-    case tool
-    case plan
-    case error
+@MainActor
+private final class ACPConversationStore: ObservableObject {
+    @Published var state: ConversationViewState
 
-    var title: String {
-        switch self {
-        case .system: return "System"
-        case .user: return "You"
-        case .assistant: return "Agent"
-        case .thought: return "Thinking"
-        case .tool: return "Tool"
-        case .plan: return "Plan"
-        case .error: return "Error"
+    init(state: ConversationViewState) {
+        self.state = state
+    }
+}
+
+private struct ACPAgentConversationContainer: View {
+    @ObservedObject var store: ACPConversationStore
+    let actions: ConversationViewActions
+
+    var body: some View {
+        ConversationView(state: $store.state, actions: actions)
+    }
+}
+
+private enum ACPApprovalDecision {
+    case approveOnce
+    case approveForSession
+    case decline
+}
+
+private struct ACPToolPresentation {
+    var id: String
+    var title: String
+    var kind: ToolKind?
+    var status: ToolStatus?
+    var content: [ToolCallContent]
+    var locations: [ToolLocation]?
+    var rawInput: AnyCodable?
+    var rawOutput: AnyCodable?
+
+    init(id: String) {
+        self.id = id
+        self.title = "Tool call"
+        self.kind = nil
+        self.status = nil
+        self.content = []
+        self.locations = nil
+        self.rawInput = nil
+        self.rawOutput = nil
+    }
+
+    init(call: ToolCallUpdate) {
+        self.id = call.toolCallId
+        self.title = call.title ?? call.kind?.rawValue ?? "Tool call"
+        self.kind = call.kind
+        self.status = call.status
+        self.content = call.content
+        self.locations = call.locations
+        self.rawInput = call.rawInput
+        self.rawOutput = call.rawOutput
+    }
+
+    mutating func merge(_ details: ToolCallUpdateDetails) {
+        if let title = details.title { self.title = title }
+        if let kind = details.kind { self.kind = kind }
+        if let status = details.status { self.status = status }
+        if let content = details.content { self.content = content }
+        if let locations = details.locations { self.locations = locations }
+        if let rawInput = details.rawInput { self.rawInput = rawInput }
+        if let rawOutput = details.rawOutput { self.rawOutput = rawOutput }
+    }
+
+    func actionCard(id actionID: UUID) -> ConversationActionCard {
+        ConversationActionCard(
+            id: actionID,
+            method: method,
+            title: title,
+            detail: detail,
+            itemID: id,
+            itemType: itemType
+        )
+    }
+
+    func fileChanges() -> [ConversationFileChange] {
+        content.compactMap { block in
+            guard case .diff(let diff) = block else { return nil }
+            return ConversationFileChange(
+                path: diff.path,
+                kind: kind?.rawValue ?? "modified",
+                diff: diff.preview
+            )
         }
     }
 
-    var canCoalesce: Bool {
-        switch self {
-        case .assistant, .thought:
-            return true
-        case .system, .user, .tool, .plan, .error:
-            return false
+    private var method: String {
+        if status?.rawValue == "failed" { return "turn/error" }
+        switch kind {
+        case .plan:
+            return "turn/plan/updated"
+        case .edit, .delete, .move:
+            return "turn/diff/updated"
+        case .execute:
+            return "command/execution"
+        default:
+            return "tool/call"
         }
     }
 
-    var accent: NSColor {
-        switch self {
-        case .system: return .secondaryLabelColor
-        case .user: return .systemBlue
-        case .assistant: return .systemGreen
-        case .thought: return .systemPurple
-        case .tool: return .systemOrange
-        case .plan: return .systemCyan
-        case .error: return .systemRed
+    private var itemType: String {
+        switch kind {
+        case .execute:
+            return "commandExecution"
+        case .edit, .delete, .move:
+            return "fileChange"
+        case .read, .search:
+            return "fileRead"
+        case .fetch:
+            return "webSearch"
+        case .think:
+            return "reasoning"
+        default:
+            return "toolCall"
+        }
+    }
+
+    private var detail: String {
+        var parts: [String] = []
+        if let status {
+            parts.append("Status: \(status.rawValue)")
+        }
+        if let kind {
+            parts.append("Kind: \(kind.rawValue)")
+        }
+        if let locations, !locations.isEmpty {
+            parts.append(
+                locations.map { location in
+                    if let path = location.path, let line = location.line {
+                        return "\(path):\(line)"
+                    }
+                    return location.path ?? "unknown location"
+                }
+                .joined(separator: "\n")
+            )
+        }
+        let contentText = content.compactMap(\.displayText).joined(separator: "\n")
+        if !contentText.isEmpty {
+            parts.append(contentText)
+        }
+        if let rawInput {
+            parts.append("Input:\n\(String(describing: rawInput.value))")
+        }
+        if let rawOutput {
+            parts.append("Output:\n\(String(describing: rawOutput.value))")
+        }
+        return parts.joined(separator: "\n\n")
+    }
+}
+
+private extension ToolCallDiff {
+    var preview: String {
+        var text = "--- \(path)\n+++ \(path)\n"
+        if let oldText {
+            text += "- \(oldText)\n"
+        }
+        text += "+ \(newText)"
+        return text
+    }
+}
+
+private extension SessionConfigOption {
+    var subtitle: String? {
+        switch kind {
+        case .boolean(let boolean):
+            return boolean.currentValue ? "On" : "Off"
+        case .select(let select):
+            return select.options.flattened.first { $0.value.value == select.currentValue.value }?.name
+                ?? select.currentValue.value
+        }
+    }
+
+    var symbolName: String {
+        switch kind {
+        case .boolean:
+            return "switch.2"
+        case .select:
+            return "slider.horizontal.3"
         }
     }
 }
 
-@MainActor
-private final class ACPTranscriptRowView: NSView {
-    private let body = NSTextField(labelWithString: "")
-    private var text: String
-
-    init(role: ACPTranscriptRole, text: String) {
-        self.text = text
-        super.init(frame: .zero)
-        translatesAutoresizingMaskIntoConstraints = false
-
-        let title = NSTextField(labelWithString: role.title)
-        title.font = .systemFont(ofSize: 11, weight: .semibold)
-        title.textColor = role.accent
-
-        body.stringValue = text
-        body.font = .systemFont(ofSize: 13)
-        body.textColor = .labelColor
-        body.maximumNumberOfLines = 0
-        body.lineBreakMode = .byWordWrapping
-        body.allowsDefaultTighteningForTruncation = false
-
-        let stack = NSStackView(views: [title, body])
-        stack.orientation = .vertical
-        stack.alignment = .leading
-        stack.spacing = 4
-        stack.edgeInsets = NSEdgeInsets(top: 8, left: 10, bottom: 8, right: 10)
-        stack.translatesAutoresizingMaskIntoConstraints = false
-
-        wantsLayer = true
-        layer?.cornerRadius = 8
-        layer?.backgroundColor = background(for: role).cgColor
-        layer?.borderColor = NSColor.white.withAlphaComponent(0.08).cgColor
-        layer?.borderWidth = 1
-
-        addSubview(stack)
-        NSLayoutConstraint.activate([
-            stack.leadingAnchor.constraint(equalTo: leadingAnchor),
-            stack.trailingAnchor.constraint(equalTo: trailingAnchor),
-            stack.topAnchor.constraint(equalTo: topAnchor),
-            stack.bottomAnchor.constraint(equalTo: bottomAnchor),
-        ])
-    }
-
-    required init?(coder: NSCoder) {
-        fatalError("init(coder:) has not been implemented")
-    }
-
-    func append(_ chunk: String) {
-        text += chunk
-        body.stringValue = text
-    }
-
-    private func background(for role: ACPTranscriptRole) -> NSColor {
-        switch role {
-        case .user:
-            return NSColor.systemBlue.withAlphaComponent(0.16)
-        case .assistant:
-            return NSColor(calibratedWhite: 0.13, alpha: 1)
-        case .thought:
-            return NSColor.systemPurple.withAlphaComponent(0.12)
-        case .tool, .plan:
-            return NSColor(calibratedWhite: 0.12, alpha: 1)
-        case .error:
-            return NSColor.systemRed.withAlphaComponent(0.14)
-        case .system:
-            return NSColor(calibratedWhite: 0.105, alpha: 1)
+private extension SessionConfigSelectOptions {
+    var flattened: [SessionConfigSelectOption] {
+        switch self {
+        case .ungrouped(let options):
+            return options
+        case .grouped(let groups):
+            return groups.flatMap(\.options)
         }
+    }
+}
+
+private extension String {
+    func removingPrefix(_ prefix: String) -> String? {
+        guard hasPrefix(prefix) else { return nil }
+        return String(dropFirst(prefix.count))
     }
 }

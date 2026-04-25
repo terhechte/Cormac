@@ -2,16 +2,76 @@ import ACP
 import ACPModel
 import Foundation
 
+public struct ACPAgentPermissionOption: Hashable, Sendable {
+    public var kind: String
+    public var name: String
+    public var optionID: String
+
+    public init(kind: String, name: String, optionID: String) {
+        self.kind = kind
+        self.name = name
+        self.optionID = optionID
+    }
+}
+
+public struct ACPAgentPermissionRequest: Identifiable, Sendable {
+    public var id: String
+    public var title: String
+    public var detail: String
+    public var risk: String?
+    public var cwd: String?
+    public var command: [String]
+    public var options: [ACPAgentPermissionOption]
+
+    public init(
+        id: String,
+        title: String,
+        detail: String,
+        risk: String? = nil,
+        cwd: String? = nil,
+        command: [String] = [],
+        options: [ACPAgentPermissionOption]
+    ) {
+        self.id = id
+        self.title = title
+        self.detail = detail
+        self.risk = risk
+        self.cwd = cwd
+        self.command = command
+        self.options = options
+    }
+}
+
+public struct ACPAgentPromptAttachment: Sendable, Hashable {
+    public var name: String
+    public var path: String
+    public var isImage: Bool
+
+    public init(name: String, path: String, isImage: Bool = false) {
+        self.name = name
+        self.path = path
+        self.isImage = isImage
+    }
+}
+
 public enum ACPAgentEvent: Sendable {
     case status(String)
     case userText(String)
     case agentText(String)
     case thoughtText(String)
-    case toolCall(id: String, title: String, status: String?)
-    case toolUpdate(id: String, title: String?, status: String?)
+    case toolCall(ToolCallUpdate)
+    case toolUpdate(ToolCallUpdateDetails)
     case plan([String])
+    case availableCommands([AvailableCommand])
+    case modes(ModesInfo)
+    case models(ModelsInfo)
+    case configOptions([SessionConfigOption])
     case mode(String)
     case model(String)
+    case agentInfo(String)
+    case sessionTitle(String)
+    case permissionRequest(ACPAgentPermissionRequest)
+    case permissionResolved(String)
     case error(String)
     case busy(Bool)
     case sessionID(String)
@@ -22,6 +82,7 @@ public actor ACPAgentSessionController {
     private let workingDirectory: String
     private let client = Client()
     private let delegate: ACPHostDelegate
+    private let permissionBroker: ACPPermissionBroker
     private let eventSink: @Sendable (ACPAgentEvent) -> Void
     private var sessionId: SessionId?
     private var notificationTask: Task<Void, Never>?
@@ -36,7 +97,9 @@ public actor ACPAgentSessionController {
         self.configuration = configuration
         self.workingDirectory = workingDirectory
         self.eventSink = eventSink
-        self.delegate = ACPHostDelegate(rootPath: workingDirectory)
+        let permissionBroker = ACPPermissionBroker(eventSink: eventSink)
+        self.permissionBroker = permissionBroker
+        self.delegate = ACPHostDelegate(rootPath: workingDirectory, permissionBroker: permissionBroker)
     }
 
     public func start() async {
@@ -69,21 +132,25 @@ public actor ACPAgentSessionController {
                 fs: FileSystemCapabilities(readTextFile: true, writeTextFile: true),
                 terminal: true
             )
-            _ = try await client.initialize(
+            let initialization = try await client.initialize(
                 capabilities: capabilities,
                 clientInfo: ClientInfo(name: "cormac", title: "Cormac", version: "1.0")
             )
+            if let agentInfo = initialization.agentInfo {
+                let title = agentInfo.title ?? agentInfo.name
+                eventSink(.agentInfo("\(title) \(agentInfo.version)"))
+            }
 
             if let existing = configuration.sessionID, !existing.isEmpty {
                 let loaded = try await client.loadSession(sessionId: SessionId(existing), cwd: workingDirectory)
                 sessionId = loaded.sessionId ?? SessionId(existing)
                 eventSink(.sessionID((loaded.sessionId ?? SessionId(existing)).value))
+                emitSessionOptions(modes: loaded.modes, models: loaded.models, configOptions: loaded.configOptions)
             } else {
                 let created = try await client.newSession(workingDirectory: workingDirectory)
                 sessionId = created.sessionId
                 eventSink(.sessionID(created.sessionId.value))
-                if let modes = created.modes { eventSink(.mode(modes.currentModeId)) }
-                if let models = created.models { eventSink(.model(models.currentModelId)) }
+                emitSessionOptions(modes: created.modes, models: created.models, configOptions: created.configOptions)
             }
             eventSink(.status("Ready"))
         } catch {
@@ -92,9 +159,9 @@ public actor ACPAgentSessionController {
         }
     }
 
-    public func send(_ text: String) async {
+    public func send(_ text: String, attachments: [ACPAgentPromptAttachment] = []) async {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return }
+        guard !trimmed.isEmpty || !attachments.isEmpty else { return }
         await start()
         guard let sessionId else {
             eventSink(.error("No ACP session is available."))
@@ -103,17 +170,65 @@ public actor ACPAgentSessionController {
 
         busy = true
         eventSink(.busy(true))
-        eventSink(.userText(trimmed))
+        eventSink(.userText(Self.userTranscriptText(text: trimmed, attachments: attachments)))
         do {
+            var content: [ContentBlock] = []
+            if !trimmed.isEmpty {
+                content.append(.text(TextContent(text: trimmed)))
+            }
+            for attachment in attachments {
+                content.append(
+                    .resourceLink(
+                        ResourceLinkContent(
+                            uri: URL(fileURLWithPath: attachment.path).absoluteString,
+                            name: attachment.name,
+                            title: attachment.name
+                        )
+                    )
+                )
+            }
             _ = try await client.sendPrompt(
                 sessionId: sessionId,
-                content: [.text(TextContent(text: trimmed))]
+                content: content
             )
         } catch {
             eventSink(.error(error.localizedDescription))
         }
         busy = false
         eventSink(.busy(false))
+    }
+
+    public func setMode(_ modeID: String) async {
+        await start()
+        guard let sessionId else { return }
+        do {
+            _ = try await client.setMode(sessionId: sessionId, modeId: modeID)
+            eventSink(.mode(modeID))
+        } catch {
+            eventSink(.error(error.localizedDescription))
+        }
+    }
+
+    public func setModel(_ modelID: String) async {
+        await start()
+        guard let sessionId else { return }
+        do {
+            _ = try await client.setModel(sessionId: sessionId, modelId: modelID)
+            eventSink(.model(modelID))
+        } catch {
+            eventSink(.error(error.localizedDescription))
+        }
+    }
+
+    public func setConfigOption(id: SessionConfigId, value: SessionConfigOptionValue) async {
+        await start()
+        guard let sessionId else { return }
+        do {
+            let response = try await client.setConfigOption(sessionId: sessionId, configId: id, value: value)
+            eventSink(.configOptions(response.configOptions))
+        } catch {
+            eventSink(.error(error.localizedDescription))
+        }
     }
 
     public func cancel() async {
@@ -127,13 +242,36 @@ public actor ACPAgentSessionController {
     public func close() async {
         notificationTask?.cancel()
         notificationTask = nil
+        await permissionBroker.cancelAll()
         if let sessionId {
             _ = try? await client.closeSession(sessionId: sessionId)
         }
         await client.terminate()
     }
 
+    public func resolvePermission(id: String, optionID: String?) async {
+        await permissionBroker.resolvePermission(id: id, optionID: optionID)
+    }
+
     public var isBusy: Bool { busy }
+
+    private func emitSessionOptions(
+        modes: ModesInfo?,
+        models: ModelsInfo?,
+        configOptions: [SessionConfigOption]?
+    ) {
+        if let modes {
+            eventSink(.modes(modes))
+            eventSink(.mode(modes.currentModeId))
+        }
+        if let models {
+            eventSink(.models(models))
+            eventSink(.model(models.currentModelId))
+        }
+        if let configOptions {
+            eventSink(.configOptions(configOptions))
+        }
+    }
 
     private static func event(from update: SessionUpdate) -> ACPAgentEvent {
         switch update {
@@ -144,34 +282,36 @@ public actor ACPAgentSessionController {
         case .agentThoughtChunk(let content):
             return .thoughtText(text(from: content))
         case .toolCall(let call):
-            return .toolCall(
-                id: call.toolCallId,
-                title: call.title ?? call.kind?.rawValue ?? "Tool call",
-                status: call.status?.rawValue
-            )
+            return .toolCall(call)
         case .toolCallUpdate(let details):
-            return .toolUpdate(
-                id: details.toolCallId,
-                title: details.title,
-                status: details.status?.rawValue
-            )
+            return .toolUpdate(details)
         case .plan(let plan):
             return .plan(plan.entries.map { entry in
                 "\(entry.status.rawValue): \(entry.content)"
             })
         case .availableCommandsUpdate:
+            if let commands = update.availableCommands {
+                return .availableCommands(commands)
+            }
             return .status("Commands updated")
         case .currentModeUpdate(let modeId):
             return .mode(modeId)
         case .configOptionUpdate:
+            if let configOptions = update.configOptions {
+                return .configOptions(configOptions)
+            }
             return .status("Configuration updated")
         case .sessionInfoUpdate(let info):
             if let title = info.title {
-                return .status(title)
+                return .sessionTitle(title)
             }
             return .status("Session updated")
         case .usageUpdate(let usage):
-            return .status("Tokens \(usage.used)/\(usage.size)")
+            var status = "Tokens \(usage.used)/\(usage.size)"
+            if let cost = usage.cost {
+                status += " · \(cost.amount) \(cost.currency)"
+            }
+            return .status(status)
         }
     }
 
@@ -189,17 +329,112 @@ public actor ACPAgentSessionController {
             return "[resource]"
         }
     }
+
+    private static func userTranscriptText(text: String, attachments: [ACPAgentPromptAttachment]) -> String {
+        guard !attachments.isEmpty else { return text }
+        let attachmentLines = attachments.map { "- \($0.name) (\($0.path))" }.joined(separator: "\n")
+        if text.isEmpty {
+            return "Attachments:\n\(attachmentLines)"
+        }
+        return "\(text)\n\nAttachments:\n\(attachmentLines)"
+    }
+}
+
+private actor ACPPermissionBroker {
+    private let eventSink: @Sendable (ACPAgentEvent) -> Void
+    private var pendingContinuations: [String: CheckedContinuation<String?, Never>] = [:]
+
+    init(eventSink: @escaping @Sendable (ACPAgentEvent) -> Void) {
+        self.eventSink = eventSink
+    }
+
+    func requestPermission(_ request: RequestPermissionRequest) async -> RequestPermissionResponse {
+        let permission = ACPAgentPermissionRequest(request: request)
+        let selectedOptionID = await withCheckedContinuation { continuation in
+            pendingContinuations[permission.id] = continuation
+            eventSink(.permissionRequest(permission))
+        }
+        if let selectedOptionID {
+            return RequestPermissionResponse(outcome: PermissionOutcome(optionId: selectedOptionID))
+        }
+        return RequestPermissionResponse(outcome: PermissionOutcome(cancelled: true))
+    }
+
+    func resolvePermission(id: String, optionID: String?) {
+        guard let continuation = pendingContinuations.removeValue(forKey: id) else { return }
+        continuation.resume(returning: optionID)
+        eventSink(.permissionResolved(id))
+    }
+
+    func cancelAll() {
+        let continuations = pendingContinuations
+        pendingContinuations.removeAll()
+        for (id, continuation) in continuations {
+            continuation.resume(returning: nil)
+            eventSink(.permissionResolved(id))
+        }
+    }
+}
+
+private extension ACPAgentPermissionRequest {
+    init(request: RequestPermissionRequest) {
+        let title = request.toolCall.title ?? request.toolCall.kind?.rawValue ?? "Permission required"
+        self.init(
+            id: request.toolCall.toolCallId,
+            title: title,
+            detail: Self.detail(from: request.toolCall),
+            risk: request.toolCall.status?.rawValue,
+            cwd: nil,
+            command: Self.command(from: request.toolCall),
+            options: request.options.map {
+                ACPAgentPermissionOption(kind: $0.kind, name: $0.name, optionID: $0.optionId)
+            }
+        )
+    }
+
+    private static func detail(from toolCall: ToolCallUpdate) -> String {
+        var parts: [String] = []
+        if let kind = toolCall.kind?.rawValue {
+            parts.append("Kind: \(kind)")
+        }
+        if let status = toolCall.status?.rawValue {
+            parts.append("Status: \(status)")
+        }
+        let contentText = toolCall.content.compactMap(\.displayText).joined(separator: "\n")
+        if !contentText.isEmpty {
+            parts.append(contentText)
+        }
+        if let rawInput = toolCall.rawInput?.value {
+            parts.append(String(describing: rawInput))
+        }
+        return parts.isEmpty ? "The agent is requesting permission to continue." : parts.joined(separator: "\n")
+    }
+
+    private static func command(from toolCall: ToolCallUpdate) -> [String] {
+        if toolCall.kind == .execute {
+            if let title = toolCall.title, !title.isEmpty {
+                return [title]
+            }
+            let contentText = toolCall.content.compactMap(\.displayText).joined(separator: "\n")
+            if !contentText.isEmpty {
+                return [contentText]
+            }
+        }
+        return []
+    }
 }
 
 private actor ACPHostDelegate: ClientDelegate {
     private let rootPath: String
+    private let permissionBroker: ACPPermissionBroker
     private let fs = FileSystemDelegate()
     #if os(macOS)
     private let terminal = TerminalDelegate()
     #endif
 
-    init(rootPath: String) {
+    init(rootPath: String, permissionBroker: ACPPermissionBroker) {
         self.rootPath = URL(fileURLWithPath: rootPath).standardizedFileURL.path
+        self.permissionBroker = permissionBroker
     }
 
     func handleFileReadRequest(_ path: String, sessionId: String, line: Int?, limit: Int?) async throws -> ReadTextFileResponse {
@@ -254,13 +489,7 @@ private actor ACPHostDelegate: ClientDelegate {
     }
 
     func handlePermissionRequest(request: RequestPermissionRequest) async throws -> RequestPermissionResponse {
-        if let option = request.options.first(where: { option in
-            let text = "\(option.kind) \(option.name)".lowercased()
-            return text.contains("allow") || text.contains("approve")
-        }) {
-            return RequestPermissionResponse(outcome: PermissionOutcome(optionId: option.optionId))
-        }
-        return RequestPermissionResponse(outcome: PermissionOutcome(cancelled: true))
+        await permissionBroker.requestPermission(request)
     }
 
     private func ensureAllowed(_ path: String) throws {
