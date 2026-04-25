@@ -347,6 +347,8 @@ final class EntryContainerView: NSView {
             return NSColor.systemTeal
         case .gitDiff:
             return NSColor.systemOrange
+        case .codingAgent:
+            return NSColor.systemIndigo
         }
     }
 }

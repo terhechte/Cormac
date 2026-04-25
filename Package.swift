@@ -13,6 +13,8 @@ let package = Package(
         .library(name: "GridLinked", targets: ["GridLinked"]),
         .library(name: "CormacAI", targets: ["CormacAI"]),
         .library(name: "CormacGitDiff", targets: ["CormacGitDiff"]),
+        .library(name: "CormacWorkspaceUI", targets: ["CormacWorkspaceUI"]),
+        .library(name: "CormacACP", targets: ["CormacACP"]),
     ],
     dependencies: [
         // SharpAI forks used by SwiftLM for native MLX inference.
@@ -20,11 +22,13 @@ let package = Package(
         .package(url: "https://github.com/SharpAI/mlx-swift-lm.git", branch: "main"),
         // Hugging Face tokenizers + model download/cache support.
         .package(url: "https://github.com/huggingface/swift-transformers", .upToNextMinor(from: "1.2.0")),
+        // Agent Client Protocol runtime and registry support.
+        .package(url: "https://github.com/wiedymi/swift-acp.git", branch: "main"),
     ],
     targets: [
         .executableTarget(
             name: "Cormac",
-            dependencies: ["GhosttyKit", "GridLinked", "CormacAI", "CormacGitDiff"],
+            dependencies: ["GhosttyKit", "GridLinked", "CormacAI", "CormacGitDiff", "CormacWorkspaceUI", "CormacACP"],
             linkerSettings: [
                 .linkedFramework("ApplicationServices"),
                 .linkedFramework("Carbon"),
@@ -48,6 +52,18 @@ let package = Package(
         .target(
             name: "CormacGitDiff",
             exclude: ["LICENSE.gitdiff"]
+        ),
+        .target(
+            name: "CormacWorkspaceUI"
+        ),
+        .target(
+            name: "CormacACP",
+            dependencies: [
+                "CormacWorkspaceUI",
+                .product(name: "ACP", package: "swift-acp"),
+                .product(name: "ACPModel", package: "swift-acp"),
+                .product(name: "ACPRegistry", package: "swift-acp"),
+            ]
         ),
         .target(
             name: "CormacVimBindings",

@@ -132,7 +132,7 @@ final class CommandRouter {
 
     private func isOpenAction(_ command: ShortcutCommand) -> Bool {
         switch command {
-        case .openWebViewEntry, .openImageEntry, .openFileListEntry:
+        case .openWebViewEntry, .openImageEntry, .openFileListEntry, .openGitDiffEntry, .openCodingAgentEntry:
             return true
         default:
             return false

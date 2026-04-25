@@ -1,4 +1,5 @@
 import AppKit
+import CormacACP
 import CormacAI
 
 /// Singleton settings window. Three tabs (General / Terminal /
@@ -13,6 +14,7 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
         case general
         case terminal
         case ai
+        case agents
         case shortcuts
 
         var label: String {
@@ -20,6 +22,7 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
             case .general: return "General"
             case .terminal: return "Terminal"
             case .ai: return "AI Models"
+            case .agents: return "Coding Agents"
             case .shortcuts: return "Shortcuts"
             }
         }
@@ -29,6 +32,7 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
             case .general: return "gearshape"
             case .terminal: return "terminal"
             case .ai: return "brain"
+            case .agents: return "sparkles.rectangle.stack"
             case .shortcuts: return "keyboard"
             }
         }
@@ -39,6 +43,7 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
     private var generalVC: GeneralSettingsViewController?
     private var terminalVC: TerminalSettingsViewController?
     private var aiVC: AISettingsViewController?
+    private var agentsVC: ACPClientsSettingsViewController?
     private var shortcutsVC: ShortcutsSettingsViewController?
     private var currentVC: NSViewController?
     private var currentTab: Tab = .general
@@ -134,6 +139,9 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
             if aiVC == nil { aiVC = AISettingsViewController(settings: .shared) }
             aiVC?.attentionMessage = pendingAIMessage
             vc = aiVC!
+        case .agents:
+            if agentsVC == nil { agentsVC = ACPClientsSettingsViewController(store: .shared) }
+            vc = agentsVC!
         case .shortcuts:
             if shortcutsVC == nil { shortcutsVC = ShortcutsSettingsViewController() }
             vc = shortcutsVC!

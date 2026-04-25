@@ -1,4 +1,5 @@
 import Foundation
+import CormacACP
 
 enum EntryKind: Codable, Sendable, Equatable {
     case terminal
@@ -6,6 +7,7 @@ enum EntryKind: Codable, Sendable, Equatable {
     case image(URL)
     case fileList(URL)
     case gitDiff(URL)
+    case codingAgent(ACPAgentEntryConfiguration)
 }
 
 struct WorkspaceEntry: Identifiable, Codable, Sendable {
@@ -79,6 +81,15 @@ struct WorkspaceEntry: Identifiable, Codable, Sendable {
             kind: .gitDiff(repositoryURL),
             splitTree: .leaf(UUID()),
             width: 900
+        )
+    }
+
+    static func codingAgent(configuration: ACPAgentEntryConfiguration) -> WorkspaceEntry {
+        WorkspaceEntry(
+            title: configuration.client.name,
+            kind: .codingAgent(configuration),
+            splitTree: .leaf(UUID()),
+            width: 760
         )
     }
 }

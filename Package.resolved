@@ -1,5 +1,5 @@
 {
-  "originHash" : "e25d1dfda82a59d5881da9472df678358bb30bc4ee3fd4fc8f196eadeaf478b1",
+  "originHash" : "494bafb86d7d91e28a3b7b1c87d36118d09b6b87e8b985b75e6e659f291dd3ab",
   "pins" : [
     {
       "identity" : "eventsource",
@@ -26,6 +26,15 @@
       "state" : {
         "branch" : "main",
         "revision" : "694806d49e9932aad4bbf668ed6a0aaa7b93aa1a"
+      }
+    },
+    {
+      "identity" : "swift-acp",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/wiedymi/swift-acp.git",
+      "state" : {
+        "branch" : "main",
+        "revision" : "1324d301ca89926191adfee502dee778a863db9d"
       }
     },
     {

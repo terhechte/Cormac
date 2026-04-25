@@ -328,7 +328,7 @@ final class MinimapTileView: NSView {
                 panes: data.panes,
                 showDigits: data.isActive || data.isPending
             )
-        case .webView, .image, .fileList, .gitDiff:
+        case .webView, .image, .fileList, .gitDiff, .codingAgent:
             let paneID = data.splitTree.firstPaneID
             let info = data.panes[paneID] ?? MinimapTileData.PaneInfo(
                 title: "",
@@ -467,6 +467,7 @@ final class MinimapTileView: NSView {
         case .image: return .systemPurple
         case .fileList: return .systemTeal
         case .gitDiff: return .systemOrange
+        case .codingAgent: return .systemIndigo
         }
     }
 }

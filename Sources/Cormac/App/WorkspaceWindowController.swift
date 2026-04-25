@@ -1,4 +1,5 @@
 import AppKit
+import CormacACP
 import CormacGitDiff
 import Foundation
 import GhosttyKit
@@ -613,6 +614,10 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
         }
     }
 
+    @objc func openCodingAgentEntry(_ sender: Any?) {
+        presentCodingAgentClientPicker()
+    }
+
     @objc func newEntryAtEnd(_ sender: Any?) {
         insertNewTerminalEntry(position: .atEnd)
     }
@@ -1017,6 +1022,96 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
 
         DispatchQueue.main.async { [weak self] in
             self?.activateEntry(newEntry.id, paneID: paneID, in: workspaceID, scroll: true)
+        }
+    }
+
+    func insertNewCodingAgentEntry(client: ACPClientConfiguration, position: InsertPosition = .afterActive) {
+        guard let workspace else { return }
+        let workspaceID = workspace.id
+        let configuration = ACPAgentEntryConfiguration(client: client)
+        var newEntry = WorkspaceEntry.codingAgent(configuration: configuration)
+        newEntry.width = max(AppPreferences.shared.entryDefaultWidth, 760)
+
+        let insertIndex: Int
+        switch position {
+        case .afterActive:
+            if let activeEntryID = workspace.activeEntryID,
+               let index = workspace.entries.firstIndex(where: { $0.id == activeEntryID }) {
+                insertIndex = index + 1
+            } else {
+                insertIndex = workspace.entries.count
+            }
+        case .atEnd:
+            insertIndex = workspace.entries.count
+        }
+
+        store.update(workspaceID) { workspace in
+            workspace.entries.insert(newEntry, at: insertIndex)
+            workspace.activeEntryID = newEntry.id
+        }
+
+        let paneID = newEntry.splitTree.firstPaneID
+        let content = makeCodingAgentContent(configuration: configuration, workspaceID: workspaceID, entryID: newEntry.id)
+        setPaneContent(content, paneID: paneID, in: workspaceID)
+
+        let container = makeContainerView(for: newEntry, workspaceID: workspaceID)
+        setContainer(container, for: newEntry.id, in: workspaceID)
+        container.setTree(newEntry.splitTree)
+        ensureStripView(for: workspaceID).stripContent.addContainer(container, at: insertIndex)
+
+        store.update(workspaceID) { workspace in
+            workspace.activePaneID = paneID
+        }
+
+        refreshIndices(in: workspaceID)
+        syncWorkspacePresentation(for: workspaceID)
+        refreshRunningIndicator(entryID: newEntry.id, in: workspaceID)
+
+        DispatchQueue.main.async { [weak self] in
+            self?.activateEntry(newEntry.id, paneID: paneID, in: workspaceID, scroll: true)
+        }
+    }
+
+    private func presentCodingAgentClientPicker() {
+        let clients = ACPClientStore.shared.clients
+        guard !clients.isEmpty else {
+            SettingsWindowController.shared.present(tab: .agents)
+            return
+        }
+
+        let popup = NSPopUpButton(frame: NSRect(x: 0, y: 0, width: 280, height: 28), pullsDown: false)
+        for client in clients {
+            popup.addItem(withTitle: client.name)
+            popup.lastItem?.representedObject = client.id
+        }
+
+        let alert = NSAlert()
+        alert.messageText = "New coding agent"
+        alert.informativeText = "Choose the ACP client to run in this card."
+        alert.accessoryView = popup
+        alert.addButton(withTitle: "Create")
+        alert.addButton(withTitle: "Settings")
+        alert.addButton(withTitle: "Cancel")
+
+        let handleResponse: (NSApplication.ModalResponse) -> Void = { [weak self] response in
+            MainActor.assumeIsolated {
+                switch response {
+                case .alertFirstButtonReturn:
+                    let index = popup.indexOfSelectedItem
+                    guard clients.indices.contains(index) else { return }
+                    self?.insertNewCodingAgentEntry(client: clients[index])
+                case .alertSecondButtonReturn:
+                    SettingsWindowController.shared.present(tab: .agents)
+                default:
+                    break
+                }
+            }
+        }
+
+        if let window {
+            alert.beginSheetModal(for: window, completionHandler: handleResponse)
+        } else {
+            handleResponse(alert.runModal())
         }
     }
 
@@ -1670,6 +1765,8 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
                         content = makeFileListContent(url: url, workspaceID: workspaceID, entryID: entry.id)
                     case .gitDiff(let url):
                         content = makeGitDiffContent(repositoryURL: url, workspaceID: workspaceID, entryID: entry.id)
+                    case .codingAgent(let configuration):
+                        content = makeCodingAgentContent(configuration: configuration, workspaceID: workspaceID, entryID: entry.id)
                     }
                     setPaneContent(content, paneID: paneID, in: workspaceID)
                 }
@@ -1766,6 +1863,36 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
             self?.activateEntry(entryID, paneID: nil, in: workspaceID, scroll: false)
         }
         return content
+    }
+
+    private func makeCodingAgentContent(
+        configuration: ACPAgentEntryConfiguration,
+        workspaceID: Workspace.ID,
+        entryID: WorkspaceEntry.ID
+    ) -> ACPAgentContent {
+        let workingDirectory = store.workspace(with: workspaceID)?.rootFolder?.path
+            ?? FileManager.default.homeDirectoryForCurrentUser.path
+        let content = ACPAgentContent(configuration: configuration, workingDirectory: workingDirectory)
+        content.onTitleChange = { [weak self] newTitle in
+            self?.handleEntryTitleChange(newTitle, entryID: entryID, in: workspaceID)
+        }
+        content.onBecomeActive = { [weak self] in
+            self?.activateEntry(entryID, paneID: nil, in: workspaceID, scroll: false)
+        }
+        content.onSessionIDChange = { [weak self] sessionID in
+            self?.handleCodingAgentSessionIDChange(sessionID, entryID: entryID, in: workspaceID)
+        }
+        return content
+    }
+
+    private func handleCodingAgentSessionIDChange(_ sessionID: String, entryID: WorkspaceEntry.ID, in workspaceID: Workspace.ID) {
+        store.update(workspaceID) { workspace in
+            guard let index = workspace.entries.firstIndex(where: { $0.id == entryID }) else { return }
+            guard case .codingAgent(var configuration) = workspace.entries[index].kind else { return }
+            guard configuration.sessionID != sessionID else { return }
+            configuration.sessionID = sessionID
+            workspace.entries[index].kind = .codingAgent(configuration)
+        }
     }
 
     private func handleEntryTitleChange(_ newTitle: String, entryID: WorkspaceEntry.ID, in workspaceID: Workspace.ID) {
