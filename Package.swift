@@ -15,6 +15,7 @@ let package = Package(
         .library(name: "CormacGitDiff", targets: ["CormacGitDiff"]),
         .library(name: "CormacWorkspaceUI", targets: ["CormacWorkspaceUI"]),
         .library(name: "CormacACP", targets: ["CormacACP"]),
+        .library(name: "ConversationView", targets: ["ConversationView"]),
     ],
     dependencies: [
         // SharpAI forks used by SwiftLM for native MLX inference.
@@ -24,6 +25,8 @@ let package = Package(
         .package(url: "https://github.com/huggingface/swift-transformers", .upToNextMinor(from: "1.2.0")),
         // Agent Client Protocol runtime and registry support.
         .package(url: "https://github.com/wiedymi/swift-acp.git", branch: "main"),
+        // SwiftUI markdown renderer used by the portable conversation UI.
+        .package(url: "https://github.com/gonzalezreal/swift-markdown-ui", from: "2.0.0"),
     ],
     targets: [
         .executableTarget(
@@ -65,6 +68,12 @@ let package = Package(
                 .product(name: "ACP", package: "swift-acp"),
                 .product(name: "ACPModel", package: "swift-acp"),
                 .product(name: "ACPRegistry", package: "swift-acp"),
+            ]
+        ),
+        .target(
+            name: "ConversationView",
+            dependencies: [
+                .product(name: "MarkdownUI", package: "swift-markdown-ui"),
             ]
         ),
         .target(
