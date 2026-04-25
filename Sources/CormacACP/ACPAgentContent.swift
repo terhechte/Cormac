@@ -52,7 +52,6 @@ public final class ACPAgentContent: NSObject, WorkspaceEntryContent {
 
     public func makeFirstResponder() {
         rootView.window?.makeFirstResponder(composer)
-        onBecomeActive?()
     }
 
     public func willClose() {
