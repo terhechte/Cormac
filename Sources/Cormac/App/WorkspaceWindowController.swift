@@ -4,6 +4,7 @@ import CormacGitDiff
 import CormacVimBindings
 import Foundation
 import GhosttyKit
+import SwiftUI
 
 @MainActor
 final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSMenuItemValidation {
@@ -31,6 +32,7 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
     private var activeVimTargetID: ObjectIdentifier?
     private var visibleVimHelpEntryID: WorkspaceEntry.ID?
     private var preferencesObserverToken: NSObjectProtocol?
+    private var acpClientsObserverToken: NSObjectProtocol?
 
     private let minimapOverlay = MinimapOverlayView()
     private let minimapHoverEdge = MinimapHoverEdgeView()
@@ -97,6 +99,16 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
             }
             MainActor.assumeIsolated {
                 self?.syncVimTargetForActiveCard()
+            }
+        }
+
+        acpClientsObserverToken = NotificationCenter.default.addObserver(
+            forName: ACPClientStore.didChange,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.refreshCodingAgentPickers()
             }
         }
 
@@ -718,7 +730,12 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
     }
 
     @objc func openCodingAgentEntry(_ sender: Any?) {
-        presentCodingAgentClientPicker()
+        guard let client = ACPClientStore.shared.preferredClient else {
+            SettingsWindowController.shared.present(tab: .agents)
+            return
+        }
+        ACPClientStore.shared.selectClient(id: client.id)
+        insertNewCodingAgentEntry(client: client)
     }
 
     @objc func newEntryAtEnd(_ sender: Any?) {
@@ -1130,6 +1147,7 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
 
     func insertNewCodingAgentEntry(client: ACPClientConfiguration, position: InsertPosition = .afterActive) {
         guard let workspace else { return }
+        ACPClientStore.shared.selectClient(id: client.id)
         let workspaceID = workspace.id
         let configuration = ACPAgentEntryConfiguration(client: client)
         var newEntry = WorkspaceEntry.codingAgent(configuration: configuration)
@@ -1172,49 +1190,6 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
 
         DispatchQueue.main.async { [weak self] in
             self?.activateEntry(newEntry.id, paneID: paneID, in: workspaceID, scroll: true)
-        }
-    }
-
-    private func presentCodingAgentClientPicker() {
-        let clients = ACPClientStore.shared.clients
-        guard !clients.isEmpty else {
-            SettingsWindowController.shared.present(tab: .agents)
-            return
-        }
-
-        let popup = NSPopUpButton(frame: NSRect(x: 0, y: 0, width: 280, height: 28), pullsDown: false)
-        for client in clients {
-            popup.addItem(withTitle: client.name)
-            popup.lastItem?.representedObject = client.id
-        }
-
-        let alert = NSAlert()
-        alert.messageText = "New coding agent"
-        alert.informativeText = "Choose the ACP client to run in this card."
-        alert.accessoryView = popup
-        alert.addButton(withTitle: "Create")
-        alert.addButton(withTitle: "Settings")
-        alert.addButton(withTitle: "Cancel")
-
-        let handleResponse: (NSApplication.ModalResponse) -> Void = { [weak self] response in
-            MainActor.assumeIsolated {
-                switch response {
-                case .alertFirstButtonReturn:
-                    let index = popup.indexOfSelectedItem
-                    guard clients.indices.contains(index) else { return }
-                    self?.insertNewCodingAgentEntry(client: clients[index])
-                case .alertSecondButtonReturn:
-                    SettingsWindowController.shared.present(tab: .agents)
-                default:
-                    break
-                }
-            }
-        }
-
-        if let window {
-            alert.beginSheetModal(for: window, completionHandler: handleResponse)
-        } else {
-            handleResponse(alert.runModal())
         }
     }
 
@@ -2316,8 +2291,262 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
         container.onHistoryRequest = { [weak self] in
             self?.showHistory(for: entry.id, in: workspaceID)
         }
+        container.onCodingAgentPickerSelection = { [weak self] selection in
+            switch selection {
+            case .client(let clientID):
+                self?.switchCodingAgentClient(entryID: entry.id, in: workspaceID, to: clientID)
+            case .manage:
+                SettingsWindowController.shared.present(tab: .agents)
+            }
+        }
+        container.onCodingAgentPastConversationsRequest = { [weak self] in
+            self?.presentPastCodingAgentConversations(entryID: entry.id, in: workspaceID)
+        }
+        configureCodingAgentPicker(for: entry, in: workspaceID, container: container)
 
         return container
+    }
+
+    private func refreshCodingAgentPickers() {
+        for workspace in store.workspaces {
+            for entry in workspace.entries {
+                guard let container = containersByWorkspace[workspace.id]?[entry.id] else { continue }
+                configureCodingAgentPicker(for: entry, in: workspace.id, container: container)
+            }
+        }
+    }
+
+    private func configureCodingAgentPicker(
+        for entry: WorkspaceEntry,
+        in workspaceID: Workspace.ID,
+        container: EntryContainerView
+    ) {
+        guard case .codingAgent(let configuration) = entry.kind else {
+            container.setCodingAgentPicker(items: [], selectedClientID: nil)
+            return
+        }
+
+        var items = ACPClientStore.shared.clients.map {
+            CodingAgentPickerItem(id: $0.id, title: $0.name)
+        }
+        if !items.contains(where: { $0.id == configuration.client.id }) {
+            items.insert(CodingAgentPickerItem(id: configuration.client.id, title: configuration.client.name), at: 0)
+        }
+        container.setCodingAgentPicker(items: items, selectedClientID: configuration.client.id)
+    }
+
+    private func presentPastCodingAgentConversations(entryID: WorkspaceEntry.ID, in workspaceID: Workspace.ID) {
+        guard let workspace = store.workspace(with: workspaceID),
+              let entry = workspace.entry(with: entryID),
+              case .codingAgent(let configuration) = entry.kind else { return }
+
+        let paneID = entry.splitTree.allPaneIDs().first { paneID in
+            paneContentsByWorkspace[workspaceID]?[paneID] is ACPAgentContent
+        } ?? entry.splitTree.firstPaneID
+
+        guard let content = paneContentsByWorkspace[workspaceID]?[paneID] as? ACPAgentContent else { return }
+
+        Task {
+            do {
+                let conversations = try await content.listPastConversations()
+                await MainActor.run {
+                    self.showPastCodingAgentConversationsPicker(
+                        conversations: conversations,
+                        currentSessionID: configuration.sessionID,
+                        clientName: configuration.client.name,
+                        entryID: entryID,
+                        workspaceID: workspaceID
+                    )
+                }
+            } catch {
+                await MainActor.run {
+                    self.showCodingAgentConversationAlert(
+                        title: "Past conversations unavailable",
+                        message: error.localizedDescription
+                    )
+                }
+            }
+        }
+    }
+
+    private func showPastCodingAgentConversationsPicker(
+        conversations: [ACPAgentPastConversation],
+        currentSessionID: String?,
+        clientName: String,
+        entryID: WorkspaceEntry.ID,
+        workspaceID: Workspace.ID
+    ) {
+        guard !conversations.isEmpty else {
+            showCodingAgentConversationAlert(
+                title: "No past conversations",
+                message: "\(clientName) did not return any resumable conversations."
+            )
+            return
+        }
+
+        let picker = ACPPastConversationPickerView(
+            conversations: conversations,
+            currentSessionID: currentSessionID
+        )
+        let alert = NSAlert()
+        alert.messageText = "Resume \(clientName) conversation"
+        alert.informativeText = "Choose a previous ACP session to load into this card."
+        alert.accessoryView = picker.view
+        alert.addButton(withTitle: "Resume")
+        alert.addButton(withTitle: "Cancel")
+
+        let handleResponse: (NSApplication.ModalResponse) -> Void = { [weak self] response in
+            guard response == .alertFirstButtonReturn,
+                  let conversation = picker.selectedConversation else { return }
+            MainActor.assumeIsolated {
+                self?.resumeCodingAgentConversation(
+                    conversation,
+                    entryID: entryID,
+                    in: workspaceID
+                )
+            }
+        }
+
+        if let window {
+            alert.beginSheetModal(for: window, completionHandler: handleResponse)
+        } else {
+            handleResponse(alert.runModal())
+        }
+    }
+
+    private func showCodingAgentConversationAlert(title: String, message: String) {
+        let alert = NSAlert()
+        alert.messageText = title
+        alert.informativeText = message
+        alert.addButton(withTitle: "OK")
+        if let window {
+            alert.beginSheetModal(for: window)
+        } else {
+            alert.runModal()
+        }
+    }
+
+    private func resumeCodingAgentConversation(
+        _ conversation: ACPAgentPastConversation,
+        entryID: WorkspaceEntry.ID,
+        in workspaceID: Workspace.ID
+    ) {
+        guard let workspace = store.workspace(with: workspaceID),
+              let entry = workspace.entry(with: entryID),
+              case .codingAgent(let currentConfiguration) = entry.kind else {
+            return
+        }
+
+        guard currentConfiguration.sessionID != conversation.sessionID else { return }
+
+        let replacementPaneIDs: [PaneID] = {
+            let agentPaneIDs = entry.splitTree.allPaneIDs().filter { paneID in
+                paneContentsByWorkspace[workspaceID]?[paneID] is ACPAgentContent
+            }
+            return agentPaneIDs.isEmpty ? [entry.splitTree.firstPaneID] : agentPaneIDs
+        }()
+        let newConfiguration = ACPAgentEntryConfiguration(
+            client: currentConfiguration.client,
+            sessionID: conversation.sessionID
+        )
+        let title = conversation.title
+
+        store.update(workspaceID) { workspace in
+            guard let index = workspace.entries.firstIndex(where: { $0.id == entryID }) else { return }
+            workspace.entries[index].title = title
+            workspace.entries[index].kind = .codingAgent(newConfiguration)
+            workspace.activeEntryID = entryID
+            if workspace.activePaneID == nil {
+                workspace.activePaneID = replacementPaneIDs.first
+            }
+        }
+
+        for paneID in replacementPaneIDs {
+            removePaneContent(paneID, in: workspaceID)?.willClose()
+            let content = makeCodingAgentContent(
+                configuration: newConfiguration,
+                workspaceID: workspaceID,
+                entryID: entryID
+            )
+            setPaneContent(content, paneID: paneID, in: workspaceID)
+        }
+
+        if let updatedEntry = store.workspace(with: workspaceID)?.entry(with: entryID),
+           let container = containersByWorkspace[workspaceID]?[entryID] {
+            container.updateTitle(title)
+            configureCodingAgentPicker(for: updatedEntry, in: workspaceID, container: container)
+            container.setTree(updatedEntry.splitTree)
+        }
+        refreshRunningIndicator(entryID: entryID, in: workspaceID)
+        refreshMaximizedOverlayIfNeeded()
+        updateWindowTitleForActiveEntry()
+
+        if let paneID = replacementPaneIDs.first {
+            DispatchQueue.main.async { [weak self] in
+                self?.activateEntry(entryID, paneID: paneID, in: workspaceID, scroll: false)
+            }
+        }
+    }
+
+    private func switchCodingAgentClient(entryID: WorkspaceEntry.ID, in workspaceID: Workspace.ID, to clientID: ACPClientConfiguration.ID) {
+        guard let client = ACPClientStore.shared.client(id: clientID),
+              let workspace = store.workspace(with: workspaceID),
+              let entry = workspace.entry(with: entryID),
+              case .codingAgent(let currentConfiguration) = entry.kind else {
+            return
+        }
+
+        ACPClientStore.shared.selectClient(id: clientID)
+        guard currentConfiguration.client.id != clientID else {
+            if let container = containersByWorkspace[workspaceID]?[entryID] {
+                configureCodingAgentPicker(for: entry, in: workspaceID, container: container)
+            }
+            return
+        }
+
+        let replacementPaneIDs: [PaneID] = {
+            let agentPaneIDs = entry.splitTree.allPaneIDs().filter { paneID in
+                paneContentsByWorkspace[workspaceID]?[paneID] is ACPAgentContent
+            }
+            return agentPaneIDs.isEmpty ? [entry.splitTree.firstPaneID] : agentPaneIDs
+        }()
+        let newConfiguration = ACPAgentEntryConfiguration(client: client)
+
+        store.update(workspaceID) { workspace in
+            guard let index = workspace.entries.firstIndex(where: { $0.id == entryID }) else { return }
+            workspace.entries[index].title = client.name
+            workspace.entries[index].kind = .codingAgent(newConfiguration)
+            workspace.activeEntryID = entryID
+            if workspace.activePaneID == nil {
+                workspace.activePaneID = replacementPaneIDs.first
+            }
+        }
+
+        for paneID in replacementPaneIDs {
+            removePaneContent(paneID, in: workspaceID)?.willClose()
+            let content = makeCodingAgentContent(
+                configuration: newConfiguration,
+                workspaceID: workspaceID,
+                entryID: entryID
+            )
+            setPaneContent(content, paneID: paneID, in: workspaceID)
+        }
+
+        if let updatedEntry = store.workspace(with: workspaceID)?.entry(with: entryID),
+           let container = containersByWorkspace[workspaceID]?[entryID] {
+            container.updateTitle(client.name)
+            configureCodingAgentPicker(for: updatedEntry, in: workspaceID, container: container)
+            container.setTree(updatedEntry.splitTree)
+        }
+        refreshRunningIndicator(entryID: entryID, in: workspaceID)
+        refreshMaximizedOverlayIfNeeded()
+        updateWindowTitleForActiveEntry()
+
+        if let paneID = replacementPaneIDs.first {
+            DispatchQueue.main.async { [weak self] in
+                self?.activateEntry(entryID, paneID: paneID, in: workspaceID, scroll: false)
+            }
+        }
     }
 
     private func entryHasHistory(_ entryID: WorkspaceEntry.ID, in workspaceID: Workspace.ID) -> Bool {
@@ -2744,6 +2973,10 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
         if let preferencesObserverToken {
             NotificationCenter.default.removeObserver(preferencesObserverToken)
             self.preferencesObserverToken = nil
+        }
+        if let acpClientsObserverToken {
+            NotificationCenter.default.removeObserver(acpClientsObserverToken)
+            self.acpClientsObserverToken = nil
         }
         if let storeObserverToken {
             store.removeObserver(storeObserverToken)
@@ -3251,6 +3484,156 @@ final class IndexingIndicatorView: NSView {
             spinner.stopAnimation(nil)
             isHidden = true
         }
+    }
+}
+
+@MainActor
+private final class ACPPastConversationPickerView {
+    let view: NSView
+    private let model: ACPPastConversationPickerModel
+
+    init(conversations: [ACPAgentPastConversation], currentSessionID: String?) {
+        let model = ACPPastConversationPickerModel(
+            conversations: conversations,
+            currentSessionID: currentSessionID
+        )
+        self.model = model
+
+        let hostingView = NSHostingView(
+            rootView: ACPPastConversationListView(model: model)
+        )
+        hostingView.frame = NSRect(x: 0, y: 0, width: 620, height: 360)
+        self.view = hostingView
+    }
+
+    var selectedConversation: ACPAgentPastConversation? {
+        model.selectedConversation
+    }
+}
+
+@MainActor
+private final class ACPPastConversationPickerModel: ObservableObject {
+    let conversations: [ACPAgentPastConversation]
+    let currentSessionID: String?
+    @Published var selectedSessionID: String
+
+    init(conversations: [ACPAgentPastConversation], currentSessionID: String?) {
+        self.conversations = conversations
+        self.currentSessionID = currentSessionID
+        if let currentSessionID,
+           conversations.contains(where: { $0.sessionID == currentSessionID }) {
+            self.selectedSessionID = currentSessionID
+        } else {
+            self.selectedSessionID = conversations.first?.sessionID ?? ""
+        }
+    }
+
+    var selectedConversation: ACPAgentPastConversation? {
+        conversations.first { $0.sessionID == selectedSessionID }
+    }
+}
+
+private struct ACPPastConversationListView: View {
+    @ObservedObject var model: ACPPastConversationPickerModel
+
+    var body: some View {
+        ScrollView {
+            LazyVStack(spacing: 8) {
+                ForEach(model.conversations) { conversation in
+                    Button {
+                        model.selectedSessionID = conversation.sessionID
+                    } label: {
+                        ACPPastConversationRow(
+                            conversation: conversation,
+                            isSelected: conversation.sessionID == model.selectedSessionID,
+                            isCurrent: conversation.sessionID == model.currentSessionID
+                        )
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(12)
+        }
+        .frame(width: 620, height: 360)
+        .background(Color(nsColor: .controlBackgroundColor).opacity(0.55))
+        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .stroke(Color(nsColor: .separatorColor).opacity(0.55), lineWidth: 1)
+        )
+    }
+}
+
+private struct ACPPastConversationRow: View {
+    let conversation: ACPAgentPastConversation
+    let isSelected: Bool
+    let isCurrent: Bool
+
+    var body: some View {
+        HStack(alignment: .center, spacing: 12) {
+            VStack(alignment: .leading, spacing: 5) {
+                HStack(spacing: 8) {
+                    Text("Updated \(Self.formattedDate(conversation.updatedAt))")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+
+                    if isCurrent {
+                        Text("Current")
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(.blue)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 2)
+                            .background(Color.blue.opacity(0.12), in: Capsule())
+                    }
+                }
+
+                Text(conversation.title)
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(.primary)
+                    .lineLimit(2)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+
+            Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
+                .font(.system(size: 16, weight: .semibold))
+                .foregroundStyle(isSelected ? Color.accentColor : Color.secondary.opacity(0.45))
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 11)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            RoundedRectangle(cornerRadius: 9, style: .continuous)
+                .fill(isSelected ? Color.accentColor.opacity(0.12) : Color(nsColor: .controlColor).opacity(0.35))
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 9, style: .continuous)
+                .stroke(isSelected ? Color.accentColor.opacity(0.55) : Color(nsColor: .separatorColor).opacity(0.45), lineWidth: 1)
+        )
+    }
+
+    private static func formattedDate(_ rawValue: String?) -> String {
+        guard let rawValue,
+              !rawValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        else {
+            return "Unknown"
+        }
+
+        if let date = parseDate(rawValue) {
+            return date.formatted(date: .abbreviated, time: .shortened)
+        }
+        return rawValue
+    }
+
+    private static func parseDate(_ rawValue: String) -> Date? {
+        let fractional = ISO8601DateFormatter()
+        fractional.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        if let date = fractional.date(from: rawValue) {
+            return date
+        }
+
+        let standard = ISO8601DateFormatter()
+        standard.formatOptions = [.withInternetDateTime]
+        return standard.date(from: rawValue)
     }
 }
 

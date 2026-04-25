@@ -97,6 +97,10 @@ public final class ACPAgentContent: NSObject, WorkspaceEntryContent {
 
     public func viewportDidChange() {}
 
+    public func listPastConversations() async throws -> [ACPAgentPastConversation] {
+        try await session.listPastConversations()
+    }
+
     private func setupViews() {
         rootView.wantsLayer = true
         rootView.layer?.backgroundColor = NSColor.windowBackgroundColor.cgColor

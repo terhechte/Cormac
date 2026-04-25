@@ -6,11 +6,15 @@ public final class ACPClientStore {
     public static let didChange = Notification.Name("CormacACP.ACPClientStore.didChange")
 
     public private(set) var clients: [ACPClientConfiguration] = []
+    public private(set) var lastSelectedClientID: ACPClientConfiguration.ID?
 
     private let fileURL: URL
+    private let defaults: UserDefaults
+    private static let lastSelectedClientDefaultsKey = "CormacACP.ACPClientStore.lastSelectedClientID"
 
-    public init(fileURL: URL = ACPClientStore.defaultFileURL()) {
+    public init(fileURL: URL = ACPClientStore.defaultFileURL(), defaults: UserDefaults = .standard) {
         self.fileURL = fileURL
+        self.defaults = defaults
         load()
     }
 
@@ -26,21 +30,48 @@ public final class ACPClientStore {
         clients.first { $0.id == id }
     }
 
+    public var preferredClient: ACPClientConfiguration? {
+        if let lastSelectedClientID,
+           let client = client(id: lastSelectedClientID) {
+            return client
+        }
+        return clients.last
+    }
+
+    public func selectClient(id: UUID) {
+        guard client(id: id) != nil else { return }
+        guard lastSelectedClientID != id else { return }
+        lastSelectedClientID = id
+        persistLastSelectedClientID()
+        NotificationCenter.default.post(name: Self.didChange, object: self)
+    }
+
     public func upsert(_ client: ACPClientConfiguration) {
         if let index = clients.firstIndex(where: { $0.id == client.id }) {
             clients[index] = client
         } else {
             clients.append(client)
         }
+        if lastSelectedClientID == nil {
+            lastSelectedClientID = client.id
+            persistLastSelectedClientID()
+        }
         save()
     }
 
     public func remove(id: UUID) {
         clients.removeAll { $0.id == id }
+        if lastSelectedClientID == id {
+            lastSelectedClientID = clients.last?.id
+            persistLastSelectedClientID()
+        }
         save()
     }
 
     private func load() {
+        if let rawID = defaults.string(forKey: Self.lastSelectedClientDefaultsKey) {
+            lastSelectedClientID = UUID(uuidString: rawID)
+        }
         guard FileManager.default.fileExists(atPath: fileURL.path),
               let data = try? Data(contentsOf: fileURL),
               let decoded = try? JSONDecoder().decode([ACPClientConfiguration].self, from: data) else {
@@ -48,6 +79,11 @@ public final class ACPClientStore {
             return
         }
         clients = decoded
+        if let lastSelectedClientID,
+           client(id: lastSelectedClientID) == nil {
+            self.lastSelectedClientID = clients.last?.id
+            persistLastSelectedClientID()
+        }
     }
 
     private func save() {
@@ -63,6 +99,14 @@ public final class ACPClientStore {
             NotificationCenter.default.post(name: Self.didChange, object: self)
         } catch {
             NotificationCenter.default.post(name: Self.didChange, object: self)
+        }
+    }
+
+    private func persistLastSelectedClientID() {
+        if let lastSelectedClientID {
+            defaults.set(lastSelectedClientID.uuidString, forKey: Self.lastSelectedClientDefaultsKey)
+        } else {
+            defaults.removeObject(forKey: Self.lastSelectedClientDefaultsKey)
         }
     }
 }

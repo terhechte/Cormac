@@ -54,6 +54,21 @@ public struct ACPAgentPromptAttachment: Sendable, Hashable {
     }
 }
 
+public struct ACPAgentPastConversation: Identifiable, Hashable, Sendable {
+    public var id: String { sessionID }
+    public var sessionID: String
+    public var title: String
+    public var cwd: String
+    public var updatedAt: String?
+
+    public init(sessionID: String, title: String, cwd: String, updatedAt: String? = nil) {
+        self.sessionID = sessionID
+        self.title = title
+        self.cwd = cwd
+        self.updatedAt = updatedAt
+    }
+}
+
 public enum ACPAgentEvent: Sendable {
     case status(String)
     case userText(String)
@@ -231,6 +246,31 @@ public actor ACPAgentSessionController {
         }
     }
 
+    public func listPastConversations() async throws -> [ACPAgentPastConversation] {
+        await start()
+
+        var conversations: [ACPAgentPastConversation] = []
+        var cursor: String?
+        repeat {
+            let response = try await client.listSessions(cwd: nil, cursor: cursor)
+            conversations.append(contentsOf: response.sessions.map(ACPAgentPastConversation.init(session:)))
+            cursor = response.nextCursor?.nilIfEmpty
+        } while cursor != nil
+
+        return conversations.sorted { lhs, rhs in
+            switch (lhs.updatedAt, rhs.updatedAt) {
+            case let (left?, right?):
+                return left > right
+            case (_?, nil):
+                return true
+            case (nil, _?):
+                return false
+            case (nil, nil):
+                return lhs.title.localizedCaseInsensitiveCompare(rhs.title) == .orderedAscending
+            }
+        }
+    }
+
     public func cancel() async {
         guard let sessionId else { return }
         try? await client.cancelSession(sessionId: sessionId)
@@ -340,6 +380,17 @@ public actor ACPAgentSessionController {
     }
 }
 
+private extension ACPAgentPastConversation {
+    init(session: SessionInfo) {
+        self.init(
+            sessionID: session.sessionId.value,
+            title: session.title?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty ?? "Untitled conversation",
+            cwd: session.cwd,
+            updatedAt: session.updatedAt
+        )
+    }
+}
+
 private actor ACPPermissionBroker {
     private let eventSink: @Sendable (ACPAgentEvent) -> Void
     private var pendingContinuations: [String: CheckedContinuation<String?, Never>] = [:]
@@ -373,6 +424,12 @@ private actor ACPPermissionBroker {
             continuation.resume(returning: nil)
             eventSink(.permissionResolved(id))
         }
+    }
+}
+
+private extension String {
+    var nilIfEmpty: String? {
+        isEmpty ? nil : self
     }
 }
 

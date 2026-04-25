@@ -1,6 +1,16 @@
 import AppKit
 import CormacVimBindings
 
+struct CodingAgentPickerItem: Equatable {
+    var id: UUID
+    var title: String
+}
+
+enum CodingAgentPickerSelection: Equatable {
+    case client(UUID)
+    case manage
+}
+
 /// One card in the scrollable strip: header bar + content region + right-edge
 /// resize handle. Owns the WorkspaceEntryContent for one entry.
 @MainActor
@@ -25,7 +35,10 @@ final class EntryContainerView: NSView {
     private let splitButton = NSButton(title: "▤", target: nil, action: nil)
     private let closeButton = NSButton(title: "✕", target: nil, action: nil)
     private let historyButton = NSButton(title: "⏱", target: nil, action: nil)
+    private let codingAgentPopup = NSPopUpButton(frame: .zero, pullsDown: false)
+    private let codingAgentConversationsButton = NSButton(title: "", target: nil, action: nil)
     private let resizeHandle = EntryResizeHandle(frame: .zero)
+    private var codingAgentClientID: UUID?
     private var isActive = false
     private var isAnyPaneRunning = false
     private var hasHistory = false
@@ -36,6 +49,8 @@ final class EntryContainerView: NSView {
     var onSplitRequest: (() -> Void)?
     var onCloseRequest: (() -> Void)?
     var onHistoryRequest: (() -> Void)?
+    var onCodingAgentPickerSelection: ((CodingAgentPickerSelection) -> Void)?
+    var onCodingAgentPastConversationsRequest: (() -> Void)?
     var onContentTitleChange: ((String) -> Void)?
     var entryWidthProvider: () -> CGFloat = { 0 }
     var guideContainerProvider: () -> NSView? = { nil }
@@ -69,6 +84,31 @@ final class EntryContainerView: NSView {
 
     func updateTitle(_ title: String) {
         headerLabel.stringValue = Self.sanitizedForDisplay(title)
+    }
+
+    func setCodingAgentPicker(items: [CodingAgentPickerItem], selectedClientID: UUID?) {
+        codingAgentClientID = selectedClientID
+        codingAgentPopup.removeAllItems()
+
+        guard !items.isEmpty else {
+            codingAgentPopup.isHidden = true
+            codingAgentConversationsButton.isHidden = true
+            needsLayout = true
+            return
+        }
+
+        codingAgentPopup.isHidden = false
+        codingAgentConversationsButton.isHidden = false
+        for item in items {
+            codingAgentPopup.addItem(withTitle: item.title)
+            codingAgentPopup.lastItem?.representedObject = item.id.uuidString
+        }
+        codingAgentPopup.menu?.addItem(.separator())
+        let manageItem = NSMenuItem(title: "Manage…", action: nil, keyEquivalent: "")
+        manageItem.representedObject = Self.manageCodingAgentsRepresentedObject
+        codingAgentPopup.menu?.addItem(manageItem)
+        selectCodingAgentPopupItem(for: selectedClientID)
+        needsLayout = true
     }
 
     /// Forwards to the shared `String.sanitizedForAppKit` helper. Kept as a
@@ -120,7 +160,7 @@ final class EntryContainerView: NSView {
     override func hitTest(_ point: NSPoint) -> NSView? {
         // Ensure clicks in the header still focus the entry.
         let hit = super.hitTest(point)
-        if hit === self || hit === headerView || hit === headerLabel || hit === indexLabel || hit === kindDot {
+        if hit === self || hit === headerView || hit === headerLabel || hit === indexLabel || hit === kindDot || hit === codingAgentPopup || hit === codingAgentConversationsButton {
             onActivate?()
         }
         return hit
@@ -227,9 +267,13 @@ final class EntryContainerView: NSView {
         configureHeaderButton(historyButton, action: #selector(historyButtonPressed(_:)))
         historyButton.toolTip = "Show last session's scrollback"
         historyButton.isHidden = true
+        configureCodingAgentPopup()
+        configureCodingAgentConversationsButton()
         headerView.addSubview(splitButton)
         headerView.addSubview(closeButton)
         headerView.addSubview(historyButton)
+        headerView.addSubview(codingAgentPopup)
+        headerView.addSubview(codingAgentConversationsButton)
     }
 
     private func setupContent() {
@@ -349,7 +393,34 @@ final class EntryContainerView: NSView {
         }
 
         let labelX = kindDot.frame.maxX + 8
-        let labelRightX = vimModeLabel.isHidden ? indexLabel.frame.minX : vimModeLabel.frame.minX
+        var labelRightX = vimModeLabel.isHidden ? indexLabel.frame.minX : vimModeLabel.frame.minX
+        if codingAgentPopup.isHidden {
+            codingAgentPopup.frame = .zero
+            codingAgentConversationsButton.frame = .zero
+        } else {
+            let buttonSpacing: CGFloat = 4
+            let historyButtonSize = EntryContainerView.headerButtonSize
+            codingAgentConversationsButton.frame = NSRect(
+                x: labelRightX - historyButtonSize.width,
+                y: (headerView.bounds.height - historyButtonSize.height) / 2,
+                width: historyButtonSize.width,
+                height: historyButtonSize.height
+            )
+
+            let popupRightX = codingAgentConversationsButton.frame.minX - buttonSpacing
+            let popupHeight = min(codingAgentPopup.intrinsicContentSize.height, headerView.bounds.height - 4)
+            let preferredWidth = max(96, min(150, codingAgentPopup.intrinsicContentSize.width + 12))
+            let availableWidth = max(0, popupRightX - labelX - 8)
+            let popupWidth = min(preferredWidth, max(72, availableWidth * 0.45))
+            codingAgentPopup.frame = NSRect(
+                x: max(labelX, popupRightX - popupWidth),
+                y: (headerView.bounds.height - popupHeight) / 2,
+                width: min(popupWidth, availableWidth),
+                height: popupHeight
+            )
+            labelRightX = codingAgentPopup.frame.minX
+        }
+
         let labelWidth = labelRightX - labelX - 8
         let labelSize = headerLabel.intrinsicContentSize
         headerLabel.frame = NSRect(
@@ -432,6 +503,75 @@ final class EntryContainerView: NSView {
         button.focusRingType = .none
         button.font = NSFont.systemFont(ofSize: 11, weight: .medium)
         button.contentTintColor = .secondaryLabelColor
+    }
+
+    private static let manageCodingAgentsRepresentedObject = "__manage_coding_agents__"
+
+    private func configureCodingAgentPopup() {
+        codingAgentPopup.target = self
+        codingAgentPopup.action = #selector(codingAgentPopupChanged(_:))
+        codingAgentPopup.controlSize = .small
+        codingAgentPopup.font = NSFont.systemFont(ofSize: 11, weight: .medium)
+        codingAgentPopup.bezelStyle = .texturedRounded
+        codingAgentPopup.focusRingType = .none
+        codingAgentPopup.toolTip = "Change ACP agent"
+        codingAgentPopup.isHidden = true
+    }
+
+    private func configureCodingAgentConversationsButton() {
+        codingAgentConversationsButton.target = self
+        codingAgentConversationsButton.action = #selector(codingAgentConversationsButtonPressed(_:))
+        codingAgentConversationsButton.setButtonType(.momentaryPushIn)
+        codingAgentConversationsButton.bezelStyle = .texturedRounded
+        codingAgentConversationsButton.isBordered = false
+        codingAgentConversationsButton.focusRingType = .none
+        codingAgentConversationsButton.contentTintColor = .secondaryLabelColor
+        codingAgentConversationsButton.toolTip = "Resume past conversation"
+        codingAgentConversationsButton.isHidden = true
+        if let image = NSImage(systemSymbolName: "clock.arrow.circlepath", accessibilityDescription: "Past conversations") {
+            codingAgentConversationsButton.image = image
+            codingAgentConversationsButton.imageScaling = .scaleProportionallyDown
+        } else {
+            codingAgentConversationsButton.title = "◷"
+            codingAgentConversationsButton.font = NSFont.systemFont(ofSize: 12, weight: .medium)
+        }
+    }
+
+    private func selectCodingAgentPopupItem(for clientID: UUID?) {
+        guard let clientID else {
+            codingAgentPopup.selectItem(at: 0)
+            return
+        }
+        let rawID = clientID.uuidString
+        if let item = codingAgentPopup.itemArray.first(where: { ($0.representedObject as? String) == rawID }) {
+            codingAgentPopup.select(item)
+        } else {
+            codingAgentPopup.selectItem(at: 0)
+        }
+    }
+
+    @objc private func codingAgentPopupChanged(_ sender: Any?) {
+        guard let representedObject = codingAgentPopup.selectedItem?.representedObject as? String else {
+            selectCodingAgentPopupItem(for: codingAgentClientID)
+            return
+        }
+
+        if representedObject == Self.manageCodingAgentsRepresentedObject {
+            selectCodingAgentPopupItem(for: codingAgentClientID)
+            onCodingAgentPickerSelection?(.manage)
+            return
+        }
+
+        guard let clientID = UUID(uuidString: representedObject) else {
+            selectCodingAgentPopupItem(for: codingAgentClientID)
+            return
+        }
+        codingAgentClientID = clientID
+        onCodingAgentPickerSelection?(.client(clientID))
+    }
+
+    @objc private func codingAgentConversationsButtonPressed(_ sender: Any?) {
+        onCodingAgentPastConversationsRequest?()
     }
 
     @objc private func splitButtonPressed(_ sender: Any?) {
