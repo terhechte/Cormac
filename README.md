@@ -30,7 +30,7 @@ If you forgot `--recurse-submodules` on the original clone, the command above po
 
 ```bash
 swift build
-swift run
+SHELL=fish swift run Cormac
 ```
 
 3. Create a macOS app bundle with Ghostty resources:
