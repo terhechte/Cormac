@@ -1,0 +1,441 @@
+import AppKit
+import CormacDesignSystem
+
+@main
+@MainActor
+final class DesignSystemPreviewApp: NSObject, NSApplicationDelegate {
+    private var window: NSWindow?
+
+    static func main() {
+        let app = NSApplication.shared
+        let delegate = DesignSystemPreviewApp()
+        app.delegate = delegate
+        app.setActivationPolicy(.regular)
+        app.run()
+    }
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        NSApp.mainMenu = makeMainMenu()
+
+        let visibleFrame = NSScreen.main?.visibleFrame ?? NSRect(x: 0, y: 0, width: 920, height: 760)
+        let windowSize = NSSize(
+            width: min(920, max(640, visibleFrame.width - 96)),
+            height: min(680, max(480, visibleFrame.height - 96))
+        )
+        let window = NSWindow(
+            contentRect: NSRect(origin: .zero, size: windowSize),
+            styleMask: [.titled, .closable, .miniaturizable, .resizable],
+            backing: .buffered,
+            defer: false
+        )
+        window.title = "Cormac Design System"
+        window.minSize = NSSize(width: 640, height: 420)
+        window.center()
+        window.contentView = DesignSystemCatalogView()
+        window.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
+        self.window = window
+    }
+
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
+        true
+    }
+
+    private func makeMainMenu() -> NSMenu {
+        let menu = NSMenu()
+        let appItem = NSMenuItem()
+        let appMenu = NSMenu()
+        appMenu.addItem(
+            withTitle: "Quit Cormac Design System",
+            action: #selector(NSApplication.terminate(_:)),
+            keyEquivalent: "q"
+        )
+        appItem.submenu = appMenu
+        menu.addItem(appItem)
+        return menu
+    }
+}
+
+@MainActor
+private final class DesignSystemCatalogView: NSView {
+    private let scrollView = NSScrollView()
+    private let stackView = NSStackView()
+
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        applyCormacLayer(backgroundColor: CormacDesign.Color.appBackground)
+        setupViews()
+        populateCatalog()
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    private func setupViews() {
+        scrollView.translatesAutoresizingMaskIntoConstraints = false
+        scrollView.drawsBackground = false
+        scrollView.hasVerticalScroller = true
+        scrollView.autohidesScrollers = true
+        addSubview(scrollView)
+
+        stackView.orientation = .vertical
+        stackView.alignment = .leading
+        stackView.spacing = CormacDesign.Spacing.xlarge
+        stackView.edgeInsets = NSEdgeInsets(top: 24, left: 24, bottom: 24, right: 24)
+        stackView.translatesAutoresizingMaskIntoConstraints = false
+
+        let documentView = NSView()
+        documentView.translatesAutoresizingMaskIntoConstraints = false
+        documentView.addSubview(stackView)
+        scrollView.documentView = documentView
+
+        NSLayoutConstraint.activate([
+            scrollView.leadingAnchor.constraint(equalTo: leadingAnchor),
+            scrollView.trailingAnchor.constraint(equalTo: trailingAnchor),
+            scrollView.topAnchor.constraint(equalTo: topAnchor),
+            scrollView.bottomAnchor.constraint(equalTo: bottomAnchor),
+
+            documentView.widthAnchor.constraint(equalTo: scrollView.contentView.widthAnchor),
+
+            stackView.leadingAnchor.constraint(equalTo: documentView.leadingAnchor),
+            stackView.trailingAnchor.constraint(equalTo: documentView.trailingAnchor),
+            stackView.topAnchor.constraint(equalTo: documentView.topAnchor),
+            stackView.bottomAnchor.constraint(equalTo: documentView.bottomAnchor),
+        ])
+    }
+
+    private func populateCatalog() {
+        stackView.addArrangedSubview(makeTitleBlock())
+        stackView.addArrangedSubview(sectionTitle("Colors"))
+
+        let colorGrid = makeWrappingGrid()
+        stackView.addArrangedSubview(colorGrid)
+
+        stackView.addArrangedSubview(sectionTitle("Typography"))
+        CormacLabelStyle.previewCases.forEach { style in
+            stackView.addArrangedSubview(row(name: "CormacLabelStyle.\(style.name)", sample: {
+                let label = NSTextField.cormacLabel("The quick brown fox jumps over 13 panes", style: style.style)
+                label.textColor = .labelColor
+                return label
+            }()))
+        }
+
+        stackView.addArrangedSubview(sectionTitle("Buttons"))
+        CormacButtonStyle.previewCases.forEach { item in
+            stackView.addArrangedSubview(row(name: "CormacButtonStyle.\(item.name)", sample: {
+                NSButton.cormacButton(title: item.title, target: nil, action: nil, style: item.style)
+            }()))
+        }
+
+        stackView.addArrangedSubview(sectionTitle("Inputs"))
+        stackView.addArrangedSubview(row(name: "NSSearchField.applyCormacOverlaySearchStyle", sample: makeSearchField()))
+        stackView.addArrangedSubview(row(name: "NSPopUpButton.applyCormacPopupStyle", sample: makePopup()))
+        stackView.addArrangedSubview(row(name: "CormacSettingsControls.configureIntegerField", sample: makeIntegerControl()))
+        stackView.addArrangedSubview(row(name: "CormacSettingsControls.resetButton", sample: {
+            CormacSettingsControls.resetButton(target: self, action: #selector(noopAction(_:)))
+        }()))
+
+        stackView.addArrangedSubview(sectionTitle("Containers"))
+        stackView.addArrangedSubview(row(name: "CormacToolbarView", sample: makeToolbarSample()))
+        stackView.addArrangedSubview(row(name: "CormacOverlayPanelView", sample: makeOverlayPanelSample()))
+        stackView.addArrangedSubview(row(name: "CormacSeparator.make", sample: CormacSeparator.make(width: 320)))
+        stackView.addArrangedSubview(row(name: "NSView.applyCormacLayer", sample: makeLayerSample()))
+        stackView.addArrangedSubview(row(name: "Status and kind dots", sample: makeDotSample()))
+    }
+
+    private func makeTitleBlock() -> NSView {
+        let title = NSTextField.cormacLabel("Cormac Design System", style: .largeTitle, color: .labelColor)
+        let subtitle = CormacSettingsControls.noteLabel(
+            "A live catalog of the shared AppKit tokens and components exported by CormacDesignSystem.",
+            maxWidth: 720
+        )
+
+        let stack = NSStackView(views: [title, subtitle])
+        stack.orientation = .vertical
+        stack.alignment = .leading
+        stack.spacing = CormacDesign.Spacing.small
+        return stack
+    }
+
+    private func sectionTitle(_ text: String) -> NSView {
+        let label = NSTextField.cormacLabel(text, style: .title, color: .labelColor)
+        label.translatesAutoresizingMaskIntoConstraints = false
+
+        let container = NSView()
+        container.translatesAutoresizingMaskIntoConstraints = false
+        container.addSubview(label)
+        NSLayoutConstraint.activate([
+            label.leadingAnchor.constraint(equalTo: container.leadingAnchor),
+            label.trailingAnchor.constraint(lessThanOrEqualTo: container.trailingAnchor),
+            label.topAnchor.constraint(equalTo: container.topAnchor, constant: 10),
+            label.bottomAnchor.constraint(equalTo: container.bottomAnchor),
+        ])
+        return container
+    }
+
+    private func row(name: String, sample: NSView) -> NSView {
+        let nameLabel = NSTextField.cormacLabel(name, style: .monospaceSmall, color: .secondaryLabelColor)
+        nameLabel.lineBreakMode = .byTruncatingMiddle
+        nameLabel.translatesAutoresizingMaskIntoConstraints = false
+
+        let sampleHost = NSView()
+        sampleHost.translatesAutoresizingMaskIntoConstraints = false
+        sampleHost.applyCormacLayer(
+            backgroundColor: CormacDesign.Color.stripBackground,
+            cornerRadius: CormacDesign.Radius.small,
+            borderColor: CormacDesign.Color.inactiveBorder,
+            borderWidth: 1
+        )
+
+        sample.translatesAutoresizingMaskIntoConstraints = false
+        sampleHost.addSubview(sample)
+
+        let row = NSStackView(views: [nameLabel, sampleHost])
+        row.orientation = .horizontal
+        row.alignment = .centerY
+        row.spacing = CormacDesign.Spacing.xlarge
+        row.distribution = .fill
+        row.translatesAutoresizingMaskIntoConstraints = false
+
+        NSLayoutConstraint.activate([
+            nameLabel.widthAnchor.constraint(equalToConstant: 300),
+            sampleHost.widthAnchor.constraint(greaterThanOrEqualToConstant: 420),
+            sampleHost.heightAnchor.constraint(greaterThanOrEqualToConstant: 48),
+            sample.leadingAnchor.constraint(equalTo: sampleHost.leadingAnchor, constant: 14),
+            sample.trailingAnchor.constraint(lessThanOrEqualTo: sampleHost.trailingAnchor, constant: -14),
+            sample.centerYAnchor.constraint(equalTo: sampleHost.centerYAnchor),
+        ])
+
+        return row
+    }
+
+    private func makeWrappingGrid() -> NSGridView {
+        let grid = NSGridView()
+        grid.translatesAutoresizingMaskIntoConstraints = false
+        grid.rowSpacing = CormacDesign.Spacing.medium
+        grid.columnSpacing = CormacDesign.Spacing.medium
+
+        let samples = colorSamples().map { makeColorSwatch(name: $0.name, color: $0.color) }
+        for chunkStart in stride(from: 0, to: samples.count, by: 3) {
+            let chunk = Array(samples[chunkStart..<min(chunkStart + 3, samples.count)])
+            grid.addRow(with: chunk)
+        }
+        return grid
+    }
+
+    private func makeColorSwatch(name: String, color: NSColor) -> NSView {
+        let swatch = NSView()
+        swatch.translatesAutoresizingMaskIntoConstraints = false
+        swatch.applyCormacLayer(
+            backgroundColor: color,
+            cornerRadius: CormacDesign.Radius.small,
+            borderColor: CormacDesign.Color.elevatedBorder,
+            borderWidth: 1
+        )
+
+        let label = NSTextField.cormacLabel(name, style: .caption, color: .labelColor)
+
+        let stack = NSStackView(views: [swatch, label])
+        stack.orientation = .horizontal
+        stack.alignment = .centerY
+        stack.spacing = CormacDesign.Spacing.medium
+        stack.translatesAutoresizingMaskIntoConstraints = false
+
+        NSLayoutConstraint.activate([
+            swatch.widthAnchor.constraint(equalToConstant: 34),
+            swatch.heightAnchor.constraint(equalToConstant: 24),
+            stack.widthAnchor.constraint(equalToConstant: 260),
+        ])
+        return stack
+    }
+
+    private func makeSearchField() -> NSSearchField {
+        let field = NSSearchField()
+        field.placeholderString = "Search live terminals..."
+        field.stringValue = "command"
+        field.applyCormacOverlaySearchStyle()
+        field.translatesAutoresizingMaskIntoConstraints = false
+        field.widthAnchor.constraint(equalToConstant: 300).isActive = true
+        field.heightAnchor.constraint(equalToConstant: CormacDesign.Size.overlaySearchHeight).isActive = true
+        return field
+    }
+
+    private func makePopup() -> NSPopUpButton {
+        let popup = NSPopUpButton(frame: .zero, pullsDown: false)
+        popup.addItems(withTitles: ["Claude Code", "Codex", "OpenCode"])
+        popup.applyCormacPopupStyle()
+        return popup
+    }
+
+    private func makeIntegerControl() -> NSView {
+        let field = NSTextField()
+        let stepper = NSStepper()
+        CormacSettingsControls.configureIntegerField(
+            field,
+            stepper: stepper,
+            min: 320,
+            max: 1200,
+            increment: 20,
+            value: 640,
+            target: self,
+            action: #selector(noopAction(_:)),
+            width: 70
+        )
+        return CormacSettingsControls.horizontalStack([
+            field,
+            stepper,
+            CormacSettingsControls.unitLabel("pt"),
+        ])
+    }
+
+    private func makeToolbarSample() -> NSView {
+        let toolbar = CormacToolbarView()
+        toolbar.translatesAutoresizingMaskIntoConstraints = false
+
+        let label = NSTextField.cormacLabel("~/Developer/Cormac", style: .captionMedium, color: .secondaryLabelColor)
+        let refresh = NSButton.cormacButton(title: "Refresh", target: nil, action: nil, style: .toolbarCompact)
+        let copy = NSButton.cormacButton(title: "Copy", target: nil, action: nil, style: .toolbarCompact)
+        let stack = NSStackView(views: [label, refresh, copy])
+        stack.orientation = .horizontal
+        stack.alignment = .centerY
+        stack.spacing = CormacDesign.Spacing.medium
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        toolbar.addSubview(stack)
+
+        NSLayoutConstraint.activate([
+            toolbar.widthAnchor.constraint(equalToConstant: 380),
+            toolbar.heightAnchor.constraint(equalToConstant: CormacDesign.Size.toolbarHeight),
+            stack.leadingAnchor.constraint(equalTo: toolbar.leadingAnchor, constant: 10),
+            stack.trailingAnchor.constraint(lessThanOrEqualTo: toolbar.trailingAnchor, constant: -10),
+            stack.centerYAnchor.constraint(equalTo: toolbar.centerYAnchor),
+        ])
+        return toolbar
+    }
+
+    private func makeOverlayPanelSample() -> NSView {
+        let panel = CormacOverlayPanelView(frame: NSRect(x: 0, y: 0, width: 360, height: 112))
+        panel.translatesAutoresizingMaskIntoConstraints = false
+
+        let search = makeSearchField()
+        search.stringValue = ""
+        let result = NSTextField.cormacLabel("Open Command Palette", style: .body, color: .labelColor)
+        let hint = NSTextField.cormacLabel("⌘K", style: .monospaceCaptionMedium, color: .secondaryLabelColor)
+
+        let resultRow = NSStackView(views: [result, hint])
+        resultRow.orientation = .horizontal
+        resultRow.alignment = .centerY
+        resultRow.spacing = CormacDesign.Spacing.medium
+        resultRow.translatesAutoresizingMaskIntoConstraints = false
+
+        panel.addSubview(search)
+        panel.addSubview(resultRow)
+
+        NSLayoutConstraint.activate([
+            panel.widthAnchor.constraint(equalToConstant: 360),
+            panel.heightAnchor.constraint(equalToConstant: 112),
+            search.leadingAnchor.constraint(equalTo: panel.leadingAnchor, constant: 16),
+            search.trailingAnchor.constraint(equalTo: panel.trailingAnchor, constant: -16),
+            search.topAnchor.constraint(equalTo: panel.topAnchor, constant: 14),
+            resultRow.leadingAnchor.constraint(equalTo: search.leadingAnchor),
+            resultRow.trailingAnchor.constraint(lessThanOrEqualTo: search.trailingAnchor),
+            resultRow.topAnchor.constraint(equalTo: search.bottomAnchor, constant: 16),
+        ])
+        return panel
+    }
+
+    private func makeLayerSample() -> NSView {
+        let view = NSView()
+        view.translatesAutoresizingMaskIntoConstraints = false
+        view.applyCormacLayer(
+            backgroundColor: CormacDesign.Color.helpBackground,
+            cornerRadius: CormacDesign.Radius.small,
+            borderColor: CormacDesign.Color.elevatedBorder,
+            borderWidth: 1
+        )
+
+        let label = NSTextField.cormacLabel("Layered surface", style: .captionMedium, color: .labelColor)
+        label.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(label)
+        NSLayoutConstraint.activate([
+            view.widthAnchor.constraint(equalToConstant: 180),
+            view.heightAnchor.constraint(equalToConstant: 44),
+            label.centerXAnchor.constraint(equalTo: view.centerXAnchor),
+            label.centerYAnchor.constraint(equalTo: view.centerYAnchor),
+        ])
+        return view
+    }
+
+    private func makeDotSample() -> NSView {
+        let kindDot = dot(size: CormacDesign.Size.kindDot, color: .systemGreen)
+        let statusDot = dot(size: CormacDesign.Size.statusDot, color: .systemYellow)
+        let label = NSTextField.cormacLabel("kind + status", style: .captionMedium, color: .secondaryLabelColor)
+
+        let stack = NSStackView(views: [kindDot, statusDot, label])
+        stack.orientation = .horizontal
+        stack.alignment = .centerY
+        stack.spacing = CormacDesign.Spacing.medium
+        return stack
+    }
+
+    private func dot(size: CGFloat, color: NSColor) -> NSView {
+        let view = NSView()
+        view.translatesAutoresizingMaskIntoConstraints = false
+        view.applyCormacLayer(backgroundColor: color, cornerRadius: size / 2)
+        NSLayoutConstraint.activate([
+            view.widthAnchor.constraint(equalToConstant: size),
+            view.heightAnchor.constraint(equalToConstant: size),
+        ])
+        return view
+    }
+
+    private func colorSamples() -> [(name: String, color: NSColor)] {
+        [
+            ("appBackground", CormacDesign.Color.appBackground),
+            ("stripBackground", CormacDesign.Color.stripBackground),
+            ("cardBackground", CormacDesign.Color.cardBackground),
+            ("headerBackground", CormacDesign.Color.headerBackground),
+            ("toolbarBackground", CormacDesign.Color.toolbarBackground),
+            ("floatingChromeBackground", CormacDesign.Color.floatingChromeBackground),
+            ("overlayScrim", CormacDesign.Color.overlayScrim),
+            ("activeBorder", CormacDesign.Color.activeBorder),
+            ("inactiveBorder", CormacDesign.Color.inactiveBorder),
+            ("elevatedBorder", CormacDesign.Color.elevatedBorder),
+            ("helpBackground", CormacDesign.Color.helpBackground),
+        ]
+    }
+
+    @objc private func noopAction(_ sender: Any?) {}
+}
+
+private extension CormacLabelStyle {
+    static var previewCases: [(name: String, style: CormacLabelStyle)] {
+        [
+            ("largeTitle", .largeTitle),
+            ("title", .title),
+            ("titleSmall", .titleSmall),
+            ("body", .body),
+            ("bodyMedium", .bodyMedium),
+            ("caption", .caption),
+            ("captionMedium", .captionMedium),
+            ("captionSemibold", .captionSemibold),
+            ("monospaceCaption", .monospaceCaption),
+            ("monospaceSmall", .monospaceSmall),
+            ("monospaceCaptionMedium", .monospaceCaptionMedium),
+            ("monospaceCaptionSemibold", .monospaceCaptionSemibold),
+            ("monospaceBody", .monospaceBody),
+        ]
+    }
+}
+
+private extension CormacButtonStyle {
+    static var previewCases: [(name: String, title: String, style: CormacButtonStyle)] {
+        [
+            ("chrome", "✕", .chrome),
+            ("toolbar", "Reload", .toolbar),
+            ("toolbarCompact", "Split", .toolbarCompact),
+            ("inline", "Reset", .inline),
+            ("largeRounded", "Open Image / PDF", .largeRounded),
+        ]
+    }
+}

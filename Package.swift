@@ -9,6 +9,7 @@ let package = Package(
     ],
     products: [
         .executable(name: "Cormac", targets: ["Cormac"]),
+        .executable(name: "CormacDesignSystemPreview", targets: ["CormacDesignSystemPreview"]),
         .library(name: "CormacVimBindings", targets: ["CormacVimBindings"]),
         .library(name: "GridLinked", targets: ["GridLinked"]),
         .library(name: "CormacAI", targets: ["CormacAI"]),
@@ -55,6 +56,10 @@ let package = Package(
         ),
         .target(
             name: "CormacDesignSystem"
+        ),
+        .executableTarget(
+            name: "CormacDesignSystemPreview",
+            dependencies: ["CormacDesignSystem"]
         ),
         .target(
             name: "CormacGitDiff",
