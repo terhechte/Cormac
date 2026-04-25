@@ -12,10 +12,19 @@ final class AISettingsViewController: NSViewController {
     private let downloader: AIModelDownloading
 
     private let messageLabel = NSTextField(labelWithString: "")
+    private let providerPopup = NSPopUpButton()
+    private let localSection = NSStackView()
+    private let appleSection = NSStackView()
+    private let apiSection = NSStackView()
     private let modelPopup = NSPopUpButton()
     private let repoLabel = NSTextField(labelWithString: "")
     private let storagePathField = NSTextField()
     private let externalPathField = NSTextField()
+    private let apiPresetPopup = NSPopUpButton()
+    private let apiHostField = NSTextField()
+    private let apiKeyField = NSSecureTextField()
+    private let apiModelField = NSTextField()
+    private let apiStatusLabel = NSTextField(labelWithString: "")
     private let statusLabel = NSTextField(labelWithString: "")
     private let progressIndicator = NSProgressIndicator()
     private let downloadButton = NSButton(title: "Download", target: nil, action: nil)
@@ -45,17 +54,38 @@ final class AISettingsViewController: NSViewController {
         root.autoresizingMask = [.width, .height]
         self.view = root
 
+        let scrollView = NSScrollView()
+        scrollView.drawsBackground = false
+        scrollView.hasVerticalScroller = true
+        scrollView.translatesAutoresizingMaskIntoConstraints = false
+        root.addSubview(scrollView)
+
+        let documentView = NSView()
+        documentView.translatesAutoresizingMaskIntoConstraints = false
+        scrollView.documentView = documentView
+
         let stack = NSStackView()
         stack.orientation = .vertical
         stack.alignment = .leading
         stack.spacing = 16
         stack.translatesAutoresizingMaskIntoConstraints = false
-        root.addSubview(stack)
+        documentView.addSubview(stack)
 
         NSLayoutConstraint.activate([
-            stack.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 24),
-            stack.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -24),
-            stack.topAnchor.constraint(equalTo: root.topAnchor, constant: 24)
+            scrollView.leadingAnchor.constraint(equalTo: root.leadingAnchor),
+            scrollView.trailingAnchor.constraint(equalTo: root.trailingAnchor),
+            scrollView.topAnchor.constraint(equalTo: root.topAnchor),
+            scrollView.bottomAnchor.constraint(equalTo: root.bottomAnchor),
+
+            documentView.leadingAnchor.constraint(equalTo: scrollView.contentView.leadingAnchor),
+            documentView.trailingAnchor.constraint(equalTo: scrollView.contentView.trailingAnchor),
+            documentView.topAnchor.constraint(equalTo: scrollView.contentView.topAnchor),
+            documentView.widthAnchor.constraint(equalTo: scrollView.contentView.widthAnchor),
+
+            stack.leadingAnchor.constraint(equalTo: documentView.leadingAnchor, constant: 24),
+            stack.trailingAnchor.constraint(equalTo: documentView.trailingAnchor, constant: -24),
+            stack.topAnchor.constraint(equalTo: documentView.topAnchor, constant: 24),
+            stack.bottomAnchor.constraint(equalTo: documentView.bottomAnchor, constant: -24)
         ])
 
         messageLabel.font = .systemFont(ofSize: 13, weight: .medium)
@@ -65,6 +95,20 @@ final class AISettingsViewController: NSViewController {
         messageLabel.preferredMaxLayoutWidth = 560
         stack.addArrangedSubview(messageLabel)
 
+        providerPopup.target = self
+        providerPopup.action = #selector(providerChanged(_:))
+        for provider in AIModelProvider.allCases {
+            providerPopup.addItem(withTitle: provider.displayName)
+            providerPopup.lastItem?.representedObject = provider.rawValue
+        }
+        let providerRow = NSStackView(views: [makeLabel("Provider:"), providerPopup])
+        providerRow.orientation = .horizontal
+        providerRow.spacing = 8
+        providerRow.alignment = .centerY
+        stack.addArrangedSubview(providerRow)
+
+        stack.addArrangedSubview(makeDivider(width: 560))
+
         modelPopup.target = self
         modelPopup.action = #selector(modelChanged(_:))
         modelPopup.addItem(withTitle: "No model selected")
@@ -73,17 +117,20 @@ final class AISettingsViewController: NSViewController {
             modelPopup.lastItem?.representedObject = model.id
         }
 
+        configureSection(localSection)
+        localSection.addArrangedSubview(makeSectionLabel("Local SwiftLM"))
+
         let modelRow = NSStackView(views: [makeLabel("Model:"), modelPopup])
         modelRow.orientation = .horizontal
         modelRow.spacing = 8
         modelRow.alignment = .centerY
-        stack.addArrangedSubview(modelRow)
+        localSection.addArrangedSubview(modelRow)
 
         repoLabel.font = .systemFont(ofSize: 11)
         repoLabel.textColor = .secondaryLabelColor
-        stack.addArrangedSubview(repoLabel)
+        localSection.addArrangedSubview(repoLabel)
 
-        stack.addArrangedSubview(makeDivider(width: 560))
+        localSection.addArrangedSubview(makeDivider(width: 560))
 
         storagePathField.isEditable = false
         configurePathField(storagePathField, placeholder: "Default model storage")
@@ -96,7 +143,7 @@ final class AISettingsViewController: NSViewController {
         ])
         storageRow.orientation = .horizontal
         storageRow.spacing = 8
-        stack.addArrangedSubview(makeLabeledBlock(title: "Download folder:", content: storageRow))
+        localSection.addArrangedSubview(makeLabeledBlock(title: "Download folder:", content: storageRow))
 
         externalPathField.isEditable = false
         configurePathField(externalPathField, placeholder: "No existing model folder selected")
@@ -109,9 +156,9 @@ final class AISettingsViewController: NSViewController {
         ])
         externalRow.orientation = .horizontal
         externalRow.spacing = 8
-        stack.addArrangedSubview(makeLabeledBlock(title: "Existing model folder:", content: externalRow))
+        localSection.addArrangedSubview(makeLabeledBlock(title: "Existing model folder:", content: externalRow))
 
-        stack.addArrangedSubview(makeDivider(width: 560))
+        localSection.addArrangedSubview(makeDivider(width: 560))
 
         progressIndicator.isIndeterminate = false
         progressIndicator.minValue = 0
@@ -135,14 +182,49 @@ final class AISettingsViewController: NSViewController {
         actionRow.orientation = .horizontal
         actionRow.spacing = 10
         actionRow.alignment = .centerY
-        stack.addArrangedSubview(actionRow)
+        localSection.addArrangedSubview(actionRow)
 
         statusLabel.font = .systemFont(ofSize: 12)
         statusLabel.textColor = .secondaryLabelColor
         statusLabel.maximumNumberOfLines = 3
         statusLabel.lineBreakMode = .byWordWrapping
         statusLabel.preferredMaxLayoutWidth = 560
-        stack.addArrangedSubview(statusLabel)
+        localSection.addArrangedSubview(statusLabel)
+        stack.addArrangedSubview(localSection)
+
+        configureSection(appleSection)
+        appleSection.addArrangedSubview(makeSectionLabel("Apple Foundation Models"))
+        appleSection.addArrangedSubview(makeInfoLabel("Uses the system language model through Apple Intelligence. Availability depends on macOS, hardware eligibility, and Apple Intelligence being enabled."))
+        stack.addArrangedSubview(appleSection)
+
+        configureSection(apiSection)
+        apiSection.addArrangedSubview(makeSectionLabel("OpenAI-compatible API"))
+        apiPresetPopup.target = self
+        apiPresetPopup.action = #selector(apiPresetChanged(_:))
+        for preset in OpenAICompatibleProviderPreset.supported {
+            apiPresetPopup.addItem(withTitle: preset.displayName)
+            apiPresetPopup.lastItem?.representedObject = preset.id
+        }
+
+        apiHostField.delegate = self
+        apiKeyField.delegate = self
+        apiModelField.delegate = self
+        configureTextField(apiHostField, placeholder: "https://api.example.com/v1")
+        configureTextField(apiKeyField, placeholder: "API key")
+        configureTextField(apiModelField, placeholder: "Model name")
+
+        apiSection.addArrangedSubview(makeFormRow(label: "Preset:", content: apiPresetPopup))
+        apiSection.addArrangedSubview(makeLabeledBlock(title: "Host:", content: apiHostField))
+        apiSection.addArrangedSubview(makeLabeledBlock(title: "API key:", content: apiKeyField))
+        apiSection.addArrangedSubview(makeLabeledBlock(title: "Model:", content: apiModelField))
+
+        apiStatusLabel.font = .systemFont(ofSize: 12)
+        apiStatusLabel.textColor = .secondaryLabelColor
+        apiStatusLabel.maximumNumberOfLines = 2
+        apiStatusLabel.lineBreakMode = .byWordWrapping
+        apiStatusLabel.preferredMaxLayoutWidth = 560
+        apiSection.addArrangedSubview(apiStatusLabel)
+        stack.addArrangedSubview(apiSection)
 
         updateAttentionMessage()
         refresh()
@@ -154,6 +236,29 @@ final class AISettingsViewController: NSViewController {
         let label = NSTextField(labelWithString: text)
         label.font = .systemFont(ofSize: 13)
         return label
+    }
+
+    private func makeSectionLabel(_ text: String) -> NSTextField {
+        let label = NSTextField(labelWithString: text)
+        label.font = .systemFont(ofSize: 14, weight: .semibold)
+        return label
+    }
+
+    private func makeInfoLabel(_ text: String) -> NSTextField {
+        let label = NSTextField(labelWithString: text)
+        label.font = .systemFont(ofSize: 12)
+        label.textColor = .secondaryLabelColor
+        label.maximumNumberOfLines = 3
+        label.lineBreakMode = .byWordWrapping
+        label.preferredMaxLayoutWidth = 560
+        return label
+    }
+
+    private func configureSection(_ section: NSStackView) {
+        section.orientation = .vertical
+        section.alignment = .leading
+        section.spacing = 12
+        section.translatesAutoresizingMaskIntoConstraints = false
     }
 
     private func makeDivider(width: CGFloat) -> NSView {
@@ -176,6 +281,17 @@ final class AISettingsViewController: NSViewController {
         field.widthAnchor.constraint(greaterThanOrEqualToConstant: 360).isActive = true
     }
 
+    private func configureTextField(_ field: NSTextField, placeholder: String) {
+        field.placeholderString = placeholder
+        field.isBordered = true
+        field.isBezeled = true
+        field.bezelStyle = .roundedBezel
+        field.drawsBackground = true
+        field.lineBreakMode = .byTruncatingMiddle
+        field.translatesAutoresizingMaskIntoConstraints = false
+        field.widthAnchor.constraint(greaterThanOrEqualToConstant: 360).isActive = true
+    }
+
     private func makeLabeledBlock(title: String, content: NSView) -> NSStackView {
         let label = makeLabel(title)
         let stack = NSStackView(views: [label, content])
@@ -183,6 +299,14 @@ final class AISettingsViewController: NSViewController {
         stack.alignment = .leading
         stack.spacing = 6
         return stack
+    }
+
+    private func makeFormRow(label: String, content: NSView) -> NSStackView {
+        let row = NSStackView(views: [makeLabel(label), content])
+        row.orientation = .horizontal
+        row.alignment = .centerY
+        row.spacing = 8
+        return row
     }
 
     private func selectedModelFromPopup() -> LocalAIModel? {
@@ -200,12 +324,27 @@ final class AISettingsViewController: NSViewController {
     private func refresh() {
         guard isViewLoaded else { return }
 
+        if let index = AIModelProvider.allCases.firstIndex(of: settings.provider) {
+            providerPopup.selectItem(at: index)
+        }
+        localSection.isHidden = settings.provider != .local
+        appleSection.isHidden = settings.provider != .appleFoundation
+        apiSection.isHidden = settings.provider != .openAICompatible
+
         if let selected = settings.selectedModelID,
            let index = LocalAIModel.supported.firstIndex(where: { $0.id == selected }) {
             modelPopup.selectItem(at: index + 1)
         } else {
             modelPopup.selectItem(at: 0)
         }
+
+        if let presetIndex = OpenAICompatibleProviderPreset.supported.firstIndex(where: { $0.id == settings.openAICompatiblePresetID }) {
+            apiPresetPopup.selectItem(at: presetIndex)
+        }
+        apiHostField.stringValue = settings.openAICompatibleBaseURLString
+        apiKeyField.stringValue = settings.openAICompatibleAPIKey
+        apiModelField.stringValue = settings.openAICompatibleModel
+        refreshAPIStatus()
 
         storagePathField.stringValue = settings.modelStorageDirectory.path
         externalPathField.stringValue = settings.externalModelDirectory?.path ?? ""
@@ -229,6 +368,19 @@ final class AISettingsViewController: NSViewController {
             statusLabel.stringValue = "\(model.displayName) is not downloaded yet."
         }
         downloadButton.isEnabled = downloadTask == nil
+    }
+
+    private func refreshAPIStatus() {
+        let host = settings.openAICompatibleBaseURLString.trimmingCharacters(in: .whitespacesAndNewlines)
+        let key = settings.openAICompatibleAPIKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        let model = settings.openAICompatibleModel.trimmingCharacters(in: .whitespacesAndNewlines)
+        if host.isEmpty || key.isEmpty || model.isEmpty {
+            apiStatusLabel.stringValue = "Enter a host, API key, and model before using the command composer."
+        } else if URL(string: host) == nil {
+            apiStatusLabel.stringValue = "Host must be a valid URL."
+        } else {
+            apiStatusLabel.stringValue = "Ready to call \(model) at \(host)."
+        }
     }
 
     private func setDownloading(_ isDownloading: Bool) {
@@ -260,6 +412,19 @@ final class AISettingsViewController: NSViewController {
     @objc private func modelChanged(_ sender: NSPopUpButton) {
         settings.selectedModel = selectedModelFromPopup()
         progressIndicator.doubleValue = 0
+        refresh()
+    }
+
+    @objc private func providerChanged(_ sender: NSPopUpButton) {
+        guard let rawValue = sender.selectedItem?.representedObject as? String,
+              let provider = AIModelProvider(rawValue: rawValue) else { return }
+        settings.provider = provider
+        refresh()
+    }
+
+    @objc private func apiPresetChanged(_ sender: NSPopUpButton) {
+        guard let id = sender.selectedItem?.representedObject as? String else { return }
+        settings.openAICompatiblePresetID = id
         refresh()
     }
 
@@ -319,6 +484,15 @@ final class AISettingsViewController: NSViewController {
         downloadTask = nil
         setDownloading(false)
         statusLabel.stringValue = "Download cancelled."
+    }
+}
+
+extension AISettingsViewController: NSTextFieldDelegate {
+    func controlTextDidEndEditing(_ obj: Notification) {
+        settings.openAICompatibleBaseURLString = apiHostField.stringValue
+        settings.openAICompatibleAPIKey = apiKeyField.stringValue
+        settings.openAICompatibleModel = apiModelField.stringValue
+        refreshAPIStatus()
     }
 }
 

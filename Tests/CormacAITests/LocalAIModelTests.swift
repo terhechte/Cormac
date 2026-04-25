@@ -107,6 +107,41 @@ final class LocalAIModelTests: XCTestCase {
         XCTAssertEqual(suggestion.command, "ffmpeg -i input.mp4 output.avi")
     }
 
+    @MainActor
+    func testSettingsDefaultToLocalProvider() {
+        let settings = LocalAIModelSettings(defaults: makeDefaults())
+
+        XCTAssertEqual(settings.provider, .local)
+        XCTAssertNil(settings.resolvedConfiguration())
+    }
+
+    @MainActor
+    func testOpenAICompatiblePresetSeedsHostAndModel() throws {
+        let settings = LocalAIModelSettings(defaults: makeDefaults())
+
+        settings.provider = .openAICompatible
+        settings.openAICompatiblePresetID = "openrouter"
+        settings.openAICompatibleAPIKey = "test-key"
+
+        let configuration = try XCTUnwrap(settings.resolvedConfiguration())
+        guard case .openAICompatible(let openAIConfiguration) = configuration else {
+            return XCTFail("Expected OpenAI-compatible configuration.")
+        }
+        XCTAssertEqual(openAIConfiguration.baseURL.absoluteString, "https://openrouter.ai/api/v1")
+        XCTAssertEqual(openAIConfiguration.apiKey, "test-key")
+        XCTAssertEqual(openAIConfiguration.model, "openai/gpt-4.1-mini")
+    }
+
+    @MainActor
+    func testOpenAICompatibleConfigurationRequiresCompleteSettings() {
+        let settings = LocalAIModelSettings(defaults: makeDefaults())
+
+        settings.provider = .openAICompatible
+        settings.openAICompatiblePresetID = "openai"
+
+        XCTAssertNil(settings.resolvedConfiguration())
+    }
+
     private func makeDefaults() -> UserDefaults {
         let suiteName = "CormacAITests.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suiteName)!

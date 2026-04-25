@@ -176,7 +176,7 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
     }
 
     func showTerminalCommandComposer() {
-        guard let location = LocalAIFeatureGate.requireConfiguredModel(featureName: "Command Composer") else {
+        guard let configuration = LocalAIFeatureGate.requireConfiguredModel(featureName: "Command Composer") else {
             return
         }
         guard let terminal = activeTerminalContent() else {
@@ -187,7 +187,7 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
         let context = terminal.surfaceView.readFullScreenText() ?? ""
         commandComposer.show(
             attachedTo: terminal.surfaceView,
-            modelLocation: location,
+            modelConfiguration: configuration,
             terminalContext: context,
             baseDirectory: workspace?.rootFolder ?? terminal.surfaceView.configuredWorkingDirectoryURL
         ) { [weak terminal] command in
