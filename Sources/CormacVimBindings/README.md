@@ -1,0 +1,123 @@
+# CormacVimBindings
+
+`CormacVimBindings` is a deterministic vim-style input engine for Cormac cards.
+It owns modal state and key parsing, while each card owns the meaning of a
+command.
+
+The default mode is `.insert`, so adopting the engine should not change a card's
+current behavior until the host maps a non-Escape shortcut to
+`VimKeyStroke.modeToggle`.
+
+## Concepts
+
+- `VimEngine` stores mode, pending counts, and pending prefixes such as `g`.
+- `VimKeyStroke` is a neutral key representation. AppKit code should translate
+  `NSEvent` into this type.
+- `VimCommand` is semantic, for example `.move(.down, count: 5)` or
+  `.copySelection`.
+- `VimCapabilities` lets a card advertise only the commands that make sense.
+  Unsupported commands are deterministic no-ops.
+- `VimCommandHandling` is the protocol a card or card adapter implements.
+
+## Adding Vim Bindings To A Card
+
+1. Import the module from the app target:
+
+   ```swift
+   import CormacVimBindings
+   ```
+
+2. Add a handler to the card, or make the card conform directly:
+
+   ```swift
+   @MainActor
+   final class FileListVimHandler: VimCommandHandling {
+       var vimCapabilities: VimCapabilities {
+           [
+               .verticalNavigation,
+               .boundaryNavigation,
+               .activation,
+               .visualSelection,
+               .clipboard,
+               .deletion,
+               .paste,
+           ]
+       }
+
+       func handleVimCommand(
+           _ command: VimCommand,
+           context: VimCommandContext
+       ) -> VimCommandHandlingResult {
+           switch command {
+           case .move(.down, let count):
+               // Move the table selection down by `count`.
+               return .handled
+           case .enterVisualMode:
+               // Capture the current row as the visual anchor.
+               return .handled
+           case .copySelection:
+               // Write selected file URLs to NSPasteboard.
+               return .handled
+           default:
+               return .ignored
+           }
+       }
+
+       func vimModeDidChange(to mode: VimMode) {
+           // Update any card chrome, such as NORMAL / VISUAL badges.
+       }
+   }
+   ```
+
+3. Keep one `VimEngine` at the window/controller layer. Before normal event
+   dispatch, translate the key event and call:
+
+   ```swift
+   let result = vimEngine.handle(keyStroke, target: cardVimHandler)
+   if result.disposition != .passedThrough {
+       return true
+   }
+   ```
+
+4. Map the user's modal shortcut to `.modeToggle`. Do not use Escape for this
+   shortcut. In insert mode every other key returns `.passedThrough`.
+
+5. Reset the engine to `.insert` when focus moves to a different card:
+
+   ```swift
+   vimEngine.reset(to: .insert, notifying: cardVimHandler)
+   ```
+
+## Suggested Card Capabilities
+
+Web browser:
+
+- `.verticalNavigation`
+- `.horizontalNavigation`
+- `.boundaryNavigation`
+- `.pageNavigation`
+
+File browser:
+
+- `.verticalNavigation`
+- `.boundaryNavigation`
+- `.activation`
+- `.visualSelection`
+- `.clipboard`
+- `.deletion`
+- `.paste`
+
+Terminal cards should not opt into this engine.
+
+## Deterministic Testing
+
+Tests should construct a before state, feed an explicit list of `VimKeyStroke`
+values, and assert the final state. Counts and modal prefixes are engine state,
+not card state, which keeps card tests small:
+
+```swift
+let engine = VimEngine()
+let card = RecordingCard(state: before)
+engine.handle([.modeToggle] + VimKeyStroke.characters("5j"), target: card)
+XCTAssertEqual(card.state, expected)
+```

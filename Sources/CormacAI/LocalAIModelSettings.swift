@@ -8,15 +8,34 @@ public final class LocalAIModelSettings {
     public nonisolated static let changedKeyInfoKey = "changedKey"
 
     public enum Key: String {
+        case provider = "Cormac.ai.provider"
         case selectedModelID = "Cormac.ai.selectedModelID"
         case modelStorageDirectory = "Cormac.ai.modelStorageDirectory"
         case externalModelDirectory = "Cormac.ai.externalModelDirectory"
+        case openAICompatiblePresetID = "Cormac.ai.openAICompatible.presetID"
+        case openAICompatibleBaseURL = "Cormac.ai.openAICompatible.baseURL"
+        case openAICompatibleAPIKey = "Cormac.ai.openAICompatible.apiKey"
+        case openAICompatibleModel = "Cormac.ai.openAICompatible.model"
     }
 
     private let defaults: UserDefaults
 
     public init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
+    }
+
+    public var provider: AIModelProvider {
+        get {
+            guard let rawValue = defaults.string(forKey: Key.provider.rawValue),
+                  let provider = AIModelProvider(rawValue: rawValue) else {
+                return .local
+            }
+            return provider
+        }
+        set {
+            defaults.set(newValue.rawValue, forKey: Key.provider.rawValue)
+            post(.provider)
+        }
     }
 
     public var selectedModelID: String? {
@@ -72,6 +91,74 @@ public final class LocalAIModelSettings {
         }
     }
 
+    public var openAICompatiblePresetID: String {
+        get {
+            let id = defaults.string(forKey: Key.openAICompatiblePresetID.rawValue)
+            return OpenAICompatibleProviderPreset.preset(id: id)?.id
+                ?? OpenAICompatibleProviderPreset.supported.first?.id
+                ?? "custom"
+        }
+        set {
+            let preset = OpenAICompatibleProviderPreset.preset(id: newValue)
+                ?? OpenAICompatibleProviderPreset.supported.first { $0.id == "custom" }
+            defaults.set(preset?.id ?? newValue, forKey: Key.openAICompatiblePresetID.rawValue)
+            if let preset, preset.id != "custom" {
+                defaults.set(preset.baseURL, forKey: Key.openAICompatibleBaseURL.rawValue)
+                defaults.set(preset.defaultModel, forKey: Key.openAICompatibleModel.rawValue)
+            }
+            post(.openAICompatiblePresetID)
+        }
+    }
+
+    public var openAICompatibleBaseURLString: String {
+        get {
+            let stored = defaults.string(forKey: Key.openAICompatibleBaseURL.rawValue) ?? ""
+            if !stored.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                return stored
+            }
+            return OpenAICompatibleProviderPreset.preset(id: openAICompatiblePresetID)?.baseURL ?? ""
+        }
+        set {
+            defaults.set(newValue.trimmingCharacters(in: .whitespacesAndNewlines), forKey: Key.openAICompatibleBaseURL.rawValue)
+            post(.openAICompatibleBaseURL)
+        }
+    }
+
+    public var openAICompatibleAPIKey: String {
+        get { defaults.string(forKey: Key.openAICompatibleAPIKey.rawValue) ?? "" }
+        set {
+            defaults.set(newValue.trimmingCharacters(in: .whitespacesAndNewlines), forKey: Key.openAICompatibleAPIKey.rawValue)
+            post(.openAICompatibleAPIKey)
+        }
+    }
+
+    public var openAICompatibleModel: String {
+        get {
+            let stored = defaults.string(forKey: Key.openAICompatibleModel.rawValue) ?? ""
+            if !stored.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                return stored
+            }
+            return OpenAICompatibleProviderPreset.preset(id: openAICompatiblePresetID)?.defaultModel ?? ""
+        }
+        set {
+            defaults.set(newValue.trimmingCharacters(in: .whitespacesAndNewlines), forKey: Key.openAICompatibleModel.rawValue)
+            post(.openAICompatibleModel)
+        }
+    }
+
+    public var openAICompatibleConfiguration: OpenAICompatibleConfiguration? {
+        let baseURLString = openAICompatibleBaseURLString.trimmingCharacters(in: .whitespacesAndNewlines)
+        let apiKey = openAICompatibleAPIKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        let model = openAICompatibleModel.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !baseURLString.isEmpty,
+              !apiKey.isEmpty,
+              !model.isEmpty,
+              let baseURL = URL(string: baseURLString) else {
+            return nil
+        }
+        return OpenAICompatibleConfiguration(baseURL: baseURL, apiKey: apiKey, model: model)
+    }
+
     public func resetModelStorageDirectory() {
         defaults.removeObject(forKey: Key.modelStorageDirectory.rawValue)
         post(.modelStorageDirectory)
@@ -80,6 +167,26 @@ public final class LocalAIModelSettings {
     public func clearExternalModelDirectory() {
         defaults.removeObject(forKey: Key.externalModelDirectory.rawValue)
         post(.externalModelDirectory)
+    }
+
+    public func resolvedConfiguration() -> AIModelConfiguration? {
+        switch provider {
+        case .local:
+            guard let model = selectedModel,
+                  let location = LocalAIModelResolver().resolvedLocation(
+                      for: model,
+                      modelStorageDirectory: modelStorageDirectory,
+                      externalModelDirectory: externalModelDirectory
+                  ) else {
+                return nil
+            }
+            return .local(location)
+        case .appleFoundation:
+            return .appleFoundation
+        case .openAICompatible:
+            guard let configuration = openAICompatibleConfiguration else { return nil }
+            return .openAICompatible(configuration)
+        }
     }
 
     public static func defaultModelStorageDirectory() -> URL {
@@ -98,4 +205,3 @@ public final class LocalAIModelSettings {
         )
     }
 }
-
