@@ -112,7 +112,8 @@ final class MinimapOverlayView: NSView {
         ])
     }
 
-    func update(_ tiles: [MinimapTileData]) {
+    func update(_ tiles: [MinimapTileData], hasWorkspaceAttention: Bool = false) {
+        updateWorkspaceAttentionAppearance(hasWorkspaceAttention)
         var newTiles: [WorkspaceEntry.ID: MinimapTileView] = [:]
         var ordered: [MinimapTileView] = []
         for data in tiles {
@@ -137,6 +138,16 @@ final class MinimapOverlayView: NSView {
         }
 
         tileViews = newTiles
+    }
+
+    private func updateWorkspaceAttentionAppearance(_ hasAttention: Bool) {
+        if hasAttention {
+            layer?.borderWidth = CormacDesign.AgentAttention.minimapWorkspaceBorderWidth
+            layer?.borderColor = CormacDesign.Color.agentAttentionBorder.cgColor
+        } else {
+            layer?.borderWidth = 1
+            layer?.borderColor = NSColor.white.withAlphaComponent(0.06).cgColor
+        }
     }
 
     override func updateTrackingAreas() {
@@ -204,6 +215,8 @@ struct MinimapTileData {
     /// now waiting for a pane digit. Distinct from `isActive`, which
     /// tracks the workspace's currently-focused entry.
     let isPending: Bool
+    /// True when any agent attention event currently targets this entry.
+    let hasAgentAttention: Bool
 
     struct PaneInfo {
         let title: String
@@ -215,6 +228,8 @@ struct MinimapTileData {
         /// its entry. Used to brighten the pane title so you can see
         /// which one your keystrokes would hit if you re-entered the card.
         let isActivePane: Bool
+        /// True when an agent attention event targets this exact pane.
+        let hasAgentAttention: Bool
     }
 }
 
@@ -230,6 +245,7 @@ final class MinimapTileView: NSView {
     private let letterLabel = NSTextField(labelWithString: "·")
     private var isActive = false
     private var isPending = false
+    private var hasAgentAttention = false
     private var hasLetter = false
 
     var onClick: (() -> Void)?
@@ -336,7 +352,8 @@ final class MinimapTileView: NSView {
                 title: "",
                 isAlive: false,
                 digit: nil,
-                isActivePane: true
+                isActivePane: true,
+                hasAgentAttention: data.hasAgentAttention
             )
             body = PaneLabelView(info: info, stylesCommand: false)
         }
@@ -351,6 +368,9 @@ final class MinimapTileView: NSView {
 
         isActive = data.isActive
         isPending = data.isPending
+        let hasPaneAttention = data.panes.values.contains { $0.hasAgentAttention }
+        hasAgentAttention = data.hasAgentAttention
+            && (data.splitTree.allPaneIDs().count <= 1 || !hasPaneAttention)
         updateActiveAppearance()
     }
 
@@ -367,13 +387,15 @@ final class MinimapTileView: NSView {
                 title: "",
                 isAlive: false,
                 digit: nil,
-                isActivePane: false
+                isActivePane: false,
+                hasAgentAttention: false
             )
             let effectiveInfo = MinimapTileData.PaneInfo(
                 title: info.title,
                 isAlive: info.isAlive,
                 digit: showDigits ? info.digit : nil,
-                isActivePane: info.isActivePane
+                isActivePane: info.isActivePane,
+                hasAgentAttention: info.hasAgentAttention
             )
             return PaneLabelView(info: effectiveInfo, stylesCommand: true)
         case .split(let axis, let children):
@@ -429,7 +451,12 @@ final class MinimapTileView: NSView {
     }
 
     private func updateActiveAppearance() {
-        if isPending {
+        if hasAgentAttention {
+            cardBody.layer?.borderColor = CormacDesign.Color.agentAttentionBorder.cgColor
+            cardBody.layer?.borderWidth = CormacDesign.AgentAttention.cardBorderWidth
+            letterLabel.textColor = CormacDesign.Color.agentAttentionIcon
+            letterPill.layer?.borderColor = CormacDesign.Color.agentAttentionBorder.withAlphaComponent(0.65).cgColor
+        } else if isPending {
             cardBody.layer?.borderColor = Self.pendingBorderColor.cgColor
             cardBody.layer?.borderWidth = 2
             letterLabel.textColor = Self.pendingBorderColor
@@ -518,6 +545,15 @@ private final class PaneLabelView: NSView {
     init(info: MinimapTileData.PaneInfo, stylesCommand: Bool) {
         super.init(frame: .zero)
         wantsLayer = true
+
+        if info.hasAgentAttention {
+            applyCormacLayer(
+                backgroundColor: CormacDesign.Color.agentAttentionPaneBackground,
+                cornerRadius: CormacDesign.Radius.small,
+                borderColor: CormacDesign.Color.agentAttentionBorder,
+                borderWidth: CormacDesign.AgentAttention.paneBorderWidth
+            )
+        }
 
         titleLabel.applyCormacLabelStyle(.monospaceCaption)
         titleLabel.lineBreakMode = .byTruncatingTail

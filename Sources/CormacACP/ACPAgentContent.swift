@@ -13,6 +13,7 @@ public final class ACPAgentContent: NSObject, WorkspaceEntryContent {
     public var onTitleChange: ((String) -> Void)?
     public var onBecomeActive: (() -> Void)?
     public var onSessionIDChange: ((String) -> Void)?
+    public var onPermissionRequest: ((ACPAgentPermissionRequest) -> Void)?
 
     private let configuration: ACPAgentEntryConfiguration
     private let workingDirectory: String
@@ -484,6 +485,7 @@ public final class ACPAgentContent: NSObject, WorkspaceEntryContent {
 
     private func presentPermissionRequest(_ request: ACPAgentPermissionRequest) {
         pendingPermissions[request.id] = request
+        onPermissionRequest?(request)
         let allowOnce = allowOption(in: request, preferSession: false)
         let allowSession = allowOption(in: request, preferSession: true)
         store.state.pendingApproval = ConversationApprovalRequest(

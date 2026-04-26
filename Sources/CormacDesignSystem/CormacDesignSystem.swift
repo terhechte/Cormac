@@ -124,6 +124,24 @@ public enum CormacDesign {
             .systemCyan
         }
 
+        // MARK: - Agent attention
+
+        public static var agentAttentionBorder: NSColor {
+            NSColor(calibratedRed: 0.28, green: 0.64, blue: 1.0, alpha: 1.0)
+        }
+
+        public static var agentAttentionBackground: NSColor {
+            agentAttentionBorder.withAlphaComponent(0.18)
+        }
+
+        public static var agentAttentionPaneBackground: NSColor {
+            agentAttentionBorder.withAlphaComponent(0.14)
+        }
+
+        public static var agentAttentionIcon: NSColor {
+            NSColor(calibratedRed: 0.62, green: 0.84, blue: 1.0, alpha: 1.0)
+        }
+
         // MARK: - Status / running indicators
 
         public static var runningIndicator: NSColor {
@@ -216,6 +234,15 @@ public enum CormacDesign {
         public static let minimapKindBarHeight: CGFloat = 3
         public static let letterPillHeight: CGFloat = 18
         public static let letterPillMinWidth: CGFloat = 22
+    }
+
+    public enum AgentAttention {
+        public static let workspaceTabIconSymbolName = "bell.badge.fill"
+        public static let workspaceTabIconSize = NSSize(width: 13, height: 13)
+        public static let workspaceTabBorderWidth: CGFloat = 1
+        public static let cardBorderWidth: CGFloat = 2
+        public static let paneBorderWidth: CGFloat = 2
+        public static let minimapWorkspaceBorderWidth: CGFloat = 2
     }
 }
 

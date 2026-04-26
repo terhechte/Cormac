@@ -2,8 +2,7 @@ import AppKit
 import CormacACP
 import CormacAI
 
-/// Singleton settings window. Three tabs (General / Terminal /
-/// Shortcuts) driven by an `NSToolbar`. Opens / focuses on `⌘,`;
+/// Singleton settings window driven by an `NSToolbar`. Opens / focuses on `⌘,`;
 /// closing the window keeps the controller alive so the next open is
 /// cheap and reuses existing form state.
 @MainActor
@@ -14,6 +13,7 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
         case general
         case terminal
         case ai
+        case agentAlerts
         case agents
         case shortcuts
 
@@ -22,6 +22,7 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
             case .general: return "General"
             case .terminal: return "Terminal"
             case .ai: return "AI Models"
+            case .agentAlerts: return "Agent Alerts"
             case .agents: return "Coding Agents"
             case .shortcuts: return "Shortcuts"
             }
@@ -32,6 +33,7 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
             case .general: return "gearshape"
             case .terminal: return "terminal"
             case .ai: return "brain"
+            case .agentAlerts: return "bell.badge"
             case .agents: return "sparkles.rectangle.stack"
             case .shortcuts: return "keyboard"
             }
@@ -43,6 +45,7 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
     private var generalVC: GeneralSettingsViewController?
     private var terminalVC: TerminalSettingsViewController?
     private var aiVC: AISettingsViewController?
+    private var agentAlertsVC: AgentAlertsSettingsViewController?
     private var agentsVC: ACPClientsSettingsViewController?
     private var shortcutsVC: ShortcutsSettingsViewController?
     private var currentVC: NSViewController?
@@ -139,6 +142,9 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
             if aiVC == nil { aiVC = AISettingsViewController(settings: .shared) }
             aiVC?.attentionMessage = pendingAIMessage
             vc = aiVC!
+        case .agentAlerts:
+            if agentAlertsVC == nil { agentAlertsVC = AgentAlertsSettingsViewController() }
+            vc = agentAlertsVC!
         case .agents:
             if agentsVC == nil { agentsVC = ACPClientsSettingsViewController(store: .shared) }
             vc = agentsVC!

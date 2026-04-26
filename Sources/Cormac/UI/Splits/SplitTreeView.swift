@@ -1,4 +1,5 @@
 import AppKit
+import CormacDesignSystem
 
 /// Renders a `SplitTree` recursively: leaves host pane content views, splits
 /// draw draggable dividers. The view preserves pane views across relayouts so
@@ -18,6 +19,8 @@ final class SplitTreeView: NSView {
     var onDividerDrag: ((_ path: [Int], _ dividerIndex: Int, _ delta: CGFloat, _ pairLength: CGFloat) -> Void)?
 
     private(set) var tree: SplitTree = .leaf(UUID())
+    private var highlightedPaneIDs: Set<PaneID> = []
+    private var attentionBorderViews: [PaneID: PaneAttentionBorderView] = [:]
 
     override var isFlipped: Bool { false }
 
@@ -25,6 +28,13 @@ final class SplitTreeView: NSView {
         tree = newTree
         needsLayout = true
         layoutSubtreeIfNeeded()
+        applyLayout()
+    }
+
+    func setHighlightedPaneIDs(_ paneIDs: Set<PaneID>) {
+        guard paneIDs != highlightedPaneIDs else { return }
+        highlightedPaneIDs = paneIDs
+        needsLayout = true
         applyLayout()
     }
 
@@ -39,6 +49,7 @@ final class SplitTreeView: NSView {
         }
 
         let activePaneIDs = Set(tree.allPaneIDs())
+        attentionBorderViews = attentionBorderViews.filter { activePaneIDs.contains($0.key) }
         var touched: Set<ObjectIdentifier> = []
 
         recursiveLayout(tree: tree, path: [], rect: bounds, touched: &touched)
@@ -67,6 +78,16 @@ final class SplitTreeView: NSView {
             view.autoresizingMask = []
             view.frame = rect
             touched.insert(ObjectIdentifier(view))
+            if highlightedPaneIDs.contains(paneID) {
+                let borderView = attentionBorderViews[paneID] ?? PaneAttentionBorderView()
+                attentionBorderViews[paneID] = borderView
+                if borderView.superview !== self {
+                    addSubview(borderView, positioned: .above, relativeTo: view)
+                }
+                borderView.autoresizingMask = []
+                borderView.frame = rect.insetBy(dx: 1, dy: 1)
+                touched.insert(ObjectIdentifier(borderView))
+            }
 
         case .split(let axis, let children):
             let totalRatio = max(children.reduce(0.0) { $0 + $1.ratio }, 0.0001)
@@ -135,5 +156,27 @@ final class SplitTreeView: NSView {
                 }
             }
         }
+    }
+}
+
+@MainActor
+private final class PaneAttentionBorderView: NSView {
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        applyCormacLayer(
+            backgroundColor: .clear,
+            cornerRadius: CormacDesign.Radius.small,
+            borderColor: CormacDesign.Color.agentAttentionBorder,
+            borderWidth: CormacDesign.AgentAttention.paneBorderWidth,
+            masksToBounds: false
+        )
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        nil
     }
 }

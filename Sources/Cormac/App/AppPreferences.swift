@@ -15,6 +15,13 @@ final class AppPreferences {
     nonisolated static let didChange = Notification.Name("Cormac.AppPreferences.didChange")
     nonisolated static let changedKeyInfoKey = "changedKey"
 
+    nonisolated static func cliAgentNotificationHooksEnabled(in defaults: UserDefaults = .standard) -> Bool {
+        if defaults.object(forKey: Key.cliAgentNotificationHooksEnabled.rawValue) == nil {
+            return true
+        }
+        return defaults.bool(forKey: Key.cliAgentNotificationHooksEnabled.rawValue)
+    }
+
     enum Key: String {
         case entryDefaultWidth = "Cormac.preferences.entryDefaultWidth"
         case quickTerminalDefaultHeight = "Cormac.preferences.quickTerminalDefaultHeight"
@@ -24,6 +31,7 @@ final class AppPreferences {
         case shortcutOverrides = "Cormac.preferences.shortcutOverrides"
         case skipCloseConfirmation = "Cormac.preferences.skipCloseConfirmation"
         case vimBindingsEnabled = "Cormac.preferences.vimBindingsEnabled"
+        case cliAgentNotificationHooksEnabled = "Cormac.preferences.cliAgentNotificationHooksEnabled"
     }
 
     private let defaults: UserDefaults
@@ -136,6 +144,18 @@ final class AppPreferences {
         set {
             defaults.set(newValue, forKey: Key.vimBindingsEnabled.rawValue)
             post(.vimBindingsEnabled)
+        }
+    }
+
+    // MARK: - Agent notification hooks
+
+    var cliAgentNotificationHooksEnabled: Bool {
+        get {
+            Self.cliAgentNotificationHooksEnabled(in: defaults)
+        }
+        set {
+            defaults.set(newValue, forKey: Key.cliAgentNotificationHooksEnabled.rawValue)
+            post(.cliAgentNotificationHooksEnabled)
         }
     }
 

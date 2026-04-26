@@ -11,13 +11,19 @@ MACOS_DIR="${CONTENTS_DIR}/MacOS"
 RESOURCES_DIR="${CONTENTS_DIR}/Resources"
 
 swift build --configuration "${CONFIGURATION}" --package-path "${ROOT_DIR}"
+swift build --configuration "${CONFIGURATION}" --package-path "${ROOT_DIR}" --product CormacAgentHook
 "${ROOT_DIR}/Scripts/build-mlx-metallib.sh" "${CONFIGURATION}"
 BIN_DIR=$(swift build --configuration "${CONFIGURATION}" --show-bin-path --package-path "${ROOT_DIR}")
 EXECUTABLE_PATH="${BIN_DIR}/Cormac"
+HELPER_PATH="${BIN_DIR}/CormacAgentHook"
 MLX_METALLIB_PATH="${BIN_DIR}/mlx.metallib"
 
 if [[ ! -x "${EXECUTABLE_PATH}" ]]; then
   echo "Expected executable at ${EXECUTABLE_PATH}" >&2
+  exit 1
+fi
+if [[ ! -x "${HELPER_PATH}" ]]; then
+  echo "Expected helper executable at ${HELPER_PATH}" >&2
   exit 1
 fi
 
@@ -25,6 +31,7 @@ rm -rf "${APP_DIR}"
 mkdir -p "${MACOS_DIR}" "${RESOURCES_DIR}"
 
 cp "${EXECUTABLE_PATH}" "${MACOS_DIR}/Cormac"
+cp "${HELPER_PATH}" "${MACOS_DIR}/CormacAgentHook"
 cp "${MLX_METALLIB_PATH}" "${MACOS_DIR}/mlx.metallib"
 cp "${MLX_METALLIB_PATH}" "${RESOURCES_DIR}/mlx.metallib"
 cp -R "${ROOT_DIR}/Vendor/ghostty/zig-out/share/terminfo" "${RESOURCES_DIR}/terminfo"

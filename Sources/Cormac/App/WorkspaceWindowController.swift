@@ -34,6 +34,7 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
     private var visibleVimHelpEntryID: WorkspaceEntry.ID?
     private var preferencesObserverToken: NSObjectProtocol?
     private var acpClientsObserverToken: NSObjectProtocol?
+    private var agentAttentionObserverToken: NSObjectProtocol?
 
     private let minimapOverlay = MinimapOverlayView()
     private let minimapHoverEdge = MinimapHoverEdgeView()
@@ -113,6 +114,16 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
             }
         }
 
+        agentAttentionObserverToken = NotificationCenter.default.addObserver(
+            forName: AgentAttentionCenter.didChange,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.refreshAgentAttentionHighlights()
+            }
+        }
+
         tabBarView.onSelectWorkspace = { [weak self] workspaceID in
             self?.activateWorkspace(workspaceID)
         }
@@ -158,6 +169,10 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
 
     func activeEntryID() -> WorkspaceEntry.ID? {
         workspace?.activeEntryID ?? workspace?.entries.first?.id
+    }
+
+    func containsWorkspace(_ workspaceID: Workspace.ID) -> Bool {
+        store.workspace(with: workspaceID) != nil
     }
 
     func activateWorkspace(at index: Int) {
@@ -273,6 +288,7 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
         maximizedOverlay = overlay
         maximizedEntryID = entryID
         maximizedWorkspaceID = workspaceID
+        refreshMaximizedAgentAttention()
 
         NSAnimationContext.runAnimationGroup { ctx in
             ctx.duration = 0.18
@@ -446,6 +462,7 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
             return
         }
         overlay.splitTreeView.setTree(entry.splitTree)
+        refreshMaximizedAgentAttention()
     }
 
     /// Toggle the minimap's pinned state (⌘.). A pinned minimap stays open
@@ -1467,6 +1484,11 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
         }
 
         updateWindowTitleForActiveEntry()
+        AgentAttentionCenter.shared.clearAttention(
+            workspaceID: workspaceID,
+            entryID: entryID,
+            paneID: resolvedPaneID
+        )
     }
 
     /// Called from `WorkspaceWindow.sendEvent` for every keyDown while the
@@ -1789,7 +1811,68 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
         for (entryID, container) in containersByWorkspace[workspaceID] ?? [:] {
             container.setActive(entryID == activeEntryID)
         }
+        applyAgentAttentionHighlights(in: workspaceID)
         updateVimModeIndicators()
+    }
+
+    private func refreshAgentAttentionHighlights() {
+        updateTabBar()
+        applyAgentAttentionHighlights()
+        if !minimapOverlay.isHidden {
+            updateMinimapContent()
+        }
+        refreshMaximizedAgentAttention()
+    }
+
+    private func applyAgentAttentionHighlights() {
+        for workspace in store.workspaces {
+            applyAgentAttentionHighlights(in: workspace.id)
+        }
+        refreshMaximizedAgentAttention()
+    }
+
+    private func applyAgentAttentionHighlights(in workspaceID: Workspace.ID) {
+        guard let workspace = store.workspace(with: workspaceID) else { return }
+        for entry in workspace.entries {
+            let targets = agentAttentionTargets(for: entry, in: workspaceID)
+            containersByWorkspace[workspaceID]?[entry.id]?.setAgentAttention(
+                highlightWholeCard: targets.highlightWholeCard,
+                paneIDs: targets.paneIDs
+            )
+        }
+    }
+
+    private func refreshMaximizedAgentAttention() {
+        guard let overlay = maximizedOverlay,
+              let workspaceID = maximizedWorkspaceID,
+              let entryID = maximizedEntryID,
+              let entry = store.workspace(with: workspaceID)?.entry(with: entryID) else {
+            return
+        }
+        let targets = agentAttentionTargets(for: entry, in: workspaceID)
+        let highlightedPaneIDs = targets.highlightWholeCard
+            ? Set(entry.splitTree.allPaneIDs())
+            : targets.paneIDs
+        overlay.splitTreeView.setHighlightedPaneIDs(highlightedPaneIDs)
+    }
+
+    private func agentAttentionTargets(
+        for entry: WorkspaceEntry,
+        in workspaceID: Workspace.ID
+    ) -> (highlightWholeCard: Bool, paneIDs: Set<PaneID>) {
+        let state = AgentAttentionCenter.shared.entryState(workspaceID: workspaceID, entryID: entry.id)
+        guard state.hasAnyAttention else { return (false, []) }
+
+        let paneIDs = entry.splitTree.allPaneIDs()
+        guard paneIDs.count > 1 else {
+            return (true, [])
+        }
+
+        var highlightedPaneIDs = Set(paneIDs.filter { state.paneIDs.contains($0) })
+        if highlightedPaneIDs.isEmpty {
+            highlightedPaneIDs.insert(entry.splitTree.firstPaneID)
+        }
+        return (false, highlightedPaneIDs)
     }
 
     // MARK: - Setup
@@ -1871,6 +1954,7 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
         if !minimapOverlay.isHidden {
             updateMinimapContent()
         }
+        applyAgentAttentionHighlights()
         refreshMaximizedOverlayIfNeeded()
     }
 
@@ -1976,6 +2060,14 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
         }
         let fontPref = AppPreferences.shared.terminalFontSize
         if fontPref > 0 { configuration.fontSize = fontPref }
+        configuration.environmentVariables.merge(
+            AgentHookBridge.shared.environmentVariables(
+                workspaceID: workspaceID,
+                entryID: nil,
+                paneID: nil,
+                terminalRole: "quick-terminal"
+            )
+        ) { _, new in new }
         panel.configure(runtime: runtime, configuration: configuration)
 
         panel.onResizeLive = { [weak self] newHeight in
@@ -2104,6 +2196,14 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
             let pref = AppPreferences.shared.terminalFontSize
             if pref > 0 { configuration.fontSize = pref }
         }
+        configuration.environmentVariables.merge(
+            AgentHookBridge.shared.environmentVariables(
+                workspaceID: workspaceID,
+                entryID: entryID,
+                paneID: paneID,
+                terminalRole: "entry"
+            )
+        ) { _, new in new }
         let content = TerminalContent(runtime: runtime, configuration: configuration)
         content.onTitleChange = { [weak self] newTitle in
             self?.handlePaneTitleChange(newTitle, entryID: entryID, paneID: paneID, in: workspaceID)
@@ -2197,6 +2297,26 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
         }
         content.onSessionIDChange = { [weak self] sessionID in
             self?.handleCodingAgentSessionIDChange(sessionID, entryID: entryID, in: workspaceID)
+        }
+        content.onPermissionRequest = { request in
+            AgentAttentionCenter.shared.submit(
+                AgentAttentionEvent(
+                    id: "acp-\(request.id)",
+                    source: .acp,
+                    agent: configuration.client.name,
+                    eventName: "session/request_permission",
+                    kind: .permission,
+                    title: "\(configuration.client.name) needs permission",
+                    message: request.title,
+                    detail: request.detail,
+                    workspaceID: workspaceID.uuidString,
+                    entryID: entryID.uuidString,
+                    cwd: request.cwd ?? workingDirectory,
+                    sessionID: configuration.sessionID,
+                    toolName: request.risk,
+                    command: request.command.joined(separator: " ")
+                )
+            )
         }
         return content
     }
@@ -2884,6 +3004,7 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
                 entryCount: workspace.entries.count,
                 accentColor: workspace.accentColor.nsColor,
                 hasRunningProcess: workspaceHasRunningProcess(workspace.id),
+                hasAgentAttention: AgentAttentionCenter.shared.hasAttention(workspaceID: workspace.id),
                 isActive: workspace.id == store.activeWorkspaceID
             )
         }
@@ -3016,6 +3137,10 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
         if let acpClientsObserverToken {
             NotificationCenter.default.removeObserver(acpClientsObserverToken)
             self.acpClientsObserverToken = nil
+        }
+        if let agentAttentionObserverToken {
+            NotificationCenter.default.removeObserver(agentAttentionObserverToken)
+            self.agentAttentionObserverToken = nil
         }
         if let storeObserverToken {
             store.removeObserver(storeObserverToken)
@@ -3209,7 +3334,7 @@ extension WorkspaceWindowController {
 
     private func updateMinimapContent() {
         guard let workspace = currentMinimapWorkspace() else {
-            minimapOverlay.update([])
+            minimapOverlay.update([], hasWorkspaceAttention: false)
             updateMinimapWidth()
             return
         }
@@ -3223,6 +3348,11 @@ extension WorkspaceWindowController {
 
         let tiles: [MinimapTileData] = workspace.entries.enumerated().map { (idx, entry) in
             let paneIDs = entry.splitTree.allPaneIDs()
+            let attentionState = AgentAttentionCenter.shared.entryState(
+                workspaceID: workspace.id,
+                entryID: entry.id
+            )
+            let attentionTargets = agentAttentionTargets(for: entry, in: workspace.id)
             let showsDigits = entry.id == digitOwner && paneIDs.count > 1
             var paneInfos: [PaneID: MinimapTileData.PaneInfo] = [:]
             paneInfos.reserveCapacity(paneIDs.count)
@@ -3233,7 +3363,8 @@ extension WorkspaceWindowController {
                     isAlive: content?.isProcessAlive ?? false,
                     digit: showsDigits ? Self.digitLabel(for: pidx) : nil,
                     isActivePane: entry.id == workspace.activeEntryID
-                        && paneID == activePaneID
+                        && paneID == activePaneID,
+                    hasAgentAttention: attentionTargets.paneIDs.contains(paneID)
                 )
             }
             return MinimapTileData(
@@ -3244,10 +3375,14 @@ extension WorkspaceWindowController {
                 splitTree: entry.splitTree,
                 panes: paneInfos,
                 isActive: entry.id == workspace.activeEntryID,
-                isPending: entry.id == pendingID
+                isPending: entry.id == pendingID,
+                hasAgentAttention: attentionState.hasAnyAttention
             )
         }
-        minimapOverlay.update(tiles)
+        minimapOverlay.update(
+            tiles,
+            hasWorkspaceAttention: AgentAttentionCenter.shared.hasAttention(workspaceID: workspace.id)
+        )
         updateMinimapWidth()
     }
 

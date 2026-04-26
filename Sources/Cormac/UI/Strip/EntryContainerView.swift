@@ -42,6 +42,8 @@ final class EntryContainerView: NSView {
     private var codingAgentClientID: UUID?
     private var isActive = false
     private var isAnyPaneRunning = false
+    private var hasCardAgentAttention = false
+    private var attentionPaneIDs: Set<PaneID> = []
     private var hasHistory = false
     private var isVimHelpVisible = false
 
@@ -127,6 +129,14 @@ final class EntryContainerView: NSView {
 
     func setTree(_ tree: SplitTree) {
         splitTreeView.setTree(tree)
+    }
+
+    func setAgentAttention(highlightWholeCard: Bool, paneIDs: Set<PaneID>) {
+        guard highlightWholeCard != hasCardAgentAttention || paneIDs != attentionPaneIDs else { return }
+        hasCardAgentAttention = highlightWholeCard
+        attentionPaneIDs = paneIDs
+        splitTreeView.setHighlightedPaneIDs(paneIDs)
+        applyActiveStyling()
     }
 
     func setRunningState(anyPaneRunning: Bool) {
@@ -480,10 +490,15 @@ final class EntryContainerView: NSView {
 
     private func applyActiveStyling() {
         cardDecorationView.layer?.backgroundColor = CormacDesign.Color.cardBackground.cgColor
-        if isActive {
+        if hasCardAgentAttention {
+            cardDecorationView.layer?.borderColor = CormacDesign.Color.agentAttentionBorder.cgColor
+            cardDecorationView.layer?.borderWidth = CormacDesign.AgentAttention.cardBorderWidth
+        } else if isActive {
             cardDecorationView.layer?.borderColor = CormacDesign.Color.activeBorder.cgColor
+            cardDecorationView.layer?.borderWidth = 1
         } else {
             cardDecorationView.layer?.borderColor = CormacDesign.Color.inactiveBorder.cgColor
+            cardDecorationView.layer?.borderWidth = 1
         }
     }
 

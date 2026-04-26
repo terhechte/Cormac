@@ -9,6 +9,7 @@ let package = Package(
     ],
     products: [
         .executable(name: "Cormac", targets: ["Cormac"]),
+        .executable(name: "CormacAgentHook", targets: ["CormacAgentHook"]),
         .executable(name: "CormacDesignSystemPreview", targets: ["CormacDesignSystemPreview"]),
         .library(name: "CormacVimBindings", targets: ["CormacVimBindings"]),
         .library(name: "GridLinked", targets: ["GridLinked"]),
@@ -37,8 +38,12 @@ let package = Package(
             linkerSettings: [
                 .linkedFramework("ApplicationServices"),
                 .linkedFramework("Carbon"),
+                .linkedFramework("UserNotifications"),
                 .linkedLibrary("c++"),
             ]
+        ),
+        .executableTarget(
+            name: "CormacAgentHook"
         ),
         .target(
             name: "CormacAI",

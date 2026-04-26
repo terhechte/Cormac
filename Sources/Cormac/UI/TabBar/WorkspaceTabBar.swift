@@ -7,6 +7,7 @@ struct WorkspaceTabItem {
     let entryCount: Int
     let accentColor: NSColor
     let hasRunningProcess: Bool
+    let hasAgentAttention: Bool
     let isActive: Bool
 }
 
@@ -131,6 +132,7 @@ private final class WorkspaceTabView: NSView {
     let workspaceID: Workspace.ID
 
     private let accentDot = NSView()
+    private let attentionIcon = NSImageView()
     private let titleLabel = NSTextField(labelWithString: "")
     private let countLabel = NSTextField(labelWithString: "")
     private let runningDot = NSView()
@@ -165,6 +167,16 @@ private final class WorkspaceTabView: NSView {
         runningDot.applyCormacLayer(cornerRadius: CormacDesign.Size.statusDot / 2)
         runningDot.translatesAutoresizingMaskIntoConstraints = false
 
+        attentionIcon.translatesAutoresizingMaskIntoConstraints = false
+        attentionIcon.imageScaling = .scaleProportionallyDown
+        attentionIcon.contentTintColor = CormacDesign.Color.agentAttentionIcon
+        if let image = NSImage(
+            systemSymbolName: CormacDesign.AgentAttention.workspaceTabIconSymbolName,
+            accessibilityDescription: "Agent needs attention"
+        ) {
+            attentionIcon.image = image
+        }
+
         titleLabel.applyCormacLabelStyle(.captionMedium)
         titleLabel.isSelectable = false
         titleLabel.lineBreakMode = .byTruncatingTail
@@ -192,6 +204,7 @@ private final class WorkspaceTabView: NSView {
         contentStack.setHuggingPriority(.required, for: .horizontal)
 
         contentStack.addArrangedSubview(accentDot)
+        contentStack.addArrangedSubview(attentionIcon)
         contentStack.addArrangedSubview(titleLabel)
         contentStack.addArrangedSubview(countLabel)
         contentStack.addArrangedSubview(runningDot)
@@ -206,6 +219,8 @@ private final class WorkspaceTabView: NSView {
             contentStack.bottomAnchor.constraint(equalTo: bottomAnchor),
             accentDot.widthAnchor.constraint(equalToConstant: CormacDesign.Size.kindDot),
             accentDot.heightAnchor.constraint(equalToConstant: CormacDesign.Size.kindDot),
+            attentionIcon.widthAnchor.constraint(equalToConstant: CormacDesign.AgentAttention.workspaceTabIconSize.width),
+            attentionIcon.heightAnchor.constraint(equalToConstant: CormacDesign.AgentAttention.workspaceTabIconSize.height),
             runningDot.widthAnchor.constraint(equalToConstant: CormacDesign.Size.statusDot),
             runningDot.heightAnchor.constraint(equalToConstant: CormacDesign.Size.statusDot),
             closeButton.widthAnchor.constraint(equalToConstant: 18),
@@ -224,9 +239,19 @@ private final class WorkspaceTabView: NSView {
         accentDot.layer?.backgroundColor = item.accentColor.cgColor
         runningDot.layer?.backgroundColor = item.accentColor.cgColor
         runningDot.isHidden = !item.hasRunningProcess
+        attentionIcon.isHidden = !item.hasAgentAttention
 
-        let backgroundAlpha: CGFloat = item.isActive ? 0.38 : 0.14
-        layer?.backgroundColor = item.accentColor.withAlphaComponent(backgroundAlpha).cgColor
+        if item.hasAgentAttention {
+            layer?.backgroundColor = CormacDesign.Color.agentAttentionBackground.cgColor
+            layer?.borderColor = CormacDesign.Color.agentAttentionBorder.cgColor
+            layer?.borderWidth = CormacDesign.AgentAttention.workspaceTabBorderWidth
+            titleLabel.textColor = .labelColor
+        } else {
+            let backgroundAlpha: CGFloat = item.isActive ? 0.38 : 0.14
+            layer?.backgroundColor = item.accentColor.withAlphaComponent(backgroundAlpha).cgColor
+            layer?.borderColor = NSColor.clear.cgColor
+            layer?.borderWidth = 0
+        }
     }
 
     // MARK: - Mouse

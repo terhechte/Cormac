@@ -55,11 +55,41 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate
         installShortcutMonitor()
         installGhosttyActionObservers()
         installPreferencesObserver()
+        installAgentAttentionHandling()
         openInitialWindow()
         NSApp.activate(ignoringOtherApps: true)
         startEagerSessionIndexing()
         if let outputPath = options.outputPath {
             scheduleScreenshotCapture(to: outputPath)
+        }
+    }
+
+    private func installAgentAttentionHandling() {
+        AgentAttentionCenter.shared.onActivate = { [weak self] event in
+            self?.focusAgentAttentionEvent(event)
+        }
+        AgentAttentionCenter.shared.start()
+    }
+
+    private func focusAgentAttentionEvent(_ event: AgentAttentionEvent) {
+        NSApp.activate(ignoringOtherApps: true)
+
+        guard let workspaceRaw = event.workspaceID,
+              let workspaceID = UUID(uuidString: workspaceRaw),
+              let controller = controllers.values.first(where: { $0.containsWorkspace(workspaceID) }) else {
+            activeController()?.window?.makeKeyAndOrderFront(nil)
+            return
+        }
+
+        controller.window?.makeKeyAndOrderFront(nil)
+        if let entryRaw = event.entryID,
+           let entryID = UUID(uuidString: entryRaw) {
+            if let paneRaw = event.paneID,
+               let paneID = UUID(uuidString: paneRaw) {
+                controller.focusPane(entryID: entryID, paneID: paneID, in: workspaceID)
+            } else {
+                controller.focusEntry(entryID, in: workspaceID)
+            }
         }
     }
 
@@ -115,6 +145,8 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate
             for controller in controllers.values {
                 controller.applyTerminalFontSize(size)
             }
+        case AppPreferences.Key.cliAgentNotificationHooksEnabled.rawValue:
+            AgentHookBridge.shared.handleEnabledPreferenceChange()
         default:
             break
         }

@@ -84,6 +84,7 @@ struct GhosttySurfaceConfiguration {
         // and those flow into our entry/pane titles and the minimap.
         // See `CormacShellIntegration` for the per-shell details.
         environmentVariables = CormacShellIntegration.shared.environmentVariables
+        environmentVariables.merge(AgentHookBridge.shared.environmentVariables) { _, new in new }
         // Bash needs to be launched with `--posix` for our `ENV`
         // injection to take effect — `CormacShellIntegration` returns
         // the full command (absolute path + flags) when that's the
