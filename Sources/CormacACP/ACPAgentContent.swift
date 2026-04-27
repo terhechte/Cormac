@@ -14,6 +14,7 @@ public final class ACPAgentContent: NSObject, WorkspaceEntryContent {
     public var onBecomeActive: (() -> Void)?
     public var onSessionIDChange: ((String) -> Void)?
     public var onPermissionRequest: ((ACPAgentPermissionRequest) -> Void)?
+    public var onAgentResponse: ((ACPAgentResponseAlert) -> Void)?
 
     private let configuration: ACPAgentEntryConfiguration
     private let workingDirectory: String
@@ -33,6 +34,8 @@ public final class ACPAgentContent: NSObject, WorkspaceEntryContent {
     private var configOptions: [SessionConfigOption] = []
     private var busy = false
     private var hasStarted = false
+    private var currentSessionID: String?
+    private var pendingAgentResponseText = ""
 
     public init(configuration: ACPAgentEntryConfiguration, workingDirectory: String) {
         self.configuration = configuration
@@ -351,6 +354,7 @@ public final class ACPAgentContent: NSObject, WorkspaceEntryContent {
             appendMessage(.user, text)
         case .agentText(let text):
             appendMessage(.assistant, text, coalesces: true)
+            recordAgentResponseChunk(text)
         case .thoughtText(let text):
             appendAction(
                 ConversationActionCard(
@@ -426,14 +430,50 @@ public final class ACPAgentContent: NSObject, WorkspaceEntryContent {
                 )
             )
         case .busy(let isBusy):
+            let wasBusy = busy
             busy = isBusy
             store.state.isBusy = isBusy
             if isBusy {
+                pendingAgentResponseText = ""
                 store.state.statusMessage = "Working..."
+            } else if wasBusy {
+                emitAgentResponseAlertIfNeeded()
             }
         case .sessionID(let id):
+            currentSessionID = id
             onSessionIDChange?(id)
         }
+    }
+
+    private func recordAgentResponseChunk(_ text: String) {
+        guard busy else { return }
+        pendingAgentResponseText += text
+    }
+
+    private func emitAgentResponseAlertIfNeeded() {
+        let text = pendingAgentResponseText.trimmingCharacters(in: .whitespacesAndNewlines)
+        pendingAgentResponseText = ""
+        guard !text.isEmpty else { return }
+
+        onAgentResponse?(
+            ACPAgentResponseAlert(
+                agentName: configuration.client.name,
+                title: "\(configuration.client.name) replied",
+                message: Self.notificationExcerpt(from: text),
+                detail: text,
+                workingDirectory: workingDirectory,
+                sessionID: currentSessionID
+            )
+        )
+    }
+
+    private static func notificationExcerpt(from text: String) -> String {
+        let collapsed = text
+            .components(separatedBy: .whitespacesAndNewlines)
+            .filter { !$0.isEmpty }
+            .joined(separator: " ")
+        guard collapsed.count > 180 else { return collapsed }
+        return String(collapsed.prefix(177)) + "..."
     }
 
     private func appendMessage(_ role: ConversationRole, _ text: String, coalesces: Bool = false) {

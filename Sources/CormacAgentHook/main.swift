@@ -53,7 +53,15 @@ struct CormacAgentHook {
             toolName: toolName,
             lastAssistantMessage: lastAssistantMessage
         )
-        if !shouldEmit(eventName: eventName, kind: kind) {
+        if !shouldEmit(
+            eventName: eventName,
+            kind: kind,
+            hasNotificationBody: [
+                message,
+                reason,
+                lastAssistantMessage,
+            ].contains { $0?.nilIfEmpty != nil }
+        ) {
             return
         }
         let title = title(
@@ -726,9 +734,9 @@ struct CormacAgentHook {
         }
     }
 
-    private static func shouldEmit(eventName: String, kind: String) -> Bool {
+    private static func shouldEmit(eventName: String, kind: String, hasNotificationBody: Bool) -> Bool {
         if eventName == "Stop" {
-            return kind == "question"
+            return kind == "question" || (kind == "stopped" && hasNotificationBody)
         }
         return ["permission", "question", "idle", "denied"].contains(kind)
     }
@@ -765,7 +773,7 @@ struct CormacAgentHook {
         case "question":
             return "\(name) has a question"
         case "idle", "stopped":
-            return "\(name) is waiting"
+            return kind == "stopped" ? "\(name) replied" : "\(name) is waiting"
         case "denied":
             return "\(name) denied a request"
         default:

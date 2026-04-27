@@ -42,6 +42,31 @@ public struct ACPAgentPermissionRequest: Identifiable, Sendable {
     }
 }
 
+public struct ACPAgentResponseAlert: Sendable {
+    public var agentName: String
+    public var title: String
+    public var message: String
+    public var detail: String
+    public var workingDirectory: String
+    public var sessionID: String?
+
+    public init(
+        agentName: String,
+        title: String,
+        message: String,
+        detail: String,
+        workingDirectory: String,
+        sessionID: String? = nil
+    ) {
+        self.agentName = agentName
+        self.title = title
+        self.message = message
+        self.detail = detail
+        self.workingDirectory = workingDirectory
+        self.sessionID = sessionID
+    }
+}
+
 public struct ACPAgentPromptAttachment: Sendable, Hashable {
     public var name: String
     public var path: String

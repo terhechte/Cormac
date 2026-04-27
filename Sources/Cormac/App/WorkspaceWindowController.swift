@@ -24,6 +24,20 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
     private var hostViews: [Workspace.ID: WorkspaceContentHostView] = [:]
     private var stripViews: [Workspace.ID: EntryStripView] = [:]
     private var emptyStateViews: [Workspace.ID: WorkspaceEmptyStateView] = [:]
+    private lazy var noWorkspacesView: NoWorkspacesEmptyStateView = {
+        let view = NoWorkspacesEmptyStateView(frame: workspaceViewport.bounds)
+        view.autoresizingMask = [.width, .height]
+        view.onCreateWorkspace = { [weak self] in
+            self?.newWorkspace(nil)
+        }
+        view.onOpenFolder = { [weak self] in
+            self?.promptForFolderAndCreateWorkspace()
+        }
+        view.onOpenRecentFolder = { [weak self] url in
+            self?.createWorkspace(rootedAt: url)
+        }
+        return view
+    }()
     private var paneContentsByWorkspace: [Workspace.ID: [PaneID: any WorkspaceEntryContent]] = [:]
     private var containersByWorkspace: [Workspace.ID: [WorkspaceEntry.ID: EntryContainerView]] = [:]
     private var quickTerminalPanels: [Workspace.ID: QuickTerminalPanel] = [:]
@@ -900,10 +914,6 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
            store.workspaces.contains(where: { $0.id == fallbackWorkspaceID }) {
             store.setActiveWorkspace(fallbackWorkspaceID)
         }
-
-        if store.workspaces.isEmpty {
-            window?.performClose(nil)
-        }
     }
 
     private func confirmCloseWorkspace(_ workspace: Workspace) {
@@ -950,6 +960,41 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
         }
     }
 
+    private func promptForFolderAndCreateWorkspace() {
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.allowsMultipleSelection = false
+        panel.canCreateDirectories = false
+        panel.prompt = "Choose Folder"
+
+        let completion: (NSApplication.ModalResponse) -> Void = { [weak self] response in
+            guard response == .OK, let url = panel.url else { return }
+            MainActor.assumeIsolated {
+                self?.createWorkspace(rootedAt: url)
+            }
+        }
+
+        if let window {
+            panel.beginSheetModal(for: window, completionHandler: completion)
+        } else {
+            completion(panel.runModal())
+        }
+    }
+
+    private func createWorkspace(rootedAt url: URL) {
+        RecentFolders.shared.record(url)
+        let title = url.lastPathComponent.isEmpty ? nextWorkspaceTitle() : url.lastPathComponent
+        var workspace = Workspace.withOneTerminal(
+            title: title,
+            rootFolder: url,
+            accentColor: .preset(store.workspaces.count)
+        )
+        workspace.quickTerminal.height = AppPreferences.shared.quickTerminalDefaultHeight
+        store.addWorkspace(workspace, activate: true)
+        refreshRecentFolders()
+    }
+
     func rootActiveWorkspace(at url: URL) {
         guard let workspaceID = workspace?.id else { return }
         RecentFolders.shared.record(url)
@@ -971,6 +1016,7 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
         for emptyStateView in emptyStateViews.values {
             emptyStateView.updateRecents(urls)
         }
+        noWorkspacesView.updateRecents(urls)
     }
 
     // MARK: - Entry operations
@@ -2114,6 +2160,17 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
     }
 
     private func showActiveWorkspaceIfNeeded() {
+        if store.workspaces.isEmpty {
+            displayedWorkspaceID = nil
+            noWorkspacesView.updateRecents(RecentFolders.shared.urls)
+            if noWorkspacesView.superview !== workspaceViewport {
+                workspaceViewport.subviews.forEach { $0.removeFromSuperview() }
+                workspaceViewport.addSubview(noWorkspacesView)
+                noWorkspacesView.frame = workspaceViewport.bounds
+            }
+            return
+        }
+
         guard let activeWorkspaceID = store.activeWorkspaceID,
               let hostView = hostViews[activeWorkspaceID] else {
             displayedWorkspaceID = nil
@@ -2333,6 +2390,23 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
                 responseHandler: { response in
                     content?.resolvePermissionRequest(id: request.id, optionID: response.actionID)
                 }
+            )
+        }
+        content.onAgentResponse = { alert in
+            AgentAttentionCenter.shared.submit(
+                AgentAttentionEvent(
+                    source: .acp,
+                    agent: alert.agentName,
+                    eventName: "session/agent_response",
+                    kind: .idle,
+                    title: alert.title,
+                    message: alert.message,
+                    detail: alert.detail,
+                    workspaceID: workspaceID.uuidString,
+                    entryID: entryID.uuidString,
+                    cwd: alert.workingDirectory,
+                    sessionID: alert.sessionID
+                )
             )
         }
         return content
