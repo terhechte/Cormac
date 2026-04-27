@@ -2298,10 +2298,23 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
         content.onSessionIDChange = { [weak self] sessionID in
             self?.handleCodingAgentSessionIDChange(sessionID, entryID: entryID, in: workspaceID)
         }
-        content.onPermissionRequest = { request in
+        content.onPermissionRequest = { [weak content] request in
+            let actions = request.options.enumerated().map { index, option in
+                let text = "\(option.kind) \(option.name)".lowercased()
+                let style: AgentAttentionActionStyle
+                if text.contains("deny") || text.contains("reject") || text.contains("cancel") || text.contains("no") {
+                    style = .destructive
+                } else if index == 0 || text.contains("allow") || text.contains("approve") || text.contains("accept") {
+                    style = .primary
+                } else {
+                    style = .secondary
+                }
+                return AgentAttentionAction(id: option.optionID, label: option.name, style: style)
+            }
+            let eventID = "acp-\(request.id)"
             AgentAttentionCenter.shared.submit(
                 AgentAttentionEvent(
-                    id: "acp-\(request.id)",
+                    id: eventID,
                     source: .acp,
                     agent: configuration.client.name,
                     eventName: "session/request_permission",
@@ -2314,8 +2327,12 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
                     cwd: request.cwd ?? workingDirectory,
                     sessionID: configuration.sessionID,
                     toolName: request.risk,
-                    command: request.command.joined(separator: " ")
-                )
+                    command: request.command.joined(separator: " "),
+                    actions: actions
+                ),
+                responseHandler: { response in
+                    content?.resolvePermissionRequest(id: request.id, optionID: response.actionID)
+                }
             )
         }
         return content

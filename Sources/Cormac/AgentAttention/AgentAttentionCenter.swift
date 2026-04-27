@@ -34,6 +34,10 @@ struct AgentAttentionEvent: Codable, Identifiable, Sendable {
     var sessionID: String?
     var toolName: String?
     var command: String?
+    var actions: [AgentAttentionAction]?
+    var allowsTextResponse: Bool?
+    var textResponsePlaceholder: String?
+    var responseFilePath: String?
     var createdAt: Date
 
     init(
@@ -52,6 +56,10 @@ struct AgentAttentionEvent: Codable, Identifiable, Sendable {
         sessionID: String? = nil,
         toolName: String? = nil,
         command: String? = nil,
+        actions: [AgentAttentionAction]? = nil,
+        allowsTextResponse: Bool? = nil,
+        textResponsePlaceholder: String? = nil,
+        responseFilePath: String? = nil,
         createdAt: Date = Date()
     ) {
         self.id = id
@@ -69,8 +77,35 @@ struct AgentAttentionEvent: Codable, Identifiable, Sendable {
         self.sessionID = sessionID
         self.toolName = toolName
         self.command = command
+        self.actions = actions
+        self.allowsTextResponse = allowsTextResponse
+        self.textResponsePlaceholder = textResponsePlaceholder
+        self.responseFilePath = responseFilePath
         self.createdAt = createdAt
     }
+}
+
+enum AgentAttentionActionStyle: String, Codable, Sendable {
+    case primary
+    case secondary
+    case destructive
+}
+
+struct AgentAttentionAction: Codable, Identifiable, Sendable {
+    var id: String
+    var label: String
+    var style: AgentAttentionActionStyle
+
+    init(id: String, label: String, style: AgentAttentionActionStyle = .secondary) {
+        self.id = id
+        self.label = label
+        self.style = style
+    }
+}
+
+struct AgentAttentionResponse: Sendable {
+    var actionID: String
+    var text: String?
 }
 
 struct AgentEntryAttentionState: Sendable {
@@ -92,6 +127,7 @@ final class AgentAttentionCenter: NSObject, UNUserNotificationCenterDelegate {
 
     private var eventsByID: [String: AgentAttentionEvent] = [:]
     private var activeEventsByID: [String: AgentAttentionEvent] = [:]
+    private var responseHandlers: [String: (AgentAttentionResponse) -> Void] = [:]
     private var recentFingerprints: [String: Date] = [:]
     private var inboxSource: DispatchSourceFileSystemObject?
     private var inboxFileDescriptor: CInt = -1
@@ -104,39 +140,80 @@ final class AgentAttentionCenter: NSObject, UNUserNotificationCenterDelegate {
 
     func start() {
         AgentHookBridge.shared.synchronizeEnabledState()
-        UNUserNotificationCenter.current().delegate = self
-        UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in }
+        if Self.canUseUserNotifications {
+            UNUserNotificationCenter.current().delegate = self
+            UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in }
+        }
         startWatchingHookInbox()
     }
 
-    func submit(_ event: AgentAttentionEvent) {
+    func submit(_ event: AgentAttentionEvent, responseHandler: ((AgentAttentionResponse) -> Void)? = nil) {
         if event.source == .hook,
            !AppPreferences.shared.cliAgentNotificationHooksEnabled {
+            respondToHook(event: event, response: AgentAttentionResponse(actionID: "fallback", text: nil))
             return
         }
         pruneFingerprints()
         let fingerprint = Self.fingerprint(for: event)
         if let lastSeen = recentFingerprints[fingerprint],
            Date().timeIntervalSince(lastSeen) < 20 {
+            if event.source == .hook {
+                respondToHook(event: event, response: AgentAttentionResponse(actionID: "fallback", text: nil))
+            }
             return
         }
         recentFingerprints[fingerprint] = Date()
         eventsByID[event.id] = event
         activeEventsByID[event.id] = event
+        if let responseHandler {
+            responseHandlers[event.id] = responseHandler
+        }
         postAttentionChange()
 
-        let content = UNMutableNotificationContent()
-        content.title = event.title
-        content.body = event.message
-        content.sound = .default
-        content.userInfo = ["agentAttentionID": event.id]
+        if event.isActionable {
+            if NSApp.isActive, event.source == .hook {
+                respondToHook(event: event, response: AgentAttentionResponse(actionID: "fallback", text: nil))
+            } else if !NSApp.isActive {
+                AgentAttentionFloatingWindowManager.shared.present(event)
+            }
+        }
 
-        let request = UNNotificationRequest(
-            identifier: "agent-attention-\(event.id)",
-            content: content,
-            trigger: nil
-        )
-        UNUserNotificationCenter.current().add(request)
+        if Self.canUseUserNotifications {
+            let content = UNMutableNotificationContent()
+            content.title = event.title
+            content.body = event.message
+            content.sound = .default
+            content.userInfo = ["agentAttentionID": event.id]
+
+            let request = UNNotificationRequest(
+                identifier: "agent-attention-\(event.id)",
+                content: content,
+                trigger: nil
+            )
+            UNUserNotificationCenter.current().add(request)
+        }
+    }
+
+    func resolve(eventID: String, actionID: String, text: String?) {
+        guard let event = eventsByID[eventID] ?? activeEventsByID[eventID] else { return }
+        let response = AgentAttentionResponse(actionID: actionID, text: text)
+        if let handler = responseHandlers.removeValue(forKey: eventID) {
+            handler(response)
+        } else {
+            respondToHook(event: event, response: response)
+        }
+        activeEventsByID.removeValue(forKey: eventID)
+        AgentAttentionFloatingWindowManager.shared.dismiss(eventID: eventID)
+        postAttentionChange()
+    }
+
+    func dismissFloatingWindow(eventID: String) {
+        guard let event = eventsByID[eventID] ?? activeEventsByID[eventID] else { return }
+        if event.source == .hook {
+            resolve(eventID: eventID, actionID: "fallback", text: nil)
+        } else {
+            AgentAttentionFloatingWindowManager.shared.dismiss(eventID: eventID)
+        }
     }
 
     func hasAttention(workspaceID: Workspace.ID) -> Bool {
@@ -262,6 +339,20 @@ final class AgentAttentionCenter: NSObject, UNUserNotificationCenterDelegate {
         NotificationCenter.default.post(name: Self.didChange, object: self)
     }
 
+    private func respondToHook(event: AgentAttentionEvent, response: AgentAttentionResponse) {
+        guard let responseFilePath = event.responseFilePath else { return }
+        let payload: [String: Any] = [
+            "actionID": response.actionID,
+            "text": response.text ?? "",
+        ]
+        do {
+            let url = URL(fileURLWithPath: responseFilePath)
+            try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            let data = try JSONSerialization.data(withJSONObject: payload, options: [.prettyPrinted, .sortedKeys])
+            try data.write(to: url, options: .atomic)
+        } catch {}
+    }
+
     private static func fingerprint(for event: AgentAttentionEvent) -> String {
         [
             event.agent,
@@ -274,9 +365,17 @@ final class AgentAttentionCenter: NSObject, UNUserNotificationCenterDelegate {
             event.message,
         ].joined(separator: "\u{1f}")
     }
+
+    private static var canUseUserNotifications: Bool {
+        Bundle.main.bundleURL.pathExtension == "app"
+    }
 }
 
 private extension AgentAttentionEvent {
+    var isActionable: Bool {
+        !(actions ?? []).isEmpty || allowsTextResponse == true || responseFilePath != nil
+    }
+
     var resolvedWorkspaceID: Workspace.ID? {
         workspaceID.flatMap(UUID.init(uuidString:))
     }

@@ -102,6 +102,22 @@ public final class ACPAgentContent: NSObject, WorkspaceEntryContent {
         try await session.listPastConversations()
     }
 
+    public func resolvePermissionRequest(id: String, optionID: String?) {
+        guard pendingPermissions[id] != nil else { return }
+        pendingPermissions.removeValue(forKey: id)
+        if store.state.pendingApproval?.id == id {
+            store.state.pendingApproval = nil
+        }
+        Task { await session.resolvePermission(id: id, optionID: optionID) }
+    }
+
+    public func sendPrompt(_ text: String) {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        store.state.composerText = trimmed
+        submitPrompt()
+    }
+
     private func setupViews() {
         rootView.wantsLayer = true
         rootView.layer?.backgroundColor = NSColor.windowBackgroundColor.cgColor
@@ -259,11 +275,7 @@ public final class ACPAgentContent: NSObject, WorkspaceEntryContent {
         case .decline:
             optionID = rejectOption(in: permission)?.optionID
         }
-        pendingPermissions.removeValue(forKey: approval.id)
-        if store.state.pendingApproval?.id == approval.id {
-            store.state.pendingApproval = nil
-        }
-        Task { await session.resolvePermission(id: approval.id, optionID: optionID) }
+        resolvePermissionRequest(id: approval.id, optionID: optionID)
     }
 
     private func toggleExtensionRail(forceVisible: Bool? = nil) {

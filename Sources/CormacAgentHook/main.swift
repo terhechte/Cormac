@@ -74,7 +74,10 @@ struct CormacAgentHook {
             }
             return path
         }
+        let toolInputPrompt = promptText(from: toolInput)
+        let toolInputDetail = detailText(from: toolInput)
         let body = [
+            toolInputPrompt,
             message,
             payload["prompt"] as? String,
             payload["url"] as? String,
@@ -82,18 +85,25 @@ struct CormacAgentHook {
             commandSummary,
             fileSummary,
             reason,
-            lastAssistantMessage.map { String($0.prefix(180)) },
+            lastAssistantMessage,
         ].compactMap { $0?.nilIfEmpty }.first ?? "Waiting for input."
+        let eventID = UUID().uuidString
+        let mode = responseMode(eventName: eventName, kind: kind, toolName: toolName)
+        let responseURL = mode == nil
+            ? nil
+            : supportURL()
+                .appendingPathComponent("responses", isDirectory: true)
+                .appendingPathComponent("\(eventID).json")
 
         let event: [String: Any] = compactDictionary([
-            "id": UUID().uuidString,
+            "id": eventID,
             "source": "hook",
             "agent": displayName(for: agent),
             "eventName": eventName,
             "kind": kind,
             "title": title,
             "message": body,
-            "detail": [description, reason].compactMap { $0?.nilIfEmpty }.joined(separator: "\n").nilIfEmpty,
+            "detail": [description, reason, toolInputDetail].compactMap { $0?.nilIfEmpty }.joined(separator: "\n").nilIfEmpty,
             "workspaceID": ProcessInfo.processInfo.environment["CORMAC_WORKSPACE_ID"],
             "entryID": ProcessInfo.processInfo.environment["CORMAC_ENTRY_ID"],
             "paneID": ProcessInfo.processInfo.environment["CORMAC_PANE_ID"],
@@ -101,6 +111,10 @@ struct CormacAgentHook {
             "sessionID": payload["session_id"] as? String,
             "toolName": toolName ?? payload["mcp_server_name"] as? String,
             "command": command ?? filePath,
+            "actions": actions(eventName: eventName, kind: kind, toolName: toolName, toolInput: toolInput),
+            "allowsTextResponse": allowsTextResponse(eventName: eventName, kind: kind, toolName: toolName, toolInput: toolInput),
+            "textResponsePlaceholder": textResponsePlaceholder(eventName: eventName, kind: kind, toolName: toolName),
+            "responseFilePath": responseURL?.path,
             "createdAt": ISO8601DateFormatter().string(from: Date()),
         ])
 
@@ -114,6 +128,15 @@ struct CormacAgentHook {
             try FileManager.default.moveItem(at: tempURL, to: finalURL)
         } catch {
             // Hook commands must not interfere with the agent's own prompt.
+        }
+
+        guard let responseURL,
+              let mode,
+              let response = waitForResponse(at: responseURL) else {
+            return
+        }
+        if let output = hookOutput(agent: agent, mode: mode, eventName: eventName, response: response, payload: payload) {
+            print(output)
         }
     }
 
@@ -168,6 +191,13 @@ struct CormacAgentHook {
             hooks: &hooks
         )
         upsertHook(
+            event: "PreToolUse",
+            matcher: "AskUserQuestion|ExitPlanMode",
+            agent: "claude",
+            commandEvent: "PreToolUse",
+            hooks: &hooks
+        )
+        upsertHook(
             event: "Notification",
             matcher: "permission_prompt|elicitation_dialog|idle_prompt",
             agent: "claude",
@@ -179,6 +209,13 @@ struct CormacAgentHook {
             matcher: "*",
             agent: "claude",
             commandEvent: "Elicitation",
+            hooks: &hooks
+        )
+        upsertHook(
+            event: "Stop",
+            matcher: nil,
+            agent: "claude",
+            commandEvent: "Stop",
             hooks: &hooks
         )
 
@@ -271,6 +308,7 @@ struct CormacAgentHook {
                 [
                     "type": "command",
                     "command": command,
+                    "timeout": 600,
                 ],
             ],
         ]
@@ -303,6 +341,304 @@ struct CormacAgentHook {
                 hooks[event] = cleanedGroups
             }
         }
+    }
+
+    private static func promptText(from toolInput: [String: Any]) -> String? {
+        if let plan = (toolInput["plan"] as? String)?.nilIfEmpty {
+            return plan
+        }
+        if let prompt = (toolInput["prompt"] as? String)?.nilIfEmpty {
+            return prompt
+        }
+        if let question = questionText(from: toolInput)?.nilIfEmpty {
+            return question
+        }
+        return nil
+    }
+
+    private static func detailText(from toolInput: [String: Any]) -> String? {
+        let knownKeys: Set<String> = [
+            "answers",
+            "command",
+            "description",
+            "file_path",
+            "plan",
+            "prompt",
+            "question",
+            "questions",
+        ]
+        let remaining = toolInput.filter { !knownKeys.contains($0.key) }
+        guard !remaining.isEmpty else { return nil }
+        return prettyJSONString(remaining)
+    }
+
+    private static func questionText(from toolInput: [String: Any]) -> String? {
+        guard let questions = toolInput["questions"] as? [[String: Any]],
+              !questions.isEmpty else {
+            return (toolInput["question"] as? String)?.nilIfEmpty
+        }
+        return questions.compactMap { question in
+            guard let text = (question["question"] as? String)?.nilIfEmpty else { return nil }
+            let options = (question["options"] as? [[String: Any]])?
+                .compactMap { ($0["label"] as? String)?.nilIfEmpty }
+                .joined(separator: ", ")
+            if let header = (question["header"] as? String)?.nilIfEmpty {
+                return "\(header): \(text)\(options.map { "\nOptions: \($0)" } ?? "")"
+            }
+            return "\(text)\(options.map { "\nOptions: \($0)" } ?? "")"
+        }.joined(separator: "\n\n").nilIfEmpty
+    }
+
+    private static func firstQuestion(in toolInput: [String: Any]) -> [String: Any]? {
+        guard let questions = toolInput["questions"] as? [[String: Any]] else { return nil }
+        return questions.first
+    }
+
+    private static func isMultiSelectQuestion(_ question: [String: Any]) -> Bool {
+        question["multiSelect"] as? Bool == true
+    }
+
+    private static func responseMode(eventName: String, kind: String, toolName: String?) -> String? {
+        switch eventName {
+        case "PermissionRequest":
+            return "permission"
+        case "Stop" where kind == "question":
+            return "continuation"
+        case "Elicitation":
+            return "elicitation"
+        case "PreToolUse" where toolName == "AskUserQuestion":
+            return "askUserQuestion"
+        case "PreToolUse" where toolName == "ExitPlanMode":
+            return "exitPlanMode"
+        default:
+            return nil
+        }
+    }
+
+    private static func actions(
+        eventName: String,
+        kind: String,
+        toolName: String?,
+        toolInput: [String: Any]
+    ) -> [[String: String]]? {
+        switch responseMode(eventName: eventName, kind: kind, toolName: toolName) {
+        case "permission":
+            return [
+                ["id": "allow", "label": "Allow", "style": "primary"],
+                ["id": "deny", "label": "Deny", "style": "destructive"],
+            ]
+        case "askUserQuestion":
+            guard let question = firstQuestion(in: toolInput),
+                  !isMultiSelectQuestion(question),
+                  let options = question["options"] as? [[String: Any]] else {
+                return nil
+            }
+            let labels = options.compactMap { ($0["label"] as? String)?.nilIfEmpty }
+            guard !labels.isEmpty else { return nil }
+            return labels.enumerated().map { index, label in
+                [
+                    "id": label,
+                    "label": label,
+                    "style": index == 0 ? "primary" : "secondary",
+                ]
+            }
+        case "exitPlanMode":
+            return [
+                ["id": "allow", "label": "Approve", "style": "primary"],
+                ["id": "deny", "label": "Revise", "style": "destructive"],
+            ]
+        case "elicitation":
+            return [
+                ["id": "accept", "label": "Accept", "style": "primary"],
+                ["id": "decline", "label": "Decline", "style": "destructive"],
+                ["id": "cancel", "label": "Cancel", "style": "secondary"],
+            ]
+        default:
+            return nil
+        }
+    }
+
+    private static func allowsTextResponse(
+        eventName: String,
+        kind: String,
+        toolName: String?,
+        toolInput: [String: Any]
+    ) -> Bool? {
+        switch responseMode(eventName: eventName, kind: kind, toolName: toolName) {
+        case "continuation", "elicitation", "exitPlanMode":
+            return true
+        case "askUserQuestion":
+            guard let question = firstQuestion(in: toolInput),
+                  let options = question["options"] as? [[String: Any]] else {
+                return true
+            }
+            return options.isEmpty || isMultiSelectQuestion(question) ? true : nil
+        default:
+            return nil
+        }
+    }
+
+    private static func textResponsePlaceholder(eventName: String, kind: String, toolName: String?) -> String? {
+        switch responseMode(eventName: eventName, kind: kind, toolName: toolName) {
+        case "continuation":
+            return "Continue with:"
+        case "askUserQuestion":
+            return "Answer:"
+        case "exitPlanMode":
+            return "Revision request:"
+        case "elicitation":
+            return "Response:"
+        default:
+            return nil
+        }
+    }
+
+    private static func waitForResponse(at url: URL) -> [String: Any]? {
+        let deadline = Date().addingTimeInterval(600)
+        while Date() < deadline {
+            if let data = try? Data(contentsOf: url),
+               let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+                try? FileManager.default.removeItem(at: url)
+                return object
+            }
+            usleep(200_000)
+        }
+        return nil
+    }
+
+    private static func hookOutput(
+        agent: String,
+        mode: String,
+        eventName: String,
+        response: [String: Any],
+        payload: [String: Any]
+    ) -> String? {
+        let actionID = response["actionID"] as? String ?? "fallback"
+        let text = (response["text"] as? String)?.nilIfEmpty
+        guard actionID != "fallback" else { return nil }
+
+        switch mode {
+        case "permission":
+            return permissionOutput(agent: agent, eventName: eventName, actionID: actionID, text: text)
+        case "continuation":
+            guard let text else { return nil }
+            return continuationOutput(text: text)
+        case "askUserQuestion":
+            return askUserQuestionOutput(actionID: actionID, text: text, payload: payload)
+        case "exitPlanMode":
+            return exitPlanModeOutput(actionID: actionID, text: text, payload: payload)
+        case "elicitation":
+            return elicitationOutput(actionID: actionID, text: text, payload: payload)
+        default:
+            return nil
+        }
+    }
+
+    private static func permissionOutput(agent: String, eventName: String, actionID: String, text: String?) -> String? {
+        let allow = actionID == "allow"
+        if agent.lowercased() == "codex" {
+            let decision: [String: Any] = allow
+                ? ["behavior": "allow"]
+                : ["behavior": "deny", "message": text ?? "Denied in Cormac."]
+            return jsonString([
+                "hookSpecificOutput": [
+                    "hookEventName": "PermissionRequest",
+                    "decision": decision,
+                ],
+            ])
+        }
+
+        let decision: [String: Any] = allow
+            ? ["behavior": "allow"]
+            : ["behavior": "deny", "message": text ?? "Denied in Cormac."]
+        return jsonString([
+            "hookSpecificOutput": [
+                "hookEventName": eventName,
+                "decision": decision,
+            ],
+        ])
+    }
+
+    private static func continuationOutput(text: String) -> String? {
+        return jsonString([
+            "decision": "block",
+            "reason": text,
+        ])
+    }
+
+    private static func askUserQuestionOutput(actionID: String, text: String?, payload: [String: Any]) -> String? {
+        guard var updatedInput = payload["tool_input"] as? [String: Any],
+              let question = firstQuestion(in: updatedInput),
+              let questionText = (question["question"] as? String)?.nilIfEmpty else {
+            return nil
+        }
+        let answer = text ?? (actionID == "submit" ? nil : actionID)
+        guard let answer else { return nil }
+        updatedInput["answers"] = [questionText: answer]
+        return jsonString([
+            "hookSpecificOutput": [
+                "hookEventName": "PreToolUse",
+                "permissionDecision": "allow",
+                "updatedInput": updatedInput,
+            ],
+        ])
+    }
+
+    private static func exitPlanModeOutput(actionID: String, text: String?, payload: [String: Any]) -> String? {
+        let allow = actionID == "allow"
+        var hookOutput: [String: Any] = [
+            "hookEventName": "PreToolUse",
+            "permissionDecision": allow ? "allow" : "deny",
+        ]
+        if allow, let toolInput = payload["tool_input"] as? [String: Any] {
+            hookOutput["updatedInput"] = toolInput
+        }
+        if let text {
+            hookOutput["permissionDecisionReason"] = text
+        } else if !allow {
+            hookOutput["permissionDecisionReason"] = "Revise the plan before continuing."
+        }
+        return jsonString(["hookSpecificOutput": hookOutput])
+    }
+
+    private static func elicitationOutput(actionID: String, text: String?, payload: [String: Any]) -> String? {
+        let contentKey = firstRequestedSchemaStringKey(in: payload) ?? "response"
+        let content: [String: Any] = text.map { [contentKey: $0] } ?? [:]
+        return jsonString([
+            "hookSpecificOutput": [
+                "hookEventName": "Elicitation",
+                "action": actionID,
+                "content": content,
+            ],
+        ])
+    }
+
+    private static func firstRequestedSchemaStringKey(in payload: [String: Any]) -> String? {
+        guard let schema = payload["requested_schema"] as? [String: Any],
+              let properties = schema["properties"] as? [String: Any] else {
+            return nil
+        }
+        for (key, value) in properties {
+            guard let field = value as? [String: Any] else { continue }
+            if (field["type"] as? String) == "string" {
+                return key
+            }
+        }
+        return properties.keys.sorted().first
+    }
+
+    private static func prettyJSONString(_ object: [String: Any]) -> String? {
+        guard let data = try? JSONSerialization.data(withJSONObject: object, options: [.prettyPrinted, .sortedKeys]) else {
+            return nil
+        }
+        return String(data: data, encoding: .utf8)
+    }
+
+    private static func jsonString(_ object: [String: Any]) -> String? {
+        guard let data = try? JSONSerialization.data(withJSONObject: object, options: [.sortedKeys]) else {
+            return nil
+        }
+        return String(data: data, encoding: .utf8)
     }
 
     private static func enableCodexHooksFeature(configURL: URL) {
@@ -361,6 +697,7 @@ struct CormacAgentHook {
         lastAssistantMessage: String?
     ) -> String {
         if toolName == "AskUserQuestion" { return "question" }
+        if toolName == "ExitPlanMode" { return "question" }
         switch eventName {
         case "PermissionRequest":
             return "permission"
