@@ -147,7 +147,11 @@ final class AgentAttentionCenter: NSObject, UNUserNotificationCenterDelegate {
         startWatchingHookInbox()
     }
 
-    func submit(_ event: AgentAttentionEvent, responseHandler: ((AgentAttentionResponse) -> Void)? = nil) {
+    func submit(
+        _ event: AgentAttentionEvent,
+        responseHandler: ((AgentAttentionResponse) -> Void)? = nil,
+        forceFloatingWindow: Bool = false
+    ) {
         if event.source == .hook,
            !AppPreferences.shared.cliAgentNotificationHooksEnabled {
             respondToHook(event: event, response: AgentAttentionResponse(actionID: "fallback", text: nil))
@@ -171,7 +175,9 @@ final class AgentAttentionCenter: NSObject, UNUserNotificationCenterDelegate {
         postAttentionChange()
 
         if event.isActionable {
-            if NSApp.isActive, event.source == .hook {
+            if forceFloatingWindow {
+                AgentAttentionFloatingWindowManager.shared.present(event)
+            } else if NSApp.isActive, event.source == .hook {
                 respondToHook(event: event, response: AgentAttentionResponse(actionID: "fallback", text: nil))
             } else if !NSApp.isActive {
                 AgentAttentionFloatingWindowManager.shared.present(event)
