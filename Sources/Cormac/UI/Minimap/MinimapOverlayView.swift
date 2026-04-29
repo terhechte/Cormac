@@ -22,8 +22,8 @@ final class MinimapOverlayView: NSView {
     /// Tiles shrink below this when there are more cards than fit; they
     /// never grow larger.
     static let targetTileWidth: CGFloat = CormacDesign.Size.minimapTileWidth
-    static let tileSpacing: CGFloat = 10
-    static let horizontalInset: CGFloat = 10
+    static let tileSpacing: CGFloat = 12
+    static let horizontalInset: CGFloat = 16
 
     private let background = NSVisualEffectView()
     private let stackView = NSStackView()
@@ -63,14 +63,18 @@ final class MinimapOverlayView: NSView {
 
     private func setupViews() {
         wantsLayer = true
-        layer?.cornerRadius = CormacDesign.Radius.medium
+        layer?.cornerRadius = CormacDesign.Radius.overlay
         layer?.masksToBounds = false
         layer?.borderWidth = 1
-        layer?.borderColor = NSColor.white.withAlphaComponent(0.06).cgColor
+        layer?.borderColor = NSColor.white.withAlphaComponent(0.10).cgColor
+        layer?.shadowColor = NSColor.black.cgColor
+        layer?.shadowOpacity = 0.22
+        layer?.shadowRadius = 18
+        layer?.shadowOffset = NSSize(width: 0, height: 8)
 
         let backgroundContainer = NSView()
         backgroundContainer.wantsLayer = true
-        backgroundContainer.layer?.cornerRadius = CormacDesign.Radius.medium
+        backgroundContainer.layer?.cornerRadius = CormacDesign.Radius.overlay
         backgroundContainer.layer?.masksToBounds = true
         backgroundContainer.translatesAutoresizingMaskIntoConstraints = false
         addSubview(backgroundContainer)
@@ -78,6 +82,8 @@ final class MinimapOverlayView: NSView {
         background.material = .hudWindow
         background.state = .active
         background.blendingMode = .withinWindow
+        background.wantsLayer = true
+        background.layer?.backgroundColor = NSColor.black.withAlphaComponent(0.18).cgColor
         background.translatesAutoresizingMaskIntoConstraints = false
         backgroundContainer.addSubview(background)
 
@@ -86,9 +92,9 @@ final class MinimapOverlayView: NSView {
         stackView.distribution = .fillEqually
         stackView.spacing = Self.tileSpacing
         stackView.edgeInsets = NSEdgeInsets(
-            top: MinimapTileView.topOverhang + 2,
+            top: 14,
             left: Self.horizontalInset,
-            bottom: 6,
+            bottom: 10,
             right: Self.horizontalInset
         )
         stackView.translatesAutoresizingMaskIntoConstraints = false
@@ -146,7 +152,7 @@ final class MinimapOverlayView: NSView {
             layer?.borderColor = CormacDesign.Color.agentAttentionBorder.cgColor
         } else {
             layer?.borderWidth = 1
-            layer?.borderColor = NSColor.white.withAlphaComponent(0.06).cgColor
+            layer?.borderColor = NSColor.white.withAlphaComponent(0.10).cgColor
         }
     }
 
@@ -236,6 +242,11 @@ struct MinimapTileData {
 @MainActor
 final class MinimapTileView: NSView {
     static let topOverhang: CGFloat = 10
+    private static let tileCornerRadius: CGFloat = 8
+    private static let tileHorizontalInset: CGFloat = 12
+    private static let tileBottomInset: CGFloat = 9
+    private static let letterPillHeight: CGFloat = 20
+    private static let letterPillMinWidth: CGFloat = 26
 
     let entryID: WorkspaceEntry.ID
     private let cardBody = NSView()
@@ -265,7 +276,7 @@ final class MinimapTileView: NSView {
 
         cardBody.applyCormacLayer(
             backgroundColor: CormacDesign.Color.minimapTileBackground,
-            cornerRadius: CormacDesign.Radius.tile,
+            cornerRadius: Self.tileCornerRadius,
             borderColor: Self.inactiveBorderColor,
             borderWidth: 1,
             masksToBounds: true
@@ -274,6 +285,7 @@ final class MinimapTileView: NSView {
         addSubview(cardBody)
 
         kindBar.wantsLayer = true
+        kindBar.layer?.cornerRadius = CormacDesign.Size.minimapKindBarHeight / 2
         kindBar.translatesAutoresizingMaskIntoConstraints = false
         cardBody.addSubview(kindBar)
 
@@ -285,14 +297,18 @@ final class MinimapTileView: NSView {
         // straddling the top edge like the mockup.
         letterPill.applyCormacLayer(
             backgroundColor: CormacDesign.Color.minimapLetterPillBackground,
-            cornerRadius: CormacDesign.Radius.pill,
+            cornerRadius: Self.letterPillHeight / 2,
             borderColor: CormacDesign.Color.minimapTileBorder,
             borderWidth: 1
         )
+        letterPill.layer?.shadowColor = NSColor.black.cgColor
+        letterPill.layer?.shadowOpacity = 0.30
+        letterPill.layer?.shadowRadius = 5
+        letterPill.layer?.shadowOffset = .zero
         letterPill.translatesAutoresizingMaskIntoConstraints = false
         addSubview(letterPill, positioned: .above, relativeTo: cardBody)
 
-        letterLabel.applyCormacLabelStyle(.monospaceBodyBold, color: .secondaryLabelColor)
+        letterLabel.applyCormacLabelStyle(.monospaceSmallBold, color: .secondaryLabelColor)
         letterLabel.alignment = .center
         letterLabel.translatesAutoresizingMaskIntoConstraints = false
         letterPill.addSubview(letterLabel)
@@ -303,20 +319,20 @@ final class MinimapTileView: NSView {
             cardBody.topAnchor.constraint(equalTo: topAnchor, constant: Self.topOverhang),
             cardBody.bottomAnchor.constraint(equalTo: bottomAnchor),
 
-            kindBar.leadingAnchor.constraint(equalTo: cardBody.leadingAnchor),
-            kindBar.trailingAnchor.constraint(equalTo: cardBody.trailingAnchor),
-            kindBar.topAnchor.constraint(equalTo: cardBody.topAnchor),
+            kindBar.leadingAnchor.constraint(equalTo: cardBody.leadingAnchor, constant: Self.tileHorizontalInset),
+            kindBar.trailingAnchor.constraint(equalTo: cardBody.trailingAnchor, constant: -Self.tileHorizontalInset),
+            kindBar.topAnchor.constraint(equalTo: cardBody.topAnchor, constant: 8),
             kindBar.heightAnchor.constraint(equalToConstant: CormacDesign.Size.minimapKindBarHeight),
 
-            bodyContainer.leadingAnchor.constraint(equalTo: cardBody.leadingAnchor, constant: 4),
-            bodyContainer.trailingAnchor.constraint(equalTo: cardBody.trailingAnchor, constant: -4),
-            bodyContainer.topAnchor.constraint(equalTo: kindBar.bottomAnchor, constant: 3),
-            bodyContainer.bottomAnchor.constraint(equalTo: cardBody.bottomAnchor, constant: -4),
+            bodyContainer.leadingAnchor.constraint(equalTo: cardBody.leadingAnchor, constant: Self.tileHorizontalInset),
+            bodyContainer.trailingAnchor.constraint(equalTo: cardBody.trailingAnchor, constant: -Self.tileHorizontalInset),
+            bodyContainer.topAnchor.constraint(equalTo: kindBar.bottomAnchor, constant: 10),
+            bodyContainer.bottomAnchor.constraint(equalTo: cardBody.bottomAnchor, constant: -Self.tileBottomInset),
 
             letterPill.centerXAnchor.constraint(equalTo: centerXAnchor),
             letterPill.topAnchor.constraint(equalTo: topAnchor),
-            letterPill.widthAnchor.constraint(greaterThanOrEqualToConstant: CormacDesign.Size.letterPillMinWidth),
-            letterPill.heightAnchor.constraint(equalToConstant: CormacDesign.Size.letterPillHeight),
+            letterPill.widthAnchor.constraint(greaterThanOrEqualToConstant: Self.letterPillMinWidth),
+            letterPill.heightAnchor.constraint(equalToConstant: Self.letterPillHeight),
 
             letterLabel.leadingAnchor.constraint(equalTo: letterPill.leadingAnchor, constant: 6),
             letterLabel.trailingAnchor.constraint(equalTo: letterPill.trailingAnchor, constant: -6),
@@ -526,9 +542,9 @@ private final class SplitBorderedContainer: NSView {
         border.backgroundColor = CormacDesign.Color.minimapInternalDivider.cgColor
         switch axis {
         case .horizontal:
-            border.frame = NSRect(x: 0, y: 2, width: 1, height: bounds.height - 4)
+            border.frame = NSRect(x: 0, y: 3, width: 1, height: bounds.height - 6)
         case .vertical:
-            border.frame = NSRect(x: 4, y: 0, width: bounds.width - 8, height: 1)
+            border.frame = NSRect(x: 6, y: 0, width: bounds.width - 12, height: 1)
         }
         layer?.addSublayer(border)
     }
@@ -555,7 +571,7 @@ private final class PaneLabelView: NSView {
             )
         }
 
-        titleLabel.applyCormacLabelStyle(.monospaceCaption)
+        titleLabel.applyCormacLabelStyle(.monospaceSmall)
         titleLabel.lineBreakMode = .byTruncatingTail
         titleLabel.maximumNumberOfLines = 1
         titleLabel.translatesAutoresizingMaskIntoConstraints = false
@@ -569,11 +585,11 @@ private final class PaneLabelView: NSView {
         addSubview(digitBadge)
 
         NSLayoutConstraint.activate([
-            titleLabel.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 4),
-            titleLabel.trailingAnchor.constraint(lessThanOrEqualTo: digitBadge.leadingAnchor, constant: -4),
+            titleLabel.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 2),
+            titleLabel.trailingAnchor.constraint(lessThanOrEqualTo: digitBadge.leadingAnchor, constant: -6),
             titleLabel.centerYAnchor.constraint(equalTo: centerYAnchor),
 
-            digitBadge.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -4),
+            digitBadge.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -2),
             digitBadge.centerYAnchor.constraint(equalTo: centerYAnchor),
             digitBadge.widthAnchor.constraint(greaterThanOrEqualToConstant: 10),
         ])
@@ -591,7 +607,7 @@ private final class PaneLabelView: NSView {
         // while a foreground command is running, so `isAlive` is really
         // "a command is running," not "the shell is up").
         if info.isActivePane {
-            titleLabel.applyCormacLabelStyle(.monospaceCaptionSemibold, color: CormacDesign.Color.vimModeAccent)
+            titleLabel.applyCormacLabelStyle(.monospaceCaptionMedium, color: CormacDesign.Color.vimModeAccent)
         } else if !info.isAlive {
             titleLabel.textColor = .tertiaryLabelColor
         } else {

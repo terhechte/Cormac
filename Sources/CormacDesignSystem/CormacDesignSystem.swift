@@ -117,23 +117,23 @@ public enum CormacDesign {
         // MARK: - Minimap palette
 
         public static var minimapTileBackground: NSColor {
-            NSColor(calibratedWhite: 0.16, alpha: 0.85)
+            NSColor(calibratedWhite: 0.18, alpha: 0.94)
         }
 
         public static var minimapTileBorder: NSColor {
-            NSColor.white.withAlphaComponent(0.12)
+            NSColor.white.withAlphaComponent(0.18)
         }
 
         public static var minimapLetterPillBackground: NSColor {
-            NSColor.black.withAlphaComponent(0.78)
+            NSColor.black.withAlphaComponent(0.86)
         }
 
         public static var minimapInternalDivider: NSColor {
-            NSColor.white.withAlphaComponent(0.25)
+            NSColor.white.withAlphaComponent(0.18)
         }
 
         public static var minimapPaneIdleText: NSColor {
-            NSColor.white.withAlphaComponent(0.55)
+            NSColor.white.withAlphaComponent(0.62)
         }
 
         public static var pendingBorder: NSColor {
@@ -247,7 +247,7 @@ public enum CormacDesign {
         public static let splitDividerThickness: CGFloat = 4
         public static let internalDividerThickness: CGFloat = 1
         public static let minimapTileWidth: CGFloat = 210
-        public static let minimapKindBarHeight: CGFloat = 3
+        public static let minimapKindBarHeight: CGFloat = 2
         public static let letterPillHeight: CGFloat = 18
         public static let letterPillMinWidth: CGFloat = 22
     }
