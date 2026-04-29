@@ -1,6 +1,7 @@
 import AppKit
 import CormacDesignSystem
 import GridLinked
+import SwiftUI
 
 /// Process-wide cache of parsed GridLinked sessions, keyed by workspace. The
 /// initial per-workspace scan is slow (tens of seconds on a large
@@ -272,46 +273,17 @@ final class WorkspaceSearchController: NSObject {
     static let contentWidth: CGFloat = 720
     static let contentHeight: CGFloat = 580
 
+    private let viewModel = WorkspaceSearchViewModel()
     private let contentView: WorkspaceSearchContentView
-    private let searchField = NSSearchField()
-    private let scopeControl = NSSegmentedControl()
-    private let liveTerminalsToggle = NSButton(checkboxWithTitle: "Live terminals", target: nil, action: nil)
-    private let webViewsToggle = NSButton(checkboxWithTitle: "Web views", target: nil, action: nil)
-    private let pastSessionsToggle = NSButton(checkboxWithTitle: "Past agent sessions", target: nil, action: nil)
-    private let providerChip = NSPopUpButton(frame: .zero, pullsDown: false)
-    private let timeChip = NSPopUpButton(frame: .zero, pullsDown: false)
-    private let statusLabel = NSTextField(labelWithString: "")
-    private let keyHintLabel = NSTextField(labelWithString: "↵ jump  ·  ⎋ close")
-    private let scrollView = NSScrollView()
-    private let tableView = NSTableView()
-    private var results: [WorkspaceSearchRow] = []
-    private var sessions: [Conversation] = []
-    private var terminalSnapshots: [WorkspaceWindowController.TerminalSurfaceSnapshot] = []
-    private var webViewSnapshots: [WorkspaceWindowController.WebViewContentSnapshot] = []
-    /// Token bumped on each `show()` / scope change — async web-view
-    /// reads check this before writing back, so late responses from a
-    /// previous scope don't stomp the current state.
-    private var webViewLoadToken: Int = 0
-    private var workspaceURL: URL?
-    private var workspace: Workspace?
-    private var scope: SearchScope = .thisWorkspace
-    private var sources = SearchSources()
-    private var providerFilter: Provider? = nil
-    private var timeFilter: SearchTimeFilter = .any
     private weak var activeHost: WorkspaceOverlayHost?
-    private var terminalSnapshotProvider: ((SearchScope) -> [WorkspaceWindowController.TerminalSurfaceSnapshot])?
-    private var webViewSnapshotProvider: ((SearchScope) async -> [WorkspaceWindowController.WebViewContentSnapshot])?
-    private var onActivateTerminal: ((Workspace.ID, WorkspaceEntry.ID, PaneID) -> Void)?
-    private var onActivateWebView: ((Workspace.ID, WorkspaceEntry.ID, PaneID, String?) -> Void)?
-    private var workspaceTitleLookup: ((Workspace.ID) -> String?)?
 
     override init() {
         contentView = WorkspaceSearchContentView(
-            frame: NSRect(x: 0, y: 0, width: Self.contentWidth, height: Self.contentHeight)
+            frame: NSRect(x: 0, y: 0, width: Self.contentWidth, height: Self.contentHeight),
+            viewModel: viewModel
         )
         super.init()
-        setupViews()
-        contentView.onCancel = { [weak self] in self?.dismiss() }
+        viewModel.onDismiss = { [weak self] in self?.dismiss() }
     }
 
     func show(
@@ -324,57 +296,35 @@ final class WorkspaceSearchController: NSObject {
         workspaceTitleLookup: ((Workspace.ID) -> String?)? = nil
     ) {
         guard let host else { return }
-        self.workspace = workspace
-        workspaceURL = workspace?.rootFolder
-        self.terminalSnapshotProvider = terminalSnapshotProvider
-        self.webViewSnapshotProvider = webViewSnapshotProvider
-        self.onActivateTerminal = onActivateTerminal
-        self.onActivateWebView = onActivateWebView
-        self.workspaceTitleLookup = workspaceTitleLookup
-        scope = .thisWorkspace
-        sources = SearchSources()
-        providerFilter = nil
-        timeFilter = .any
-        scopeControl.selectedSegment = scope.rawValue
-        liveTerminalsToggle.state = sources.liveTerminals ? .on : .off
-        webViewsToggle.state = sources.webViews ? .on : .off
-        pastSessionsToggle.state = sources.pastSessions ? .on : .off
-        providerChip.selectItem(at: 0)
-        timeChip.selectItem(at: 0)
-        // Capture a snapshot of every live terminal in scope once on
-        // open. Reads are cheap (a few MB total), no need to cache, and the
-        // user expects "what's on screen right now."
-        terminalSnapshots = terminalSnapshotProvider?(scope) ?? []
-        webViewSnapshots = []
-        sessions = []
-        searchField.stringValue = ""
-        // Render terminal results immediately — they're the "right now"
-        // data the user is most likely hunting for. Webviews and past
-        // sessions stream in via their async providers and merge into
-        // the list as they arrive.
-        refreshResults()
-        reloadWebViewSnapshots()
+        viewModel.bind(
+            workspace: workspace,
+            terminalSnapshotProvider: terminalSnapshotProvider,
+            webViewSnapshotProvider: webViewSnapshotProvider,
+            onActivateTerminal: onActivateTerminal,
+            onActivateWebView: onActivateWebView,
+            workspaceTitleLookup: workspaceTitleLookup
+        )
 
         activeHost = host
         host.onDismiss = { [weak self] in self?.handleHostDismiss() }
         host.present(contentView, width: Self.contentWidth, height: Self.contentHeight)
-        host.window?.makeFirstResponder(searchField)
+        host.window?.makeFirstResponder(contentView)
 
         // Subscribe to the shared cache: the first ⌘F triggers a scan; every
         // subsequent open gets the cached snapshot instantly. Cache entries
         // are keyed by workspace, so connectors can push the workspace filter
         // down to the filesystem layer for a much cheaper scan.
         let cache = WorkspaceSessionCache.shared
-        let workspace = workspaceURL
+        let workspaceURL = workspace?.rootFolder
         cache.addObserver(
             id: ObjectIdentifier(self).debugDescription,
-            workspace: workspace
+            workspace: workspaceURL
         ) { [weak self] sessions, progress in
-            self?.handleCacheUpdate(sessions: sessions, progress: progress)
+            self?.viewModel.handleCacheUpdate(sessions: sessions, progress: progress)
         }
-        cache.ensureLoaded(workspace: workspace)
-        if !cache.isLoaded(workspace: workspace) {
-            statusLabel.stringValue = "Loading sessions…"
+        cache.ensureLoaded(workspace: workspaceURL)
+        if !cache.isLoaded(workspace: workspaceURL) {
+            viewModel.statusText = "Loading sessions…"
         }
     }
 
@@ -385,793 +335,55 @@ final class WorkspaceSearchController: NSObject {
     private func handleHostDismiss() {
         WorkspaceSessionCache.shared.removeObserver(
             id: ObjectIdentifier(self).debugDescription,
-            workspace: workspaceURL
+            workspace: viewModel.workspaceURL
         )
+        viewModel.unbind()
         activeHost = nil
     }
+}
 
-    private func handleCacheUpdate(sessions: [Conversation], progress: String?) {
-        // Cache entries are pre-filtered by workspace at scan time, so
-        // `sessions` is already scoped to the active workspace. Apply
-        // partial results unconditionally so rows trickle in as each
-        // provider completes; override the status label with the in-flight
-        // progress message so the user sees *which* provider is pending.
-        self.sessions = sessions
-        refreshResults()
-        if let progress {
-            statusLabel.stringValue = progress
-        }
-    }
+/// Root content view for the Workspace Search. Hosts the SwiftUI search
+/// panel on top of a translucent overlay surface. Escape and ⌘W are
+/// intercepted by the hosting `WorkspaceWindow` so this view only needs
+/// to be a plain first-responder-accepting container that forwards focus
+/// into the SwiftUI tree.
+@MainActor
+final class WorkspaceSearchContentView: CormacOverlayPanelView {
+    private let hostingController: NSHostingController<WorkspaceSearchView>
+    private let viewModel: WorkspaceSearchViewModel
 
-    private func summaryStatus() -> String {
-        let contentRows = results.filter { !$0.isHeader }.count
-        let terminalCount = terminalSnapshots.count
-        let webViewCount = webViewSnapshots.count
-        let sessionCount = sessions.count
+    init(frame frameRect: NSRect, viewModel: WorkspaceSearchViewModel) {
+        self.viewModel = viewModel
+        hostingController = NSHostingController(
+            rootView: WorkspaceSearchView(model: viewModel)
+        )
+        super.init(frame: frameRect)
 
-        let query = searchField.stringValue.trimmingCharacters(in: .whitespaces)
-        if !query.isEmpty {
-            if contentRows == 0 {
-                return "No matches for \u{201C}\(query)\u{201D}"
-            }
-            return "\(contentRows) match\(contentRows == 1 ? "" : "es") · \(scope.title.lowercased())"
-        }
-
-        if sessionCount == 0, terminalCount == 0, webViewCount == 0 {
-            return workspaceURL == nil
-                ? "No sessions on disk"
-                : "No sessions for this folder"
-        }
-        var parts: [String] = []
-        if terminalCount > 0 { parts.append("\(terminalCount) terminal\(terminalCount == 1 ? "" : "s")") }
-        if webViewCount > 0 { parts.append("\(webViewCount) web view\(webViewCount == 1 ? "" : "s")") }
-        if sessionCount > 0 { parts.append("\(sessionCount) session\(sessionCount == 1 ? "" : "s")") }
-        var base = parts.joined(separator: " · ")
-        if let age = WorkspaceSessionCache.shared.age(workspace: workspaceURL), age > 30 {
-            if age < 60 {
-                base += " · cached"
-            } else {
-                base += " · cached \(Int(age / 60))m ago"
-            }
-        }
-        return base
-    }
-
-    private func setupViews() {
-        searchField.placeholderString = "Search live terminals and past agent sessions…"
-        searchField.applyCormacOverlaySearchStyle()
-        searchField.delegate = self
-        searchField.translatesAutoresizingMaskIntoConstraints = false
-        contentView.addSubview(searchField)
-
-        scopeControl.segmentStyle = .rounded
-        scopeControl.segmentDistribution = .fillEqually
-        scopeControl.trackingMode = .selectOne
-        scopeControl.segmentCount = SearchScope.allCases.count
-        for scope in SearchScope.allCases {
-            scopeControl.setLabel(scope.title, forSegment: scope.rawValue)
-        }
-        scopeControl.selectedSegment = SearchScope.thisWorkspace.rawValue
-        scopeControl.target = self
-        scopeControl.action = #selector(scopeChanged)
-        scopeControl.translatesAutoresizingMaskIntoConstraints = false
-        contentView.addSubview(scopeControl)
-
-        for toggle in [liveTerminalsToggle, webViewsToggle, pastSessionsToggle] {
-            toggle.target = self
-            toggle.action = #selector(sourcesChanged(_:))
-            toggle.state = .on
-            toggle.font = NSFont.systemFont(ofSize: 11)
-            toggle.translatesAutoresizingMaskIntoConstraints = false
-            contentView.addSubview(toggle)
-        }
-
-        providerChip.bezelStyle = .roundRect
-        providerChip.font = NSFont.systemFont(ofSize: 11)
-        providerChip.addItem(withTitle: "All providers")
-        for provider in Provider.allCases {
-            let item = NSMenuItem(title: Self.providerLabel(provider), action: nil, keyEquivalent: "")
-            item.representedObject = provider
-            providerChip.menu?.addItem(item)
-        }
-        providerChip.target = self
-        providerChip.action = #selector(providerFilterChanged)
-        providerChip.translatesAutoresizingMaskIntoConstraints = false
-        contentView.addSubview(providerChip)
-
-        timeChip.bezelStyle = .roundRect
-        timeChip.font = NSFont.systemFont(ofSize: 11)
-        for filter in SearchTimeFilter.allCases {
-            let item = NSMenuItem(title: filter.title, action: nil, keyEquivalent: "")
-            item.representedObject = filter
-            timeChip.menu?.addItem(item)
-        }
-        timeChip.target = self
-        timeChip.action = #selector(timeFilterChanged)
-        timeChip.translatesAutoresizingMaskIntoConstraints = false
-        contentView.addSubview(timeChip)
-
-        statusLabel.applyCormacLabelStyle(.caption)
-        statusLabel.textColor = .tertiaryLabelColor
-        statusLabel.alignment = .left
-        statusLabel.lineBreakMode = .byTruncatingTail
-        statusLabel.translatesAutoresizingMaskIntoConstraints = false
-        contentView.addSubview(statusLabel)
-
-        keyHintLabel.applyCormacLabelStyle(.monospaceCaption)
-        keyHintLabel.textColor = .tertiaryLabelColor
-        keyHintLabel.alignment = .right
-        keyHintLabel.translatesAutoresizingMaskIntoConstraints = false
-        contentView.addSubview(keyHintLabel)
-
-        let topDivider = NSBox()
-        topDivider.boxType = .separator
-        topDivider.translatesAutoresizingMaskIntoConstraints = false
-        contentView.addSubview(topDivider)
-
-        let bottomDivider = NSBox()
-        bottomDivider.boxType = .separator
-        bottomDivider.translatesAutoresizingMaskIntoConstraints = false
-        contentView.addSubview(bottomDivider)
-
-        tableView.headerView = nil
-        tableView.backgroundColor = .clear
-        tableView.selectionHighlightStyle = .regular
-        tableView.intercellSpacing = NSSize(width: 0, height: 2)
-        tableView.rowHeight = 56
-        tableView.allowsEmptySelection = false
-        tableView.allowsMultipleSelection = false
-        tableView.target = self
-        tableView.doubleAction = #selector(runSelected)
-        tableView.dataSource = self
-        tableView.delegate = self
-        tableView.style = .plain
-
-        let column = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("main"))
-        column.resizingMask = .autoresizingMask
-        tableView.addTableColumn(column)
-
-        scrollView.documentView = tableView
-        scrollView.hasVerticalScroller = true
-        scrollView.drawsBackground = false
-        scrollView.backgroundColor = .clear
-        scrollView.translatesAutoresizingMaskIntoConstraints = false
-        contentView.addSubview(scrollView)
-
+        hostingController.view.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(hostingController.view)
         NSLayoutConstraint.activate([
-            searchField.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 16),
-            searchField.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -16),
-            searchField.topAnchor.constraint(equalTo: contentView.topAnchor, constant: 14),
-            searchField.heightAnchor.constraint(equalToConstant: 32),
-
-            scopeControl.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 16),
-            scopeControl.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -16),
-            scopeControl.topAnchor.constraint(equalTo: searchField.bottomAnchor, constant: 10),
-            scopeControl.heightAnchor.constraint(equalToConstant: 24),
-
-            liveTerminalsToggle.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 16),
-            liveTerminalsToggle.topAnchor.constraint(equalTo: scopeControl.bottomAnchor, constant: 10),
-
-            webViewsToggle.leadingAnchor.constraint(equalTo: liveTerminalsToggle.trailingAnchor, constant: 12),
-            webViewsToggle.centerYAnchor.constraint(equalTo: liveTerminalsToggle.centerYAnchor),
-
-            pastSessionsToggle.leadingAnchor.constraint(equalTo: webViewsToggle.trailingAnchor, constant: 12),
-            pastSessionsToggle.centerYAnchor.constraint(equalTo: liveTerminalsToggle.centerYAnchor),
-
-            timeChip.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -16),
-            timeChip.centerYAnchor.constraint(equalTo: liveTerminalsToggle.centerYAnchor),
-
-            providerChip.trailingAnchor.constraint(equalTo: timeChip.leadingAnchor, constant: -6),
-            providerChip.centerYAnchor.constraint(equalTo: liveTerminalsToggle.centerYAnchor),
-
-            topDivider.leadingAnchor.constraint(equalTo: contentView.leadingAnchor),
-            topDivider.trailingAnchor.constraint(equalTo: contentView.trailingAnchor),
-            topDivider.topAnchor.constraint(equalTo: liveTerminalsToggle.bottomAnchor, constant: 10),
-            topDivider.heightAnchor.constraint(equalToConstant: 1),
-
-            scrollView.leadingAnchor.constraint(equalTo: contentView.leadingAnchor),
-            scrollView.trailingAnchor.constraint(equalTo: contentView.trailingAnchor),
-            scrollView.topAnchor.constraint(equalTo: topDivider.bottomAnchor),
-            scrollView.bottomAnchor.constraint(equalTo: bottomDivider.topAnchor),
-
-            bottomDivider.leadingAnchor.constraint(equalTo: contentView.leadingAnchor),
-            bottomDivider.trailingAnchor.constraint(equalTo: contentView.trailingAnchor),
-            bottomDivider.bottomAnchor.constraint(equalTo: statusLabel.topAnchor, constant: -6),
-            bottomDivider.heightAnchor.constraint(equalToConstant: 1),
-
-            statusLabel.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 16),
-            statusLabel.trailingAnchor.constraint(lessThanOrEqualTo: keyHintLabel.leadingAnchor, constant: -8),
-            statusLabel.bottomAnchor.constraint(equalTo: contentView.bottomAnchor, constant: -10),
-
-            keyHintLabel.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -16),
-            keyHintLabel.centerYAnchor.constraint(equalTo: statusLabel.centerYAnchor),
+            hostingController.view.leadingAnchor.constraint(equalTo: leadingAnchor),
+            hostingController.view.trailingAnchor.constraint(equalTo: trailingAnchor),
+            hostingController.view.topAnchor.constraint(equalTo: topAnchor),
+            hostingController.view.bottomAnchor.constraint(equalTo: bottomAnchor),
         ])
     }
 
-    @objc private func scopeChanged() {
-        guard let newScope = SearchScope(rawValue: scopeControl.selectedSegment) else { return }
-        scope = newScope
-        // Re-snapshot terminals for the new scope. Past sessions are cached
-        // globally for the workspace (see `WorkspaceSessionCache`) so we just
-        // re-filter in memory via `refreshResults`.
-        terminalSnapshots = terminalSnapshotProvider?(scope) ?? []
-        webViewSnapshots = []
-        reloadWebViewSnapshots()
-        // Past sessions can't be scoped to a single card — grey the toggle
-        // so it's obvious why the group disappeared.
-        pastSessionsToggle.isEnabled = scope != .thisCard
-        refreshResults()
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
     }
-
-    @objc private func sourcesChanged(_ sender: NSButton) {
-        sources.liveTerminals = liveTerminalsToggle.state == .on
-        sources.webViews = webViewsToggle.state == .on
-        sources.pastSessions = pastSessionsToggle.state == .on
-        refreshResults()
-    }
-
-    /// Fire an async read of the WebView snapshots for the current scope.
-    /// Web views return their text asynchronously (WKWebView JS bridge),
-    /// so results arrive after the panel is already on-screen; refresh
-    /// the list when they land.
-    private func reloadWebViewSnapshots() {
-        guard let provider = webViewSnapshotProvider else { return }
-        webViewLoadToken &+= 1
-        let token = webViewLoadToken
-        let capturedScope = scope
-        Task { @MainActor [weak self] in
-            let snaps = await provider(capturedScope)
-            guard let self, self.webViewLoadToken == token else { return }
-            self.webViewSnapshots = snaps
-            self.refreshResults()
-        }
-    }
-
-    @objc private func providerFilterChanged() {
-        providerFilter = providerChip.selectedItem?.representedObject as? Provider
-        refreshResults()
-    }
-
-    @objc private func timeFilterChanged() {
-        if let filter = timeChip.selectedItem?.representedObject as? SearchTimeFilter {
-            timeFilter = filter
-        } else {
-            timeFilter = .any
-        }
-        refreshResults()
-    }
-
-    private static func providerLabel(_ provider: Provider) -> String {
-        switch provider {
-        case .claudeCode: return "Claude Code"
-        case .codex: return "Codex"
-        case .piAgent: return "Pi"
-        case .openCode: return "OpenCode"
-        }
-    }
-
-    private func refreshResults() {
-        let query = searchField.stringValue.trimmingCharacters(in: .whitespaces)
-        let now = Date()
-
-        // Build the two groups independently, then merge with section
-        // headers. Empty groups are omitted entirely (no "OPEN NOW" header
-        // when the user unchecked "Live terminals").
-        let terminalRows: [WorkspaceSearchRow] = sources.liveTerminals
-            ? buildTerminalRows(query: query, capturedAt: now)
-            : []
-        let webViewRows: [WorkspaceSearchRow] = sources.webViews
-            ? buildWebViewRows(query: query, capturedAt: now)
-            : []
-        let sessionRows: [WorkspaceSearchRow] = sources.pastSessions
-            ? buildSessionRows(query: query)
-            : []
-
-        var merged: [WorkspaceSearchRow] = []
-        if !terminalRows.isEmpty || !webViewRows.isEmpty {
-            merged.append(.header("OPEN NOW"))
-            merged.append(contentsOf: terminalRows)
-            merged.append(contentsOf: webViewRows)
-        }
-        if !sessionRows.isEmpty {
-            merged.append(.header("PAST AGENT SESSIONS"))
-            merged.append(contentsOf: sessionRows)
-        }
-        // Snapshot the previously-selected row so we can try to preserve
-        // selection across progressive updates (e.g. session rows
-        // arriving after terminals). Terminals and webviews appear
-        // first in the merged list in a stable order, so keeping the
-        // same index usually keeps the user on the same row.
-        let previouslySelected = tableView.selectedRow
-        results = merged
-        tableView.reloadData()
-
-        let targetRow: Int? = {
-            if results.indices.contains(previouslySelected), !results[previouslySelected].isHeader {
-                return previouslySelected
-            }
-            return results.firstIndex(where: { !$0.isHeader })
-        }()
-        if let target = targetRow {
-            tableView.selectRowIndexes(IndexSet(integer: target), byExtendingSelection: false)
-            tableView.scrollRowToVisible(target)
-        }
-        statusLabel.stringValue = summaryStatus()
-    }
-
-    private func buildTerminalRows(query: String, capturedAt: Date) -> [WorkspaceSearchRow] {
-        let filtered = filteredTerminals()
-        if query.isEmpty {
-            return filtered.map { snap in
-                .terminal(WorkspaceSearchRow.TerminalHit(
-                    workspaceID: snap.workspaceID,
-                    entryID: snap.entryID,
-                    paneID: snap.paneID,
-                    title: snap.title,
-                    workspaceTitle: crossWorkspaceTitle(for: snap.workspaceID),
-                    snippet: Self.previewLine(snap.text),
-                    matchRangeInSnippet: nil,
-                    capturedAt: capturedAt
-                ))
-            }
-        }
-        let needle = query.lowercased()
-        var out: [WorkspaceSearchRow] = []
-        for snap in filtered {
-            let haystack = snap.text.lowercased()
-            guard let range = haystack.range(of: needle) else { continue }
-            let offset = haystack.distance(from: haystack.startIndex, to: range.lowerBound)
-            let (snippet, matchRange) = snap.text.snippetWithMatch(
-                around: offset,
-                needleLength: needle.count,
-                context: 60
-            )
-            out.append(.terminal(WorkspaceSearchRow.TerminalHit(
-                workspaceID: snap.workspaceID,
-                entryID: snap.entryID,
-                paneID: snap.paneID,
-                title: snap.title,
-                workspaceTitle: crossWorkspaceTitle(for: snap.workspaceID),
-                snippet: snippet,
-                matchRangeInSnippet: matchRange,
-                capturedAt: capturedAt
-            )))
-        }
-        return out
-    }
-
-    private func buildWebViewRows(query: String, capturedAt: Date) -> [WorkspaceSearchRow] {
-        if query.isEmpty {
-            return webViewSnapshots.map { snap in
-                .webview(WorkspaceSearchRow.WebViewHit(
-                    workspaceID: snap.workspaceID,
-                    entryID: snap.entryID,
-                    paneID: snap.paneID,
-                    title: snap.title,
-                    url: snap.url,
-                    workspaceTitle: crossWorkspaceTitle(for: snap.workspaceID),
-                    snippet: Self.previewLine(snap.text),
-                    matchRangeInSnippet: nil,
-                    capturedAt: capturedAt
-                ))
-            }
-        }
-        let needle = query.lowercased()
-        var out: [WorkspaceSearchRow] = []
-        for snap in webViewSnapshots {
-            let haystack = snap.text.lowercased()
-            guard let range = haystack.range(of: needle) else { continue }
-            let offset = haystack.distance(from: haystack.startIndex, to: range.lowerBound)
-            let (snippet, matchRange) = snap.text.snippetWithMatch(
-                around: offset,
-                needleLength: needle.count,
-                context: 60
-            )
-            out.append(.webview(WorkspaceSearchRow.WebViewHit(
-                workspaceID: snap.workspaceID,
-                entryID: snap.entryID,
-                paneID: snap.paneID,
-                title: snap.title,
-                url: snap.url,
-                workspaceTitle: crossWorkspaceTitle(for: snap.workspaceID),
-                snippet: snippet,
-                matchRangeInSnippet: matchRange,
-                capturedAt: capturedAt
-            )))
-        }
-        return out
-    }
-
-    private func buildSessionRows(query: String) -> [WorkspaceSearchRow] {
-        // Past agent sessions can't be scoped to "this card" — they aren't
-        // tied to a specific terminal. "This card" hides them entirely.
-        guard scope != .thisCard else { return [] }
-        let filtered = filteredSessions()
-        if query.isEmpty {
-            return filtered.map { conv in
-                .session(SearchMatch(
-                    conversation: conv,
-                    messageIndex: 0,
-                    snippet: conv.messages.first.map { Self.previewLine($0.content) } ?? "",
-                    contentOffset: 0
-                ))
-            }
-        }
-        return GridLinked.search(query, in: filtered).map { .session($0) }
-    }
-
-    private func filteredSessions() -> [Conversation] {
-        let cutoff = timeFilter.cutoff()
-        return sessions.filter { conv in
-            if let providerFilter, conv.provider != providerFilter { return false }
-            if let cutoff {
-                let ts = conv.endedAt ?? conv.startedAt ?? .distantPast
-                if ts < cutoff { return false }
-            }
-            return true
-        }
-    }
-
-    /// Narrow `terminalSnapshots` to what the current scope asks for. The
-    /// provider already returned scope-appropriate snapshots at `show()`
-    /// / scope-change time — this only filters further for "This card,"
-    /// which is cheap to re-derive from the full workspace snapshot.
-    private func filteredTerminals() -> [WorkspaceWindowController.TerminalSurfaceSnapshot] {
-        terminalSnapshots
-    }
-
-    private func crossWorkspaceTitle(for workspaceID: Workspace.ID) -> String? {
-        guard scope == .allWorkspaces else { return nil }
-        return workspaceTitleLookup?(workspaceID)
-    }
-
-    private static func previewLine(_ content: String) -> String {
-        let firstLine = content.split(whereSeparator: \.isNewline).first.map(String.init) ?? content
-        return String(firstLine.prefix(160))
-    }
-
-    @objc private func runSelected() {
-        let row = tableView.selectedRow
-        guard results.indices.contains(row) else { return }
-        let selection = results[row]
-        switch selection {
-        case .header:
-            return
-        case .session(let match):
-            dismiss()
-            NSWorkspace.shared.activateFileViewerSelecting([match.conversation.sourcePath])
-        case .terminal(let hit):
-            dismiss()
-            onActivateTerminal?(hit.workspaceID, hit.entryID, hit.paneID)
-        case .webview(let hit):
-            let query = searchField.stringValue.trimmingCharacters(in: .whitespaces)
-            dismiss()
-            onActivateWebView?(hit.workspaceID, hit.entryID, hit.paneID, query.isEmpty ? nil : query)
-        }
-    }
-
-    /// Secondary action (⌘↵): session rows open the JSONL in the default
-    /// app; WebView rows open the page URL in the system browser;
-    /// terminal rows fall back to jumping to the pane.
-    private func runSelectedAlternate() {
-        let row = tableView.selectedRow
-        guard results.indices.contains(row) else { return }
-        switch results[row] {
-        case .header:
-            return
-        case .session(let match):
-            dismiss()
-            NSWorkspace.shared.open(match.conversation.sourcePath)
-        case .terminal(let hit):
-            dismiss()
-            onActivateTerminal?(hit.workspaceID, hit.entryID, hit.paneID)
-        case .webview(let hit):
-            dismiss()
-            if let url = hit.url {
-                NSWorkspace.shared.open(url)
-            } else {
-                onActivateWebView?(hit.workspaceID, hit.entryID, hit.paneID, nil)
-            }
-        }
-    }
-
-    /// Update the footer hint to reflect what Enter / ⌘↵ do for the
-    /// currently selected row.
-    private func updateKeyHint() {
-        let row = tableView.selectedRow
-        guard results.indices.contains(row) else {
-            keyHintLabel.stringValue = "↵ jump  ·  ⎋ close"
-            return
-        }
-        switch results[row] {
-        case .header:
-            keyHintLabel.stringValue = "⎋ close"
-        case .terminal:
-            keyHintLabel.stringValue = "↵ jump to pane  ·  ⎋ close"
-        case .webview:
-            keyHintLabel.stringValue = "↵ jump to page  ·  ⌘↵ open in browser  ·  ⎋ close"
-        case .session:
-            keyHintLabel.stringValue = "↵ reveal in Finder  ·  ⌘↵ open file  ·  ⎋ close"
-        }
-    }
-
-    /// Find the next selectable row in the given direction, stepping over
-    /// non-selectable header rows so arrow keys feel right.
-    private func moveSelection(by delta: Int) {
-        guard !results.isEmpty else { return }
-        let current = tableView.selectedRow
-        var next = current + delta
-        while results.indices.contains(next), results[next].isHeader {
-            next += delta
-        }
-        guard results.indices.contains(next) else { return }
-        tableView.selectRowIndexes(IndexSet(integer: next), byExtendingSelection: false)
-        tableView.scrollRowToVisible(next)
-    }
-}
-
-extension WorkspaceSearchController: NSSearchFieldDelegate {
-    func controlTextDidChange(_ obj: Notification) {
-        refreshResults()
-    }
-
-    func control(_ control: NSControl, textView: NSTextView, doCommandBy commandSelector: Selector) -> Bool {
-        switch commandSelector {
-        case #selector(NSResponder.moveUp(_:)):
-            moveSelection(by: -1); return true
-        case #selector(NSResponder.moveDown(_:)):
-            moveSelection(by: 1); return true
-        case #selector(NSResponder.insertNewline(_:)):
-            // ⌘↵ arrives here as `insertNewline:` too; distinguish via the
-            // current NSApp event modifiers so ⌘↵ routes to the alternate
-            // action while plain ↵ stays the primary.
-            if NSApp.currentEvent?.modifierFlags.contains(.command) == true {
-                runSelectedAlternate()
-            } else {
-                runSelected()
-            }
-            return true
-        case #selector(NSResponder.cancelOperation(_:)):
-            dismiss(); return true
-        default:
-            return false
-        }
-    }
-}
-
-extension WorkspaceSearchController: NSTableViewDataSource {
-    func numberOfRows(in tableView: NSTableView) -> Int {
-        results.count
-    }
-}
-
-extension WorkspaceSearchController: NSTableViewDelegate {
-    func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
-        guard results.indices.contains(row) else { return nil }
-        switch results[row] {
-        case .header(let title):
-            let header = WorkspaceSearchGroupHeaderView()
-            header.configure(title: title)
-            return header
-        case .session, .terminal, .webview:
-            let cell = WorkspaceSearchResultCellView()
-            cell.configure(with: results[row])
-            return cell
-        }
-    }
-
-    func tableView(_ tableView: NSTableView, heightOfRow row: Int) -> CGFloat {
-        guard results.indices.contains(row) else { return 56 }
-        return results[row].isHeader ? 24 : 56
-    }
-
-    func tableView(_ tableView: NSTableView, shouldSelectRow row: Int) -> Bool {
-        guard results.indices.contains(row) else { return false }
-        return !results[row].isHeader
-    }
-
-    func tableView(_ tableView: NSTableView, isGroupRow row: Int) -> Bool {
-        guard results.indices.contains(row) else { return false }
-        return results[row].isHeader
-    }
-
-    func tableViewSelectionDidChange(_ notification: Notification) {
-        updateKeyHint()
-    }
-}
-
-/// Root content view for the Workspace Search. Escape and ⌘W are
-/// intercepted by the hosting `WorkspaceWindow` so this view only needs
-/// to be a plain first-responder-accepting container.
-@MainActor
-final class WorkspaceSearchContentView: CormacOverlayPanelView {
-    var onCancel: (() -> Void)?
 
     override var acceptsFirstResponder: Bool { true }
 
+    override func becomeFirstResponder() -> Bool {
+        if let window {
+            return window.makeFirstResponder(hostingController.view)
+        }
+        return super.becomeFirstResponder()
+    }
+
     override func cancelOperation(_ sender: Any?) {
-        onCancel?()
-    }
-}
-
-@MainActor
-private final class WorkspaceSearchGroupHeaderView: NSView {
-    private let label = NSTextField(labelWithString: "")
-
-    override init(frame frameRect: NSRect) {
-        super.init(frame: frameRect)
-        label.font = NSFont.monospacedSystemFont(ofSize: 10, weight: .bold)
-        label.textColor = .tertiaryLabelColor
-        label.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(label)
-        NSLayoutConstraint.activate([
-            label.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 16),
-            label.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -16),
-            label.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -4),
-        ])
-    }
-
-    required init?(coder: NSCoder) {
-        fatalError("init(coder:) has not been implemented")
-    }
-
-    func configure(title: String) {
-        label.stringValue = title
-    }
-}
-
-@MainActor
-private final class WorkspaceSearchResultCellView: NSTableCellView {
-    private let providerBadge = NSTextField(labelWithString: "")
-    private let titleLabel = NSTextField(labelWithString: "")
-    private let workspaceChip = NSTextField(labelWithString: "")
-    private let snippetLabel = NSTextField(labelWithString: "")
-    private let timeLabel = NSTextField(labelWithString: "")
-    private var workspaceChipWidth: NSLayoutConstraint?
-
-    override init(frame frameRect: NSRect) {
-        super.init(frame: frameRect)
-        setupViews()
-    }
-
-    required init?(coder: NSCoder) {
-        fatalError("init(coder:) has not been implemented")
-    }
-
-    private func setupViews() {
-        providerBadge.applyCormacLabelStyle(.monospaceCaptionSemibold)
-        providerBadge.textColor = .secondaryLabelColor
-        providerBadge.alignment = .center
-        providerBadge.wantsLayer = true
-        providerBadge.layer?.cornerRadius = 4
-        providerBadge.layer?.backgroundColor = NSColor.secondaryLabelColor.withAlphaComponent(0.15).cgColor
-        providerBadge.drawsBackground = false
-        providerBadge.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(providerBadge)
-
-        titleLabel.applyCormacLabelStyle(.bodyMedium)
-        titleLabel.textColor = .labelColor
-        titleLabel.lineBreakMode = .byTruncatingTail
-        titleLabel.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(titleLabel)
-
-        workspaceChip.applyCormacLabelStyle(.monospaceCaption)
-        workspaceChip.textColor = .tertiaryLabelColor
-        workspaceChip.lineBreakMode = .byTruncatingTail
-        workspaceChip.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(workspaceChip)
-
-        snippetLabel.applyCormacLabelStyle(.caption)
-        snippetLabel.textColor = .secondaryLabelColor
-        snippetLabel.lineBreakMode = .byTruncatingTail
-        snippetLabel.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(snippetLabel)
-
-        timeLabel.applyCormacLabelStyle(.caption)
-        timeLabel.textColor = .tertiaryLabelColor
-        timeLabel.alignment = .right
-        timeLabel.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(timeLabel)
-
-        NSLayoutConstraint.activate([
-            providerBadge.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 16),
-            providerBadge.topAnchor.constraint(equalTo: topAnchor, constant: 10),
-            providerBadge.widthAnchor.constraint(greaterThanOrEqualToConstant: 48),
-            providerBadge.heightAnchor.constraint(equalToConstant: 16),
-
-            titleLabel.leadingAnchor.constraint(equalTo: providerBadge.trailingAnchor, constant: 8),
-            titleLabel.topAnchor.constraint(equalTo: topAnchor, constant: 8),
-            titleLabel.trailingAnchor.constraint(lessThanOrEqualTo: workspaceChip.leadingAnchor, constant: -8),
-
-            workspaceChip.centerYAnchor.constraint(equalTo: titleLabel.centerYAnchor),
-            workspaceChip.trailingAnchor.constraint(equalTo: timeLabel.leadingAnchor, constant: -8),
-
-            snippetLabel.leadingAnchor.constraint(equalTo: titleLabel.leadingAnchor),
-            snippetLabel.topAnchor.constraint(equalTo: titleLabel.bottomAnchor, constant: 3),
-            snippetLabel.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -16),
-
-            timeLabel.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -16),
-            timeLabel.centerYAnchor.constraint(equalTo: titleLabel.centerYAnchor),
-            timeLabel.widthAnchor.constraint(greaterThanOrEqualToConstant: 70),
-        ])
-    }
-
-    func configure(with row: WorkspaceSearchRow) {
-        switch row {
-        case .header:
-            return
-        case .session(let match):
-            let conv = match.conversation
-            providerBadge.stringValue = " \(Self.shortName(for: conv.provider)) "
-            titleLabel.stringValue = conv.title ?? conv.sourcePath.lastPathComponent
-            setSnippet(match.snippet, highlight: match.matchRangeInSnippet)
-            setWorkspaceChip(nil)
-            timeLabel.stringValue = Self.relativeTime(conv.endedAt ?? conv.startedAt)
-        case .terminal(let hit):
-            providerBadge.stringValue = " TERMINAL "
-            titleLabel.stringValue = String.sanitizedForAppKit(hit.title.isEmpty ? "Terminal" : hit.title)
-            setSnippet(hit.snippet, highlight: hit.matchRangeInSnippet)
-            setWorkspaceChip(hit.workspaceTitle)
-            timeLabel.stringValue = "live"
-        case .webview(let hit):
-            providerBadge.stringValue = " WEB "
-            let fallback = hit.url?.host ?? "Web"
-            titleLabel.stringValue = String.sanitizedForAppKit(hit.title.isEmpty ? fallback : hit.title)
-            setSnippet(hit.snippet, highlight: hit.matchRangeInSnippet)
-            setWorkspaceChip(hit.workspaceTitle)
-            timeLabel.stringValue = "live"
-        }
-    }
-
-    private func setWorkspaceChip(_ title: String?) {
-        if let title, !title.isEmpty {
-            workspaceChip.stringValue = String.sanitizedForAppKit(title)
-            workspaceChip.isHidden = false
-        } else {
-            workspaceChip.stringValue = ""
-            workspaceChip.isHidden = true
-        }
-    }
-
-    private func setSnippet(_ text: String, highlight range: NSRange?) {
-        guard let range, range.location != NSNotFound,
-              range.location >= 0, range.location + range.length <= (text as NSString).length
-        else {
-            snippetLabel.attributedStringValue = NSAttributedString(string: text, attributes: [
-                .font: NSFont.systemFont(ofSize: 11, weight: .regular),
-                .foregroundColor: NSColor.secondaryLabelColor,
-            ])
-            return
-        }
-        let attr = NSMutableAttributedString(string: text, attributes: [
-            .font: NSFont.systemFont(ofSize: 11, weight: .regular),
-            .foregroundColor: NSColor.secondaryLabelColor,
-        ])
-        attr.addAttributes([
-            .foregroundColor: NSColor.labelColor,
-            .backgroundColor: NSColor.systemYellow.withAlphaComponent(0.35),
-        ], range: range)
-        snippetLabel.attributedStringValue = attr
-    }
-
-    private static func shortName(for provider: Provider) -> String {
-        switch provider {
-        case .claudeCode: return "CLAUDE"
-        case .codex: return "CODEX"
-        case .piAgent: return "PI"
-        case .openCode: return "OPENCODE"
-        }
-    }
-
-    private static let relativeFormatter: RelativeDateTimeFormatter = {
-        let f = RelativeDateTimeFormatter()
-        f.unitsStyle = .abbreviated
-        return f
-    }()
-
-    private static func relativeTime(_ date: Date?) -> String {
-        guard let date else { return "" }
-        return relativeFormatter.localizedString(for: date, relativeTo: Date())
+        viewModel.onDismiss?()
     }
 }
 
@@ -1182,7 +394,9 @@ private extension String {
     func snippet(around offset: Int, needleLength: Int, context: Int) -> String {
         snippetWithMatch(around: offset, needleLength: needleLength, context: context).text
     }
+}
 
+extension String {
     /// Same as `snippet(...)` but also returns the NSRange of the match
     /// inside the returned string, so the caller can highlight it. The
     /// range accounts for leading "… " prefix and whitespace collapse.
