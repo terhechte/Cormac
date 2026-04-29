@@ -51,19 +51,28 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
     private var agentAttentionObserverToken: NSObjectProtocol?
 
     private let minimapOverlay = MinimapOverlayView()
+    private let workspaceMinimapOverlay = WorkspaceMinimapOverlayView()
     private let minimapHoverEdge = MinimapHoverEdgeView()
     private var minimapRefreshTimer: Timer?
     private var minimapPinned = false
+    private var workspaceMinimapPinned = false
     fileprivate var minimapWidthConstraint: NSLayoutConstraint?
+    fileprivate var workspaceMinimapWidthConstraint: NSLayoutConstraint?
+    fileprivate var workspaceMinimapHeightConstraint: NSLayoutConstraint?
     /// Set when the user presses a card's letter and that card has more
     /// than one pane — we're now waiting for a 1..9/0 keystroke to pick
     /// the pane. Cleared on Escape, on pane pick, or when the minimap is
     /// unpinned.
     private var minimapPendingEntryID: WorkspaceEntry.ID?
+    /// Selected workspace while the extended minimap is active. The user
+    /// picks this with a digit before choosing a card letter.
+    private var workspaceMinimapSelectedWorkspaceID: Workspace.ID?
+    private var workspaceMinimapPendingEntryID: WorkspaceEntry.ID?
     /// The responder that held focus when the pinned minimap took over,
     /// so Escape / pane select can hand it back if the user bails out
     /// without picking anything.
     private weak var minimapPreviousResponder: NSResponder?
+    private weak var workspaceMinimapPreviousResponder: NSResponder?
 
     let overlayHost = WorkspaceOverlayHost()
 
@@ -77,6 +86,7 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
     private var maximizedWorkspaceID: Workspace.ID?
     private var minimapAutoHideWorkItem: DispatchWorkItem?
     private static let minimapHeight: CGFloat = 112
+    private static let workspaceMinimapBottomOffset: CGFloat = 14
     private static let minimapRefreshInterval: TimeInterval = 0.333
     private static let minimapAutoHideDelay: TimeInterval = 0.4
 
@@ -487,9 +497,32 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
         if minimapPinned {
             dismissPinnedMinimap(restoreFocus: true)
         } else {
+            if workspaceMinimapPinned {
+                dismissWorkspaceMinimap(restoreFocus: true)
+            }
             minimapPinned = true
             showMinimap()
             activateMinimapKeyInput()
+        }
+    }
+
+    /// Toggle the extended workspace minimap (⌘⇧.). It shows one minimap
+    /// row per workspace and uses digit → letter → optional digit
+    /// navigation to jump across workspaces.
+    func toggleWorkspaceMinimap() {
+        if workspaceMinimapPinned {
+            dismissWorkspaceMinimap(restoreFocus: true)
+        } else {
+            if minimapPinned {
+                dismissPinnedMinimap(restoreFocus: true)
+            } else if !minimapOverlay.isHidden {
+                hideMinimap()
+            }
+            workspaceMinimapPinned = true
+            workspaceMinimapSelectedWorkspaceID = nil
+            workspaceMinimapPendingEntryID = nil
+            showWorkspaceMinimap()
+            activateWorkspaceMinimapKeyInput()
         }
     }
 
@@ -1867,6 +1900,9 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
         if !minimapOverlay.isHidden {
             updateMinimapContent()
         }
+        if !workspaceMinimapOverlay.isHidden {
+            updateWorkspaceMinimapContent()
+        }
         refreshMaximizedAgentAttention()
     }
 
@@ -1999,6 +2035,9 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
         updateWindowTitleForActiveEntry()
         if !minimapOverlay.isHidden {
             updateMinimapContent()
+        }
+        if !workspaceMinimapOverlay.isHidden {
+            updateWorkspaceMinimapContent()
         }
         applyAgentAttentionHighlights()
         refreshMaximizedOverlayIfNeeded()
@@ -3218,6 +3257,7 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
 
     func windowDidResize(_ notification: Notification) {
         updateMinimapWidth()
+        updateWorkspaceMinimapLayout()
     }
 
     func windowWillClose(_ notification: Notification) {
@@ -3324,6 +3364,23 @@ extension WorkspaceWindowController {
             widthConstraint,
         ])
 
+        workspaceMinimapOverlay.translatesAutoresizingMaskIntoConstraints = false
+        workspaceMinimapOverlay.isHidden = true
+        rootContentView.addSubview(workspaceMinimapOverlay, positioned: .above, relativeTo: minimapOverlay)
+        let workspaceWidthConstraint = workspaceMinimapOverlay.widthAnchor.constraint(equalToConstant: 0)
+        let workspaceHeightConstraint = workspaceMinimapOverlay.heightAnchor.constraint(equalToConstant: 0)
+        workspaceMinimapWidthConstraint = workspaceWidthConstraint
+        workspaceMinimapHeightConstraint = workspaceHeightConstraint
+        NSLayoutConstraint.activate([
+            workspaceMinimapOverlay.centerXAnchor.constraint(equalTo: rootContentView.centerXAnchor),
+            workspaceMinimapOverlay.bottomAnchor.constraint(
+                equalTo: workspaceViewport.bottomAnchor,
+                constant: -Self.workspaceMinimapBottomOffset
+            ),
+            workspaceWidthConstraint,
+            workspaceHeightConstraint,
+        ])
+
         minimapHoverEdge.translatesAutoresizingMaskIntoConstraints = false
         rootContentView.addSubview(minimapHoverEdge, positioned: .above, relativeTo: workspaceViewport)
         NSLayoutConstraint.activate([
@@ -3335,6 +3392,12 @@ extension WorkspaceWindowController {
 
         minimapOverlay.onSelect = { [weak self] entryID in
             self?.handleMinimapSelect(entryID)
+        }
+        workspaceMinimapOverlay.onSelectWorkspace = { [weak self] workspaceID in
+            self?.handleWorkspaceMinimapWorkspaceSelect(workspaceID)
+        }
+        workspaceMinimapOverlay.onSelectEntry = { [weak self] workspaceID, entryID in
+            self?.handleWorkspaceMinimapEntrySelect(entryID, in: workspaceID)
         }
         minimapOverlay.onMouseInside = { [weak self] inside in
             self?.handleMinimapMouseInside(inside)
@@ -3366,10 +3429,25 @@ extension WorkspaceWindowController {
         minimapAutoHideWorkItem = nil
     }
 
+    private func showWorkspaceMinimap() {
+        if workspaceMinimapOverlay.isHidden {
+            workspaceMinimapOverlay.isHidden = false
+            updateWorkspaceMinimapContent()
+            startMinimapRefreshTimer()
+        } else {
+            updateWorkspaceMinimapContent()
+        }
+    }
+
+    private func hideWorkspaceMinimap() {
+        workspaceMinimapOverlay.isHidden = true
+        stopMinimapRefreshTimer()
+    }
+
     /// Summoned by the top-edge hover strip. No-op if the minimap is already
     /// pinned or visible; otherwise opens in auto-hide mode.
     private func showMinimapFromHover() {
-        if minimapPinned { return }
+        if minimapPinned || workspaceMinimapPinned { return }
         showMinimap()
     }
 
@@ -3429,15 +3507,29 @@ extension WorkspaceWindowController {
             updateMinimapWidth()
             return
         }
-        let panes = paneContentsByWorkspace[workspace.id] ?? [:]
         let pendingID = minimapPendingEntryID
         // When no pending card is set, digits belong to the currently
         // focused entry so ⌘. then "1" still jumps somewhere useful
         // without a letter hop.
         let digitOwner = pendingID ?? workspace.activeEntryID
+
+        let tiles = minimapTiles(for: workspace, pendingID: pendingID, digitOwner: digitOwner)
+        minimapOverlay.update(
+            tiles,
+            hasWorkspaceAttention: AgentAttentionCenter.shared.hasAttention(workspaceID: workspace.id)
+        )
+        updateMinimapWidth()
+    }
+
+    private func minimapTiles(
+        for workspace: Workspace,
+        pendingID: WorkspaceEntry.ID?,
+        digitOwner: WorkspaceEntry.ID?
+    ) -> [MinimapTileData] {
+        let panes = paneContentsByWorkspace[workspace.id] ?? [:]
         let activePaneID = workspace.activePaneID
 
-        let tiles: [MinimapTileData] = workspace.entries.enumerated().map { (idx, entry) in
+        return workspace.entries.enumerated().map { (idx, entry) in
             let paneIDs = entry.splitTree.allPaneIDs()
             let attentionState = AgentAttentionCenter.shared.entryState(
                 workspaceID: workspace.id,
@@ -3470,11 +3562,77 @@ extension WorkspaceWindowController {
                 hasAgentAttention: attentionState.hasAnyAttention
             )
         }
-        minimapOverlay.update(
-            tiles,
-            hasWorkspaceAttention: AgentAttentionCenter.shared.hasAttention(workspaceID: workspace.id)
-        )
-        updateMinimapWidth()
+    }
+
+    private func updateWorkspaceMinimapContent() {
+        if let selectedID = workspaceMinimapSelectedWorkspaceID,
+           store.workspace(with: selectedID) == nil {
+            workspaceMinimapSelectedWorkspaceID = nil
+            workspaceMinimapPendingEntryID = nil
+        }
+        if let selectedID = workspaceMinimapSelectedWorkspaceID,
+           let pendingEntryID = workspaceMinimapPendingEntryID,
+           store.workspace(with: selectedID)?.entry(with: pendingEntryID) == nil {
+            workspaceMinimapPendingEntryID = nil
+        }
+
+        let selectedWorkspaceID = workspaceMinimapSelectedWorkspaceID
+        let activeWorkspaceID = store.activeWorkspaceID
+        let rows = store.workspaces.enumerated().map { index, workspace in
+            let pendingID = workspace.id == selectedWorkspaceID ? workspaceMinimapPendingEntryID : nil
+            return WorkspaceMinimapRowData(
+                workspaceID: workspace.id,
+                index: index + 1,
+                selector: Self.digitLabel(for: index),
+                title: workspace.title,
+                workingDirectory: Self.shortWorkingDirectoryLabel(for: workspace.rootFolder),
+                accentColor: workspace.accentColor.nsColor,
+                tiles: minimapTiles(
+                    for: workspace,
+                    pendingID: pendingID,
+                    digitOwner: pendingID
+                ),
+                isActive: workspace.id == activeWorkspaceID,
+                isSelected: workspace.id == selectedWorkspaceID,
+                hasAgentAttention: AgentAttentionCenter.shared.hasAttention(workspaceID: workspace.id)
+            )
+        }
+
+        workspaceMinimapOverlay.update(rows)
+        updateWorkspaceMinimapLayout()
+    }
+
+    fileprivate func updateWorkspaceMinimapLayout() {
+        guard let widthConstraint = workspaceMinimapWidthConstraint,
+              let heightConstraint = workspaceMinimapHeightConstraint else {
+            return
+        }
+        let availableWidth = max(0, rootContentView.bounds.width - 40)
+        if availableWidth > 0 {
+            widthConstraint.constant = min(workspaceMinimapOverlay.idealWidth, availableWidth)
+        } else {
+            widthConstraint.constant = workspaceMinimapOverlay.idealWidth
+        }
+
+        let availableHeight = max(110, rootContentView.bounds.height - 88)
+        heightConstraint.constant = min(workspaceMinimapOverlay.idealHeight, availableHeight)
+    }
+
+    private static func shortWorkingDirectoryLabel(for url: URL?) -> String {
+        guard let url else { return "No working directory" }
+        if !url.isFileURL {
+            return String.sanitizedForAppKit(url.absoluteString)
+        }
+
+        let path = url.standardizedFileURL.path
+        let home = FileManager.default.homeDirectoryForCurrentUser.standardizedFileURL.path
+        if path == home {
+            return "~"
+        }
+        if path.hasPrefix(home + "/") {
+            return "~" + String(path.dropFirst(home.count))
+        }
+        return String.sanitizedForAppKit(path)
     }
 
     /// Letter assigned to the Nth entry — `"a"` through `"z"`, then `"A"`
@@ -3510,8 +3668,15 @@ extension WorkspaceWindowController {
     }
 
     private func refreshMinimapPreviews() {
-        guard !minimapOverlay.isHidden else { return }
-        updateMinimapContent()
+        let regularVisible = !minimapOverlay.isHidden
+        let workspaceVisible = !workspaceMinimapOverlay.isHidden
+        guard regularVisible || workspaceVisible else { return }
+        if regularVisible {
+            updateMinimapContent()
+        }
+        if workspaceVisible {
+            updateWorkspaceMinimapContent()
+        }
     }
 
     private func currentMinimapWorkspace() -> Workspace? {
@@ -3551,6 +3716,32 @@ extension WorkspaceWindowController {
         minimapPreviousResponder = nil
     }
 
+    fileprivate func activateWorkspaceMinimapKeyInput() {
+        workspaceMinimapOverlay.setKeyInputEnabled(true)
+        workspaceMinimapOverlay.onKey = { [weak self] event in
+            self?.handleWorkspaceMinimapKeyDown(event) ?? false
+        }
+        workspaceMinimapPreviousResponder = window?.firstResponder
+        _ = window?.makeFirstResponder(workspaceMinimapOverlay)
+    }
+
+    fileprivate func dismissWorkspaceMinimap(restoreFocus: Bool) {
+        workspaceMinimapPinned = false
+        workspaceMinimapSelectedWorkspaceID = nil
+        workspaceMinimapPendingEntryID = nil
+        workspaceMinimapOverlay.setKeyInputEnabled(false)
+        workspaceMinimapOverlay.onKey = nil
+        hideWorkspaceMinimap()
+
+        if restoreFocus,
+           let previous = workspaceMinimapPreviousResponder as? NSView,
+           previous.window === window,
+           window?.firstResponder === workspaceMinimapOverlay {
+            _ = window?.makeFirstResponder(previous)
+        }
+        workspaceMinimapPreviousResponder = nil
+    }
+
     /// Dispatch a single keystroke while the minimap is pinned. Returns
     /// `true` to swallow the event, `false` to let the responder chain
     /// have it (e.g. Tab-like navigation keys we don't want to eat).
@@ -3570,6 +3761,90 @@ extension WorkspaceWindowController {
             return handleMinimapLetter(entryIndex: entryIndex)
         }
         return false
+    }
+
+    fileprivate func handleWorkspaceMinimapKeyDown(_ event: NSEvent) -> Bool {
+        if event.keyCode == 0x35 { // Escape
+            dismissWorkspaceMinimap(restoreFocus: true)
+            return true
+        }
+        guard let chars = event.charactersIgnoringModifiers, chars.count == 1 else {
+            return false
+        }
+        let ch = chars.first!
+        if let index = Self.digitIndex(for: ch) {
+            if workspaceMinimapSelectedWorkspaceID != nil,
+               workspaceMinimapPendingEntryID != nil {
+                return handleWorkspaceMinimapPaneDigit(paneIndex: index)
+            }
+            return handleWorkspaceMinimapWorkspaceDigit(workspaceIndex: index)
+        }
+        if let entryIndex = Self.letterIndex(for: ch) {
+            return handleWorkspaceMinimapLetter(entryIndex: entryIndex)
+        }
+        return false
+    }
+
+    private func handleWorkspaceMinimapWorkspaceDigit(workspaceIndex: Int) -> Bool {
+        guard store.workspaces.indices.contains(workspaceIndex) else { return true }
+        handleWorkspaceMinimapWorkspaceSelect(store.workspaces[workspaceIndex].id)
+        return true
+    }
+
+    private func handleWorkspaceMinimapWorkspaceSelect(_ workspaceID: Workspace.ID) {
+        guard let workspace = store.workspace(with: workspaceID) else { return }
+        if workspace.entries.isEmpty {
+            activateWorkspace(workspaceID)
+            dismissWorkspaceMinimap(restoreFocus: false)
+            return
+        }
+        workspaceMinimapSelectedWorkspaceID = workspaceID
+        workspaceMinimapPendingEntryID = nil
+        updateWorkspaceMinimapContent()
+    }
+
+    private func handleWorkspaceMinimapEntrySelect(
+        _ entryID: WorkspaceEntry.ID,
+        in workspaceID: Workspace.ID
+    ) {
+        focusEntry(entryID, in: workspaceID)
+        dismissWorkspaceMinimap(restoreFocus: false)
+    }
+
+    private func handleWorkspaceMinimapLetter(entryIndex: Int) -> Bool {
+        guard let workspaceID = workspaceMinimapSelectedWorkspaceID,
+              let workspace = store.workspace(with: workspaceID) else {
+            return true
+        }
+        let entries = workspace.entries
+        guard entryIndex < entries.count else { return true }
+        let entry = entries[entryIndex]
+        let paneIDs = entry.splitTree.allPaneIDs()
+
+        if paneIDs.count <= 1 {
+            focusEntry(entry.id, in: workspaceID)
+            dismissWorkspaceMinimap(restoreFocus: false)
+            return true
+        }
+
+        workspaceMinimapPendingEntryID = entry.id
+        updateWorkspaceMinimapContent()
+        return true
+    }
+
+    private func handleWorkspaceMinimapPaneDigit(paneIndex: Int) -> Bool {
+        guard let workspaceID = workspaceMinimapSelectedWorkspaceID,
+              let entryID = workspaceMinimapPendingEntryID,
+              let workspace = store.workspace(with: workspaceID),
+              let entry = workspace.entry(with: entryID) else {
+            return true
+        }
+        let paneIDs = entry.splitTree.allPaneIDs()
+        guard paneIndex < paneIDs.count else { return true }
+
+        focusPane(entryID: entryID, paneID: paneIDs[paneIndex], in: workspaceID)
+        dismissWorkspaceMinimap(restoreFocus: false)
+        return true
     }
 
     private func handleMinimapLetter(entryIndex: Int) -> Bool {

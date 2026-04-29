@@ -197,6 +197,426 @@ final class MinimapOverlayView: NSView {
         if let event = NSApp.currentEvent, let handler = onKey, handler(event) { return }
         super.cancelOperation(sender)
     }
+
+    override var mouseDownCanMoveWindow: Bool { false }
+}
+
+/// One row in the extended workspace minimap: workspace metadata plus
+/// that workspace's regular card minimap tiles.
+struct WorkspaceMinimapRowData {
+    let workspaceID: Workspace.ID
+    let index: Int
+    let selector: String?
+    let title: String
+    let workingDirectory: String
+    let accentColor: NSColor
+    let tiles: [MinimapTileData]
+    let isActive: Bool
+    let isSelected: Bool
+    let hasAgentAttention: Bool
+}
+
+@MainActor
+final class WorkspaceMinimapOverlayView: NSView {
+    static let horizontalInset: CGFloat = 14
+    static let verticalInset: CGFloat = 12
+    static let rowSpacing: CGFloat = 10
+    static let minimumWidth: CGFloat = 620
+
+    private let background = NSVisualEffectView()
+    private let backgroundContainer = NSView()
+    private let scrollView = NSScrollView()
+    private let documentView = NSView()
+    private let stackView = NSStackView()
+    private var rowViews: [Workspace.ID: WorkspaceMinimapRowView] = [:]
+    private var rowWidthConstraints: [Workspace.ID: NSLayoutConstraint] = [:]
+    private var keyInputEnabled = false
+
+    var onSelectWorkspace: ((Workspace.ID) -> Void)?
+    var onSelectEntry: ((Workspace.ID, WorkspaceEntry.ID) -> Void)?
+    var onKey: ((NSEvent) -> Bool)?
+
+    var idealWidth: CGFloat {
+        let widestRow = rowViews.values.map(\.idealWidth).max() ?? 0
+        return max(Self.minimumWidth, widestRow + Self.horizontalInset * 2)
+    }
+
+    var idealHeight: CGFloat {
+        let rowCount = max(rowViews.count, 1)
+        return CGFloat(rowCount) * WorkspaceMinimapRowView.rowHeight
+            + CGFloat(max(0, rowCount - 1)) * Self.rowSpacing
+            + Self.verticalInset * 2
+    }
+
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        setupViews()
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    private func setupViews() {
+        wantsLayer = true
+        layer?.cornerRadius = CormacDesign.Radius.overlay
+        layer?.masksToBounds = false
+        layer?.borderWidth = 1
+        layer?.borderColor = NSColor.white.withAlphaComponent(0.12).cgColor
+        layer?.shadowColor = NSColor.black.cgColor
+        layer?.shadowOpacity = 0.26
+        layer?.shadowRadius = 22
+        layer?.shadowOffset = NSSize(width: 0, height: 10)
+
+        backgroundContainer.wantsLayer = true
+        backgroundContainer.layer?.cornerRadius = CormacDesign.Radius.overlay
+        backgroundContainer.layer?.masksToBounds = true
+        backgroundContainer.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(backgroundContainer)
+
+        background.material = .hudWindow
+        background.state = .active
+        background.blendingMode = .withinWindow
+        background.wantsLayer = true
+        background.layer?.backgroundColor = NSColor.black.withAlphaComponent(0.20).cgColor
+        background.translatesAutoresizingMaskIntoConstraints = false
+        backgroundContainer.addSubview(background)
+
+        scrollView.drawsBackground = false
+        scrollView.borderType = .noBorder
+        scrollView.hasVerticalScroller = true
+        scrollView.hasHorizontalScroller = false
+        scrollView.autohidesScrollers = true
+        scrollView.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(scrollView)
+
+        documentView.translatesAutoresizingMaskIntoConstraints = false
+        scrollView.documentView = documentView
+
+        stackView.orientation = .vertical
+        stackView.alignment = .leading
+        stackView.distribution = .fill
+        stackView.spacing = Self.rowSpacing
+        stackView.edgeInsets = NSEdgeInsets(
+            top: Self.verticalInset,
+            left: Self.horizontalInset,
+            bottom: Self.verticalInset,
+            right: Self.horizontalInset
+        )
+        stackView.translatesAutoresizingMaskIntoConstraints = false
+        documentView.addSubview(stackView)
+
+        NSLayoutConstraint.activate([
+            backgroundContainer.leadingAnchor.constraint(equalTo: leadingAnchor),
+            backgroundContainer.trailingAnchor.constraint(equalTo: trailingAnchor),
+            backgroundContainer.topAnchor.constraint(equalTo: topAnchor),
+            backgroundContainer.bottomAnchor.constraint(equalTo: bottomAnchor),
+
+            background.leadingAnchor.constraint(equalTo: backgroundContainer.leadingAnchor),
+            background.trailingAnchor.constraint(equalTo: backgroundContainer.trailingAnchor),
+            background.topAnchor.constraint(equalTo: backgroundContainer.topAnchor),
+            background.bottomAnchor.constraint(equalTo: backgroundContainer.bottomAnchor),
+
+            scrollView.leadingAnchor.constraint(equalTo: leadingAnchor),
+            scrollView.trailingAnchor.constraint(equalTo: trailingAnchor),
+            scrollView.topAnchor.constraint(equalTo: topAnchor),
+            scrollView.bottomAnchor.constraint(equalTo: bottomAnchor),
+
+            documentView.leadingAnchor.constraint(equalTo: scrollView.contentView.leadingAnchor),
+            documentView.trailingAnchor.constraint(equalTo: scrollView.contentView.trailingAnchor),
+            documentView.topAnchor.constraint(equalTo: scrollView.contentView.topAnchor),
+            documentView.widthAnchor.constraint(equalTo: scrollView.contentView.widthAnchor),
+
+            stackView.leadingAnchor.constraint(equalTo: documentView.leadingAnchor),
+            stackView.trailingAnchor.constraint(equalTo: documentView.trailingAnchor),
+            stackView.topAnchor.constraint(equalTo: documentView.topAnchor),
+            stackView.bottomAnchor.constraint(equalTo: documentView.bottomAnchor),
+        ])
+    }
+
+    func update(_ rows: [WorkspaceMinimapRowData]) {
+        var newRows: [Workspace.ID: WorkspaceMinimapRowView] = [:]
+        var ordered: [WorkspaceMinimapRowView] = []
+
+        for data in rows {
+            let row = rowViews[data.workspaceID] ?? WorkspaceMinimapRowView(workspaceID: data.workspaceID)
+            row.onSelectWorkspace = { [weak self] in
+                self?.onSelectWorkspace?(data.workspaceID)
+            }
+            row.onSelectEntry = { [weak self] entryID in
+                self?.onSelectEntry?(data.workspaceID, entryID)
+            }
+            row.configure(with: data)
+            newRows[data.workspaceID] = row
+            ordered.append(row)
+        }
+
+        for (id, row) in rowViews where newRows[id] == nil {
+            rowWidthConstraints[id]?.isActive = false
+            rowWidthConstraints[id] = nil
+            stackView.removeArrangedSubview(row)
+            row.removeFromSuperview()
+        }
+
+        let existing = stackView.arrangedSubviews.compactMap { $0 as? WorkspaceMinimapRowView }
+        if existing.map(\.workspaceID) != ordered.map(\.workspaceID) {
+            for row in existing {
+                stackView.removeArrangedSubview(row)
+                row.removeFromSuperview()
+            }
+            for row in ordered {
+                stackView.addArrangedSubview(row)
+                ensureWidthConstraint(for: row)
+            }
+        }
+
+        rowViews = newRows
+    }
+
+    private func ensureWidthConstraint(for row: WorkspaceMinimapRowView) {
+        guard rowWidthConstraints[row.workspaceID] == nil else { return }
+        let constraint = row.widthAnchor.constraint(
+            equalTo: stackView.widthAnchor,
+            constant: -Self.horizontalInset * 2
+        )
+        constraint.isActive = true
+        rowWidthConstraints[row.workspaceID] = constraint
+    }
+
+    func setKeyInputEnabled(_ enabled: Bool) {
+        keyInputEnabled = enabled
+    }
+
+    override var acceptsFirstResponder: Bool { keyInputEnabled && !isHidden }
+
+    override func keyDown(with event: NSEvent) {
+        if let handler = onKey, handler(event) { return }
+        super.keyDown(with: event)
+    }
+
+    override func cancelOperation(_ sender: Any?) {
+        if let event = NSApp.currentEvent, let handler = onKey, handler(event) { return }
+        super.cancelOperation(sender)
+    }
+
+    override var mouseDownCanMoveWindow: Bool { false }
+}
+
+@MainActor
+private final class WorkspaceMinimapRowView: NSView {
+    static let rowHeight: CGFloat = 96
+    private static let metadataWidth: CGFloat = 230
+    private static let tileTargetWidth: CGFloat = 154
+    private static let tileSpacing: CGFloat = 10
+    private static let rowInset: CGFloat = 12
+
+    let workspaceID: Workspace.ID
+    private let numberPill = NSView()
+    private let numberLabel = NSTextField(labelWithString: "")
+    private let colorSwatch = NSView()
+    private let titleLabel = NSTextField(labelWithString: "")
+    private let pathLabel = NSTextField(labelWithString: "")
+    private let tileArea = NSView()
+    private let tileStack = NSStackView()
+    private let emptyLabel = NSTextField(labelWithString: "No cards")
+    private var tileViews: [WorkspaceEntry.ID: MinimapTileView] = [:]
+
+    var onSelectWorkspace: (() -> Void)?
+    var onSelectEntry: ((WorkspaceEntry.ID) -> Void)?
+
+    var idealWidth: CGFloat {
+        let tileCount = max(tileViews.count, 1)
+        let tileStripWidth = CGFloat(tileCount) * Self.tileTargetWidth
+            + CGFloat(max(0, tileCount - 1)) * Self.tileSpacing
+        return Self.rowInset * 3 + Self.metadataWidth + tileStripWidth
+    }
+
+    init(workspaceID: Workspace.ID) {
+        self.workspaceID = workspaceID
+        super.init(frame: .zero)
+        setupViews()
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    private func setupViews() {
+        wantsLayer = true
+        applyCormacLayer(
+            backgroundColor: NSColor.black.withAlphaComponent(0.22),
+            cornerRadius: CormacDesign.Radius.medium,
+            borderColor: NSColor.white.withAlphaComponent(0.10),
+            borderWidth: 1
+        )
+        translatesAutoresizingMaskIntoConstraints = false
+        heightAnchor.constraint(equalToConstant: Self.rowHeight).isActive = true
+
+        numberPill.applyCormacLayer(
+            backgroundColor: NSColor.black.withAlphaComponent(0.78),
+            cornerRadius: 12,
+            borderColor: NSColor.white.withAlphaComponent(0.14),
+            borderWidth: 1
+        )
+        numberPill.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(numberPill)
+
+        numberLabel.applyCormacLabelStyle(.monospaceSmallBold, color: .secondaryLabelColor)
+        numberLabel.alignment = .center
+        numberLabel.translatesAutoresizingMaskIntoConstraints = false
+        numberPill.addSubview(numberLabel)
+
+        colorSwatch.wantsLayer = true
+        colorSwatch.layer?.cornerRadius = 5
+        colorSwatch.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(colorSwatch)
+
+        titleLabel.applyCormacLabelStyle(.bodyMedium, color: .labelColor)
+        titleLabel.lineBreakMode = .byTruncatingTail
+        titleLabel.maximumNumberOfLines = 1
+        titleLabel.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(titleLabel)
+
+        pathLabel.applyCormacLabelStyle(.monospaceSmall, color: .secondaryLabelColor)
+        pathLabel.lineBreakMode = .byTruncatingMiddle
+        pathLabel.maximumNumberOfLines = 1
+        pathLabel.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(pathLabel)
+
+        tileArea.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(tileArea)
+
+        tileStack.orientation = .horizontal
+        tileStack.alignment = .centerY
+        tileStack.distribution = .fillEqually
+        tileStack.spacing = Self.tileSpacing
+        tileStack.translatesAutoresizingMaskIntoConstraints = false
+        tileArea.addSubview(tileStack)
+
+        emptyLabel.applyCormacLabelStyle(.monospaceSmall, color: .tertiaryLabelColor)
+        emptyLabel.alignment = .center
+        emptyLabel.translatesAutoresizingMaskIntoConstraints = false
+        tileArea.addSubview(emptyLabel)
+
+        NSLayoutConstraint.activate([
+            numberPill.leadingAnchor.constraint(equalTo: leadingAnchor, constant: Self.rowInset),
+            numberPill.centerYAnchor.constraint(equalTo: centerYAnchor),
+            numberPill.widthAnchor.constraint(equalToConstant: 24),
+            numberPill.heightAnchor.constraint(equalToConstant: 24),
+
+            numberLabel.leadingAnchor.constraint(equalTo: numberPill.leadingAnchor, constant: 4),
+            numberLabel.trailingAnchor.constraint(equalTo: numberPill.trailingAnchor, constant: -4),
+            numberLabel.centerYAnchor.constraint(equalTo: numberPill.centerYAnchor),
+
+            colorSwatch.leadingAnchor.constraint(equalTo: numberPill.trailingAnchor, constant: 11),
+            colorSwatch.topAnchor.constraint(equalTo: titleLabel.topAnchor, constant: 3),
+            colorSwatch.widthAnchor.constraint(equalToConstant: 10),
+            colorSwatch.heightAnchor.constraint(equalToConstant: 10),
+
+            titleLabel.leadingAnchor.constraint(equalTo: colorSwatch.trailingAnchor, constant: 8),
+            titleLabel.trailingAnchor.constraint(equalTo: leadingAnchor, constant: Self.rowInset + Self.metadataWidth),
+            titleLabel.bottomAnchor.constraint(equalTo: centerYAnchor, constant: -3),
+
+            pathLabel.leadingAnchor.constraint(equalTo: titleLabel.leadingAnchor),
+            pathLabel.trailingAnchor.constraint(equalTo: titleLabel.trailingAnchor),
+            pathLabel.topAnchor.constraint(equalTo: centerYAnchor, constant: 4),
+
+            tileArea.leadingAnchor.constraint(equalTo: leadingAnchor, constant: Self.rowInset * 2 + Self.metadataWidth),
+            tileArea.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -Self.rowInset),
+            tileArea.topAnchor.constraint(equalTo: topAnchor, constant: 10),
+            tileArea.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -10),
+
+            tileStack.leadingAnchor.constraint(equalTo: tileArea.leadingAnchor),
+            tileStack.trailingAnchor.constraint(equalTo: tileArea.trailingAnchor),
+            tileStack.topAnchor.constraint(equalTo: tileArea.topAnchor),
+            tileStack.bottomAnchor.constraint(equalTo: tileArea.bottomAnchor),
+
+            emptyLabel.centerXAnchor.constraint(equalTo: tileArea.centerXAnchor),
+            emptyLabel.centerYAnchor.constraint(equalTo: tileArea.centerYAnchor),
+        ])
+    }
+
+    func configure(with data: WorkspaceMinimapRowData) {
+        numberLabel.stringValue = data.selector ?? ""
+        titleLabel.stringValue = String.sanitizedForAppKit(data.title)
+        pathLabel.stringValue = data.workingDirectory
+        colorSwatch.layer?.backgroundColor = data.accentColor.cgColor
+
+        var newTiles: [WorkspaceEntry.ID: MinimapTileView] = [:]
+        var ordered: [MinimapTileView] = []
+        for tileData in data.tiles {
+            let tile = tileViews[tileData.entryID] ?? MinimapTileView(entryID: tileData.entryID)
+            tile.onClick = { [weak self] in
+                self?.onSelectEntry?(tileData.entryID)
+            }
+            tile.configure(with: tileData)
+            newTiles[tileData.entryID] = tile
+            ordered.append(tile)
+        }
+
+        for (id, tile) in tileViews where newTiles[id] == nil {
+            tileStack.removeArrangedSubview(tile)
+            tile.removeFromSuperview()
+        }
+
+        let existing = tileStack.arrangedSubviews.compactMap { $0 as? MinimapTileView }
+        if existing.map(\.entryID) != ordered.map(\.entryID) {
+            for tile in existing {
+                tileStack.removeArrangedSubview(tile)
+                tile.removeFromSuperview()
+            }
+            for tile in ordered {
+                tileStack.addArrangedSubview(tile)
+            }
+        }
+
+        tileViews = newTiles
+        emptyLabel.isHidden = !ordered.isEmpty
+        tileStack.isHidden = ordered.isEmpty
+        updateAppearance(data)
+    }
+
+    private func updateAppearance(_ data: WorkspaceMinimapRowData) {
+        let accent = data.accentColor
+        if data.hasAgentAttention {
+            layer?.backgroundColor = CormacDesign.Color.agentAttentionBackground.cgColor
+            layer?.borderColor = CormacDesign.Color.agentAttentionBorder.cgColor
+            layer?.borderWidth = CormacDesign.AgentAttention.minimapWorkspaceBorderWidth
+            numberLabel.textColor = CormacDesign.Color.agentAttentionIcon
+            numberPill.layer?.borderColor = CormacDesign.Color.agentAttentionBorder.withAlphaComponent(0.65).cgColor
+        } else if data.isSelected {
+            layer?.backgroundColor = accent.withAlphaComponent(0.16).cgColor
+            layer?.borderColor = accent.cgColor
+            layer?.borderWidth = 2
+            numberLabel.textColor = .labelColor
+            numberPill.layer?.borderColor = accent.withAlphaComponent(0.75).cgColor
+        } else if data.isActive {
+            layer?.backgroundColor = NSColor.white.withAlphaComponent(0.055).cgColor
+            layer?.borderColor = NSColor.white.withAlphaComponent(0.20).cgColor
+            layer?.borderWidth = 1
+            numberLabel.textColor = CormacDesign.Color.vimModeAccent
+            numberPill.layer?.borderColor = NSColor.white.withAlphaComponent(0.18).cgColor
+        } else {
+            layer?.backgroundColor = NSColor.black.withAlphaComponent(0.22).cgColor
+            layer?.borderColor = NSColor.white.withAlphaComponent(0.10).cgColor
+            layer?.borderWidth = 1
+            numberLabel.textColor = .secondaryLabelColor
+            numberPill.layer?.borderColor = NSColor.white.withAlphaComponent(0.14).cgColor
+        }
+
+        titleLabel.textColor = data.isSelected || data.isActive ? .labelColor : .secondaryLabelColor
+        pathLabel.textColor = data.isSelected ? .secondaryLabelColor : .tertiaryLabelColor
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        onSelectWorkspace?()
+    }
+
+    override func resetCursorRects() {
+        addCursorRect(bounds, cursor: .pointingHand)
+    }
+
+    override var mouseDownCanMoveWindow: Bool { false }
 }
 
 /// Snapshot of a single entry for the minimap. Pre-computed by the

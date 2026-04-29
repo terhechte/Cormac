@@ -430,6 +430,12 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate
         ))
 
         viewMenu.addItem(shortcutManager.menuItem(
+            for: .toggleWorkspaceMinimap,
+            target: self,
+            action: #selector(handleShortcutMenuItem(_:))
+        ))
+
+        viewMenu.addItem(shortcutManager.menuItem(
             for: .toggleMaximizeActiveEntry,
             target: self,
             action: #selector(handleShortcutMenuItem(_:))
@@ -748,6 +754,8 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate
             activeController()?.showTerminalCommandComposer()
         case .toggleMinimap:
             activeController()?.toggleMinimap()
+        case .toggleWorkspaceMinimap:
+            activeController()?.toggleWorkspaceMinimap()
         case .toggleMaximizeActiveEntry:
             activeController()?.toggleMaximizeActiveEntry()
         case .resetState:
