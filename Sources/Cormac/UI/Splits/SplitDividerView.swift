@@ -25,6 +25,8 @@ final class SplitDividerView: NSView {
         addCursorRect(bounds, cursor: cursor)
     }
 
+    override var mouseDownCanMoveWindow: Bool { false }
+
     override func mouseDown(with event: NSEvent) {
         dragStart = convert(event.locationInWindow, from: nil)
     }

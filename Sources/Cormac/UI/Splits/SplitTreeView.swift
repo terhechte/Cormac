@@ -21,13 +21,13 @@ final class SplitTreeView: NSView {
     private(set) var tree: SplitTree = .leaf(UUID())
     private var highlightedPaneIDs: Set<PaneID> = []
     private var attentionBorderViews: [PaneID: PaneAttentionBorderView] = [:]
+    private var dividerViews: [DividerKey: SplitDividerView] = [:]
 
     override var isFlipped: Bool { false }
 
     func setTree(_ newTree: SplitTree) {
         tree = newTree
         needsLayout = true
-        layoutSubtreeIfNeeded()
         applyLayout()
     }
 
@@ -44,15 +44,22 @@ final class SplitTreeView: NSView {
     }
 
     private func applyLayout() {
-        for view in subviews where view is SplitDividerView {
-            view.removeFromSuperview()
-        }
-
         let activePaneIDs = Set(tree.allPaneIDs())
         attentionBorderViews = attentionBorderViews.filter { activePaneIDs.contains($0.key) }
         var touched: Set<ObjectIdentifier> = []
+        var touchedDividerKeys: Set<DividerKey> = []
 
-        recursiveLayout(tree: tree, path: [], rect: bounds, touched: &touched)
+        recursiveLayout(tree: tree, path: [], rect: bounds, touched: &touched, touchedDividerKeys: &touchedDividerKeys)
+
+        for (key, divider) in dividerViews where !touchedDividerKeys.contains(key) {
+            divider.removeFromSuperview()
+            dividerViews.removeValue(forKey: key)
+        }
+
+        for key in touchedDividerKeys {
+            guard let divider = dividerViews[key] else { continue }
+            addSubview(divider, positioned: .above, relativeTo: nil)
+        }
 
         for view in subviews where !(view is SplitDividerView) {
             if !touched.contains(ObjectIdentifier(view)) {
@@ -66,13 +73,16 @@ final class SplitTreeView: NSView {
         tree: SplitTree,
         path: [Int],
         rect: NSRect,
-        touched: inout Set<ObjectIdentifier>
+        touched: inout Set<ObjectIdentifier>,
+        touchedDividerKeys: inout Set<DividerKey>
     ) {
         switch tree {
         case .leaf(let paneID):
             guard let view = paneViewProvider?(paneID) else { return }
-            if view.superview !== self {
+            if let currentSuperview = view.superview, currentSuperview !== self {
                 view.removeFromSuperview()
+                addSubview(view)
+            } else if view.superview == nil {
                 addSubview(view)
             }
             view.autoresizingMask = []
@@ -120,7 +130,13 @@ final class SplitTreeView: NSView {
                     )
                 }
 
-                recursiveLayout(tree: child.tree, path: path + [index], rect: childRect, touched: &touched)
+                recursiveLayout(
+                    tree: child.tree,
+                    path: path + [index],
+                    rect: childRect,
+                    touched: &touched,
+                    touchedDividerKeys: &touchedDividerKeys
+                )
                 offset += childLength
 
                 if index < children.count - 1 {
@@ -143,7 +159,14 @@ final class SplitTreeView: NSView {
                         )
                     }
 
-                    let divider = SplitDividerView(axis: axis)
+                    let key = DividerKey(path: path, index: index, axis: axis)
+                    let divider: SplitDividerView
+                    if let existing = dividerViews[key] {
+                        divider = existing
+                    } else {
+                        divider = SplitDividerView(axis: axis)
+                        dividerViews[key] = divider
+                    }
                     divider.frame = dividerRect
                     let capturedPath = path
                     let capturedIndex = index
@@ -151,12 +174,21 @@ final class SplitTreeView: NSView {
                     divider.onDrag = { [weak self] delta in
                         self?.onDividerDrag?(capturedPath, capturedIndex, delta, pairLength)
                     }
-                    addSubview(divider)
+                    if divider.superview == nil {
+                        addSubview(divider)
+                    }
+                    touchedDividerKeys.insert(key)
                     offset += dividerThickness
                 }
             }
         }
     }
+}
+
+private struct DividerKey: Hashable {
+    var path: [Int]
+    var index: Int
+    var axis: SplitAxis
 }
 
 @MainActor

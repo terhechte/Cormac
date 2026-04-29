@@ -107,7 +107,7 @@ public enum CormacDesign {
         // MARK: - Strip / split chrome
 
         public static var splitDividerBackground: NSColor {
-            NSColor.black.withAlphaComponent(0.55)
+            NSColor(calibratedWhite: 0.42, alpha: 0.9)
         }
 
         public static var quickTerminalBorder: NSColor {
