@@ -16,8 +16,18 @@ import UniformTypeIdentifiers
 /// Intended combined use: spin up the app against a known state, snap the
 /// rendered UI to a file, exit — a screenshot harness for UI review.
 struct CormacLaunchOptions {
+    /// Which (if any) overlay to present before the screenshot harness
+    /// snaps the window. Used to verify the SwiftUI overlay rewrites
+    /// against fixture state without manual key chord choreography.
+    enum ScreenshotOverlay: String {
+        case palette
+        case search
+        case composer
+    }
+
     var statePath: URL?
     var outputPath: URL?
+    var screenshotOverlay: ScreenshotOverlay?
 
     static func parse(_ arguments: [String]) -> CormacLaunchOptions {
         var options = CormacLaunchOptions()
@@ -31,6 +41,10 @@ struct CormacLaunchOptions {
             case "--output":
                 if let value = iterator.next() {
                     options.outputPath = URL(fileURLWithPath: value)
+                }
+            case "--screenshot-overlay":
+                if let value = iterator.next() {
+                    options.screenshotOverlay = ScreenshotOverlay(rawValue: value)
                 }
             default:
                 break

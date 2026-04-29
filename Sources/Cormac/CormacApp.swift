@@ -60,6 +60,9 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate
         NSApp.activate(ignoringOtherApps: true)
         startEagerSessionIndexing()
         if let outputPath = options.outputPath {
+            if let overlay = options.screenshotOverlay {
+                presentScreenshotOverlay(overlay)
+            }
             scheduleScreenshotCapture(to: outputPath)
         }
     }
@@ -90,6 +93,17 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate
             } else {
                 controller.focusEntry(entryID, in: workspaceID)
             }
+        }
+    }
+
+    private func presentScreenshotOverlay(_ overlay: CormacLaunchOptions.ScreenshotOverlay) {
+        switch overlay {
+        case .palette:
+            showCommandPalette()
+        case .search:
+            showWorkspaceSearch()
+        case .composer:
+            activeController()?.showTerminalCommandComposer()
         }
     }
 

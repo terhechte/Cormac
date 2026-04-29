@@ -1,28 +1,31 @@
 import AppKit
 import CormacDesignSystem
+import SwiftUI
 
 @MainActor
 final class CommandPaletteController: NSObject {
     static let contentWidth: CGFloat = 600
     static let contentHeight: CGFloat = 420
 
+    private let viewModel = CommandPaletteViewModel()
     private let contentView: CommandPaletteContentView
-    private let searchField = NSSearchField()
-    private let scrollView = NSScrollView()
-    private let tableView = NSTableView()
-    private var router: CommandRouter?
-    private var results: [Command] = []
     private weak var activeHost: WorkspaceOverlayHost?
-    private var restrictedSection: Command.Section?
 
     override init() {
         contentView = CommandPaletteContentView(
-            frame: NSRect(x: 0, y: 0, width: Self.contentWidth, height: Self.contentHeight)
+            frame: NSRect(x: 0, y: 0, width: Self.contentWidth, height: Self.contentHeight),
+            viewModel: viewModel
         )
         super.init()
-        setupViews()
-
-        contentView.onCancel = { [weak self] in self?.dismiss() }
+        viewModel.onDismiss = { [weak self] in self?.dismiss() }
+        viewModel.onRunCommand = { command in
+            // Dispatch to the next runloop turn so the overlay fully
+            // tears down before the action fires (some actions open
+            // their own sheets/panels).
+            DispatchQueue.main.async {
+                command.handler()
+            }
+        }
     }
 
     func show(
@@ -32,16 +35,13 @@ final class CommandPaletteController: NSObject {
         placeholder: String = "Type a command…"
     ) {
         guard let host else { return }
-        self.router = router
-        self.restrictedSection = section
-        searchField.stringValue = ""
-        searchField.placeholderString = placeholder
-        refreshResults()
+        viewModel.bind(router: router, section: section, placeholder: placeholder)
+        viewModel.refresh()
 
         activeHost = host
         host.onDismiss = { [weak self] in self?.handleHostDismiss() }
         host.present(contentView, width: Self.contentWidth, height: Self.contentHeight)
-        host.window?.makeFirstResponder(searchField)
+        host.window?.makeFirstResponder(contentView)
     }
 
     func dismiss() {
@@ -49,206 +49,223 @@ final class CommandPaletteController: NSObject {
     }
 
     private func handleHostDismiss() {
-        router = nil
-        restrictedSection = nil
+        viewModel.unbind()
         activeHost = nil
     }
+}
 
-    private func setupViews() {
-        searchField.placeholderString = "Type a command…"
-        searchField.applyCormacOverlaySearchStyle()
-        searchField.bezelStyle = .roundedBezel
-        searchField.delegate = self
-        searchField.translatesAutoresizingMaskIntoConstraints = false
-        contentView.addSubview(searchField)
+@Observable
+@MainActor
+final class CommandPaletteViewModel {
+    var query: String = ""
+    var placeholder: String = "Type a command…"
+    var results: [Command] = []
+    var selection: Int = 0
+    /// Bumped whenever the palette is re-shown so the SwiftUI tree can
+    /// re-focus the search field via `.task(id:)`.
+    var sessionToken: Int = 0
 
-        let divider = NSBox()
-        divider.boxType = .separator
-        divider.translatesAutoresizingMaskIntoConstraints = false
-        contentView.addSubview(divider)
+    @ObservationIgnored var router: CommandRouter?
+    @ObservationIgnored var restrictedSection: Command.Section?
+    @ObservationIgnored var onDismiss: (() -> Void)?
+    @ObservationIgnored var onRunCommand: ((Command) -> Void)?
 
-        tableView.headerView = nil
-        tableView.backgroundColor = .clear
-        tableView.selectionHighlightStyle = .regular
-        tableView.intercellSpacing = NSSize(width: 0, height: 2)
-        tableView.rowHeight = 38
-        tableView.allowsEmptySelection = false
-        tableView.allowsMultipleSelection = false
-        tableView.target = self
-        tableView.doubleAction = #selector(runSelected)
-        tableView.dataSource = self
-        tableView.delegate = self
-        tableView.style = .plain
-
-        let column = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("main"))
-        column.resizingMask = .autoresizingMask
-        tableView.addTableColumn(column)
-
-        scrollView.documentView = tableView
-        scrollView.hasVerticalScroller = true
-        scrollView.drawsBackground = false
-        scrollView.backgroundColor = .clear
-        scrollView.translatesAutoresizingMaskIntoConstraints = false
-        contentView.addSubview(scrollView)
-
-        NSLayoutConstraint.activate([
-            searchField.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 16),
-            searchField.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -16),
-            searchField.topAnchor.constraint(equalTo: contentView.topAnchor, constant: 14),
-            searchField.heightAnchor.constraint(equalToConstant: 32),
-
-            divider.leadingAnchor.constraint(equalTo: contentView.leadingAnchor),
-            divider.trailingAnchor.constraint(equalTo: contentView.trailingAnchor),
-            divider.topAnchor.constraint(equalTo: searchField.bottomAnchor, constant: 10),
-            divider.heightAnchor.constraint(equalToConstant: 1),
-
-            scrollView.leadingAnchor.constraint(equalTo: contentView.leadingAnchor),
-            scrollView.trailingAnchor.constraint(equalTo: contentView.trailingAnchor),
-            scrollView.topAnchor.constraint(equalTo: divider.bottomAnchor),
-            scrollView.bottomAnchor.constraint(equalTo: contentView.bottomAnchor),
-        ])
+    func bind(router: CommandRouter, section: Command.Section?, placeholder: String) {
+        self.router = router
+        restrictedSection = section
+        self.placeholder = placeholder
+        query = ""
+        selection = 0
+        sessionToken &+= 1
     }
 
-    private func refreshResults() {
+    func unbind() {
+        router = nil
+        restrictedSection = nil
+        results = []
+    }
+
+    func refresh() {
         guard let router else {
             results = []
-            tableView.reloadData()
             return
         }
-        results = router.search(searchField.stringValue, restrictTo: restrictedSection)
-        tableView.reloadData()
-        if !results.isEmpty {
-            tableView.selectRowIndexes(IndexSet(integer: 0), byExtendingSelection: false)
-            tableView.scrollRowToVisible(0)
+        results = router.search(query, restrictTo: restrictedSection)
+        if selection >= results.count {
+            selection = max(0, results.count - 1)
         }
     }
 
-    @objc private func runSelected() {
-        let row = tableView.selectedRow
-        guard results.indices.contains(row) else { return }
-        let command = results[row]
-        dismiss()
-        // Dispatch to the next runloop turn so the overlay fully tears
-        // down before the action fires (some actions open their own
-        // sheets/panels).
-        DispatchQueue.main.async {
-            command.handler()
-        }
-    }
-
-    private func moveSelection(by delta: Int) {
+    func moveSelection(by delta: Int) {
         guard !results.isEmpty else { return }
-        let current = tableView.selectedRow
-        let next = max(0, min(results.count - 1, current + delta))
-        tableView.selectRowIndexes(IndexSet(integer: next), byExtendingSelection: false)
-        tableView.scrollRowToVisible(next)
+        selection = max(0, min(results.count - 1, selection + delta))
+    }
+
+    func runSelected() {
+        guard results.indices.contains(selection) else { return }
+        let command = results[selection]
+        let dismiss = onDismiss
+        let run = onRunCommand
+        dismiss?()
+        run?(command)
     }
 }
 
-extension CommandPaletteController: NSSearchFieldDelegate {
-    func controlTextDidChange(_ obj: Notification) {
-        refreshResults()
+private struct CommandPaletteRootView: View {
+    @Bindable var viewModel: CommandPaletteViewModel
+    @FocusState private var searchFocused: Bool
+
+    var body: some View {
+        VStack(spacing: 0) {
+            searchRow
+            Divider()
+            resultsList
+        }
+        .background(Color.clear)
+        .task(id: viewModel.sessionToken) {
+            searchFocused = true
+        }
     }
 
-    func control(_ control: NSControl, textView: NSTextView, doCommandBy commandSelector: Selector) -> Bool {
-        switch commandSelector {
-        case #selector(NSResponder.moveUp(_:)):
-            moveSelection(by: -1); return true
-        case #selector(NSResponder.moveDown(_:)):
-            moveSelection(by: 1); return true
-        case #selector(NSResponder.insertNewline(_:)):
-            runSelected(); return true
-        case #selector(NSResponder.cancelOperation(_:)):
-            dismiss(); return true
-        default:
-            return false
+    private var searchRow: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "magnifyingglass")
+                .font(.system(size: 14, weight: .regular))
+                .foregroundStyle(.secondary)
+
+            TextField(viewModel.placeholder, text: $viewModel.query)
+                .textFieldStyle(.plain)
+                .font(.system(size: 15))
+                .focused($searchFocused)
+                .onSubmit { viewModel.runSelected() }
+                .onChange(of: viewModel.query) { _, _ in viewModel.refresh() }
+                .onKeyPress(.upArrow) {
+                    viewModel.moveSelection(by: -1)
+                    return .handled
+                }
+                .onKeyPress(.downArrow) {
+                    viewModel.moveSelection(by: 1)
+                    return .handled
+                }
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 14)
+    }
+
+    private var resultsList: some View {
+        ScrollViewReader { proxy in
+            ScrollView(.vertical, showsIndicators: true) {
+                LazyVStack(spacing: 2) {
+                    ForEach(Array(viewModel.results.enumerated()), id: \.element.id) { index, command in
+                        CommandResultRow(command: command, isSelected: index == viewModel.selection)
+                            .id(index)
+                            .contentShape(Rectangle())
+                            .onTapGesture(count: 2) {
+                                viewModel.selection = index
+                                viewModel.runSelected()
+                            }
+                            .onTapGesture {
+                                viewModel.selection = index
+                            }
+                    }
+                }
+                .padding(.vertical, 4)
+            }
+            .onChange(of: viewModel.selection) { _, new in
+                withAnimation(.linear(duration: 0.05)) {
+                    proxy.scrollTo(new, anchor: .center)
+                }
+            }
         }
     }
 }
 
-extension CommandPaletteController: NSTableViewDataSource {
-    func numberOfRows(in tableView: NSTableView) -> Int {
-        results.count
+private struct CommandResultRow: View {
+    let command: Command
+    let isSelected: Bool
+
+    var body: some View {
+        HStack(alignment: .center, spacing: 8) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(command.title)
+                    .font(.system(size: 13))
+                    .foregroundStyle(isSelected ? Color.white : Color(nsColor: .labelColor))
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                Text(subtitleText)
+                    .font(.system(size: 12))
+                    .foregroundStyle(isSelected ? Color.white.opacity(0.85) : Color(nsColor: .secondaryLabelColor))
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+            }
+            Spacer(minLength: 8)
+            if let hint = command.keybindHint, !hint.isEmpty {
+                Text(hint)
+                    .font(.system(size: 11, weight: .medium, design: .monospaced))
+                    .foregroundStyle(isSelected ? Color.white.opacity(0.85) : Color(nsColor: .secondaryLabelColor))
+                    .frame(minWidth: 40, alignment: .trailing)
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 6)
+        .frame(maxWidth: .infinity, minHeight: 38, alignment: .leading)
+        .background(
+            RoundedRectangle(cornerRadius: 6)
+                .fill(Color(nsColor: .selectedContentBackgroundColor).opacity(isSelected ? 0.85 : 0))
+                .padding(.horizontal, 8)
+        )
+    }
+
+    private var subtitleText: String {
+        var parts: [String] = [command.section.title]
+        if let subtitle = command.subtitle, !subtitle.isEmpty {
+            parts.append(subtitle)
+        }
+        return parts.joined(separator: " · ")
     }
 }
 
-extension CommandPaletteController: NSTableViewDelegate {
-    func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
-        guard results.indices.contains(row) else { return nil }
-        let cell = CommandResultCellView()
-        cell.configure(with: results[row])
-        return cell
-    }
-}
-
-/// Root content view for the Command Palette. Owns a single cancel hook so
-/// the overlay host's `cancelOperation` can reach the controller.
+/// Root content view for the Command Palette. Hosts a SwiftUI palette on
+/// top of a translucent panel surface. Owns a single cancel hook so the
+/// overlay host's `cancelOperation` can reach the controller.
 @MainActor
 private final class CommandPaletteContentView: CormacOverlayPanelView {
-    var onCancel: (() -> Void)?
+    private let hostingController: NSHostingController<CommandPaletteRootView>
+    private let viewModel: CommandPaletteViewModel
 
-    override func cancelOperation(_ sender: Any?) {
-        onCancel?()
-    }
-
-    override var acceptsFirstResponder: Bool { true }
-}
-
-@MainActor
-private final class CommandResultCellView: NSTableCellView {
-    private let titleLabel = NSTextField(labelWithString: "")
-    private let subtitleLabel = NSTextField(labelWithString: "")
-    private let keybindLabel = NSTextField(labelWithString: "")
-
-    override init(frame frameRect: NSRect) {
+    init(frame frameRect: NSRect, viewModel: CommandPaletteViewModel) {
+        self.viewModel = viewModel
+        hostingController = NSHostingController(
+            rootView: CommandPaletteRootView(viewModel: viewModel)
+        )
         super.init(frame: frameRect)
-        setupViews()
+
+        hostingController.view.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(hostingController.view)
+        NSLayoutConstraint.activate([
+            hostingController.view.leadingAnchor.constraint(equalTo: leadingAnchor),
+            hostingController.view.trailingAnchor.constraint(equalTo: trailingAnchor),
+            hostingController.view.topAnchor.constraint(equalTo: topAnchor),
+            hostingController.view.bottomAnchor.constraint(equalTo: bottomAnchor),
+        ])
     }
 
     required init?(coder: NSCoder) {
         fatalError("init(coder:) has not been implemented")
     }
 
-    private func setupViews() {
-        titleLabel.applyCormacLabelStyle(.body)
-        titleLabel.textColor = .labelColor
-        titleLabel.lineBreakMode = .byTruncatingTail
-        titleLabel.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(titleLabel)
+    override var acceptsFirstResponder: Bool { true }
 
-        subtitleLabel.applyCormacLabelStyle(.caption)
-        subtitleLabel.textColor = .secondaryLabelColor
-        subtitleLabel.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(subtitleLabel)
-
-        keybindLabel.applyCormacLabelStyle(.monospaceCaptionMedium)
-        keybindLabel.textColor = .secondaryLabelColor
-        keybindLabel.alignment = .right
-        keybindLabel.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(keybindLabel)
-
-        NSLayoutConstraint.activate([
-            titleLabel.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 16),
-            titleLabel.topAnchor.constraint(equalTo: topAnchor, constant: 4),
-            titleLabel.trailingAnchor.constraint(lessThanOrEqualTo: keybindLabel.leadingAnchor, constant: -8),
-
-            subtitleLabel.leadingAnchor.constraint(equalTo: titleLabel.leadingAnchor),
-            subtitleLabel.topAnchor.constraint(equalTo: titleLabel.bottomAnchor, constant: 2),
-            subtitleLabel.trailingAnchor.constraint(lessThanOrEqualTo: keybindLabel.leadingAnchor, constant: -8),
-
-            keybindLabel.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -16),
-            keybindLabel.centerYAnchor.constraint(equalTo: centerYAnchor),
-            keybindLabel.widthAnchor.constraint(greaterThanOrEqualToConstant: 40),
-        ])
+    override func becomeFirstResponder() -> Bool {
+        // Forward focus into the SwiftUI hierarchy so the @FocusState
+        // search field actually starts receiving keystrokes.
+        if let window {
+            return window.makeFirstResponder(hostingController.view)
+        }
+        return super.becomeFirstResponder()
     }
 
-    func configure(with command: Command) {
-        titleLabel.stringValue = command.title
-        var subtitleParts: [String] = [command.section.title]
-        if let subtitle = command.subtitle, !subtitle.isEmpty {
-            subtitleParts.append(subtitle)
-        }
-        subtitleLabel.stringValue = subtitleParts.joined(separator: " · ")
-        keybindLabel.stringValue = command.keybindHint ?? ""
+    override func cancelOperation(_ sender: Any?) {
+        viewModel.onDismiss?()
     }
 }
