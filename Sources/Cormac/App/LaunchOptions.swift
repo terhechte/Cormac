@@ -23,6 +23,8 @@ struct CormacLaunchOptions {
         case palette
         case search
         case composer
+        case minimap
+        case workspaceMinimap = "workspace-minimap"
     }
 
     var statePath: URL?

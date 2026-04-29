@@ -1,0 +1,539 @@
+import AppKit
+import CormacDesignSystem
+import SwiftUI
+
+// MARK: - View models
+
+/// Backing model for `MinimapContentView`. Driven by `MinimapOverlayView`
+/// — every call to `update(_:hasWorkspaceAttention:)` mutates this state
+/// and SwiftUI re-renders the tiles.
+@Observable
+@MainActor
+final class MinimapContentModel {
+    var tiles: [MinimapTileData] = []
+
+    @ObservationIgnored var onSelect: ((WorkspaceEntry.ID) -> Void)?
+}
+
+/// Backing model for `WorkspaceMinimapContentView`. Same pattern as
+/// `MinimapContentModel` but for the multi-workspace extended minimap.
+@Observable
+@MainActor
+final class WorkspaceMinimapContentModel {
+    var rows: [WorkspaceMinimapRowData] = []
+
+    @ObservationIgnored var onSelectWorkspace: ((Workspace.ID) -> Void)?
+    @ObservationIgnored var onSelectEntry: ((Workspace.ID, WorkspaceEntry.ID) -> Void)?
+}
+
+// MARK: - Single-workspace minimap
+
+struct MinimapContentView: View {
+    @Bindable var model: MinimapContentModel
+
+    var body: some View {
+        HStack(alignment: .center, spacing: MinimapOverlayView.tileSpacing) {
+            ForEach(model.tiles, id: \.entryID) { tile in
+                MinimapTile(data: tile)
+                    .frame(maxWidth: .infinity)
+                    .contentShape(Rectangle())
+                    .onTapGesture { model.onSelect?(tile.entryID) }
+            }
+        }
+        .padding(EdgeInsets(
+            top: 14,
+            leading: MinimapOverlayView.horizontalInset,
+            bottom: 10,
+            trailing: MinimapOverlayView.horizontalInset
+        ))
+    }
+}
+
+// MARK: - Extended (all-workspaces) minimap
+
+struct WorkspaceMinimapContentView: View {
+    @Bindable var model: WorkspaceMinimapContentModel
+
+    var body: some View {
+        ScrollView(.vertical, showsIndicators: true) {
+            VStack(alignment: .leading, spacing: WorkspaceMinimapOverlayView.rowSpacing) {
+                ForEach(model.rows, id: \.workspaceID) { row in
+                    WorkspaceMinimapRow(
+                        data: row,
+                        onSelectWorkspace: { model.onSelectWorkspace?(row.workspaceID) },
+                        onSelectEntry: { entryID in
+                            model.onSelectEntry?(row.workspaceID, entryID)
+                        }
+                    )
+                }
+            }
+            .padding(EdgeInsets(
+                top: WorkspaceMinimapOverlayView.verticalInset,
+                leading: WorkspaceMinimapOverlayView.horizontalInset,
+                bottom: WorkspaceMinimapOverlayView.verticalInset,
+                trailing: WorkspaceMinimapOverlayView.horizontalInset
+            ))
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+}
+
+// MARK: - Workspace row
+
+private struct WorkspaceMinimapRow: View {
+    let data: WorkspaceMinimapRowData
+    let onSelectWorkspace: () -> Void
+    let onSelectEntry: (WorkspaceEntry.ID) -> Void
+
+    static let rowHeight: CGFloat = 96
+    private static let metadataWidth: CGFloat = 230
+    private static let rowInset: CGFloat = 12
+    private static let tileSpacing: CGFloat = 10
+
+    var body: some View {
+        HStack(alignment: .center, spacing: 0) {
+            metadataColumn
+            tileColumn
+        }
+        .padding(.horizontal, Self.rowInset)
+        .frame(maxWidth: .infinity, minHeight: Self.rowHeight, alignment: .leading)
+        .background(rowBackground)
+        .overlay(
+            RoundedRectangle(cornerRadius: CormacDesign.Radius.medium)
+                .stroke(rowBorderColor, lineWidth: rowBorderWidth)
+        )
+        .clipShape(RoundedRectangle(cornerRadius: CormacDesign.Radius.medium))
+        .contentShape(Rectangle())
+        .onTapGesture { onSelectWorkspace() }
+    }
+
+    private var metadataColumn: some View {
+        HStack(spacing: 11) {
+            numberPill
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(spacing: 8) {
+                    accentSwatch
+                    Text(String.sanitizedForAppKit(data.title))
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundStyle(titleColor)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                }
+                Text(data.workingDirectory)
+                    .font(.system(size: 11, design: .monospaced))
+                    .foregroundStyle(pathColor)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .frame(width: Self.metadataWidth, alignment: .leading)
+    }
+
+    private var numberPill: some View {
+        Text(data.selector ?? "")
+            .font(.system(size: 11, weight: .bold, design: .monospaced))
+            .foregroundStyle(numberColor)
+            .frame(width: 24, height: 24)
+            .background(
+                Circle()
+                    .fill(Color.black.opacity(0.78))
+                    .overlay(Circle().stroke(numberPillBorderColor, lineWidth: 1))
+            )
+    }
+
+    private var accentSwatch: some View {
+        RoundedRectangle(cornerRadius: 5)
+            .fill(Color(nsColor: data.accentColor))
+            .frame(width: 10, height: 10)
+    }
+
+    @ViewBuilder
+    private var tileColumn: some View {
+        if data.tiles.isEmpty {
+            Text("No cards")
+                .font(.system(size: 11, design: .monospaced))
+                .foregroundStyle(.tertiary)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else {
+            HStack(alignment: .center, spacing: Self.tileSpacing) {
+                ForEach(data.tiles, id: \.entryID) { tile in
+                    MinimapTile(data: tile)
+                        .frame(maxWidth: .infinity)
+                        .contentShape(Rectangle())
+                        .onTapGesture { onSelectEntry(tile.entryID) }
+                }
+            }
+            .padding(.leading, Self.rowInset)
+            .padding(.vertical, 10)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    private var rowBackground: Color {
+        if data.hasAgentAttention {
+            return Color(nsColor: CormacDesign.Color.agentAttentionBackground)
+        }
+        if data.isSelected {
+            return Color(nsColor: data.accentColor.withAlphaComponent(0.16))
+        }
+        if data.isActive {
+            return Color.white.opacity(0.055)
+        }
+        return Color.black.opacity(0.22)
+    }
+
+    private var rowBorderColor: Color {
+        if data.hasAgentAttention {
+            return Color(nsColor: CormacDesign.Color.agentAttentionBorder)
+        }
+        if data.isSelected {
+            return Color(nsColor: data.accentColor)
+        }
+        if data.isActive {
+            return Color.white.opacity(0.20)
+        }
+        return Color.white.opacity(0.10)
+    }
+
+    private var rowBorderWidth: CGFloat {
+        if data.hasAgentAttention {
+            return CormacDesign.AgentAttention.minimapWorkspaceBorderWidth
+        }
+        return data.isSelected ? 2 : 1
+    }
+
+    private var titleColor: Color {
+        (data.isSelected || data.isActive) ? Color(nsColor: .labelColor) : Color(nsColor: .secondaryLabelColor)
+    }
+
+    private var pathColor: Color {
+        data.isSelected ? Color(nsColor: .secondaryLabelColor) : Color(nsColor: .tertiaryLabelColor)
+    }
+
+    private var numberColor: Color {
+        if data.hasAgentAttention {
+            return Color(nsColor: CormacDesign.Color.agentAttentionIcon)
+        }
+        if data.isSelected {
+            return Color(nsColor: .labelColor)
+        }
+        if data.isActive {
+            return Color(nsColor: CormacDesign.Color.vimModeAccent)
+        }
+        return Color(nsColor: .secondaryLabelColor)
+    }
+
+    private var numberPillBorderColor: Color {
+        if data.hasAgentAttention {
+            return Color(nsColor: CormacDesign.Color.agentAttentionBorder.withAlphaComponent(0.65))
+        }
+        if data.isSelected {
+            return Color(nsColor: data.accentColor.withAlphaComponent(0.75))
+        }
+        if data.isActive {
+            return Color.white.opacity(0.18)
+        }
+        return Color.white.opacity(0.14)
+    }
+}
+
+// MARK: - Minimap tile
+
+private struct MinimapTile: View {
+    let data: MinimapTileData
+
+    private static let tileCornerRadius: CGFloat = 8
+    private static let tileHorizontalInset: CGFloat = 12
+    private static let tileBottomInset: CGFloat = 9
+    private static let letterPillHeight: CGFloat = 20
+    private static let letterPillMinWidth: CGFloat = 26
+    static let topOverhang: CGFloat = 10
+
+    var body: some View {
+        ZStack(alignment: .top) {
+            tileBody
+                .padding(.top, Self.topOverhang)
+            if let letter = data.letter {
+                letterPill(letter: letter)
+            }
+        }
+    }
+
+    private var tileBody: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            kindBar
+            tileContent
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        }
+        .padding(.horizontal, Self.tileHorizontalInset)
+        .padding(.top, 8)
+        .padding(.bottom, Self.tileBottomInset)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Color(nsColor: CormacDesign.Color.minimapTileBackground))
+        .overlay(
+            RoundedRectangle(cornerRadius: Self.tileCornerRadius)
+                .stroke(borderColor, lineWidth: borderWidth)
+        )
+        .clipShape(RoundedRectangle(cornerRadius: Self.tileCornerRadius))
+    }
+
+    private var kindBar: some View {
+        Capsule(style: .continuous)
+            .fill(Color(nsColor: kindColor))
+            .frame(height: CormacDesign.Size.minimapKindBarHeight)
+    }
+
+    @ViewBuilder
+    private var tileContent: some View {
+        switch data.kind {
+        case .terminal:
+            MinimapSplit(
+                tree: data.splitTree,
+                panes: data.panes,
+                showDigits: data.isActive || data.isPending
+            )
+        case .webView, .image, .fileList, .gitDiff, .codingAgent:
+            let paneID = data.splitTree.firstPaneID
+            let info = data.panes[paneID] ?? MinimapTileData.PaneInfo(
+                title: "",
+                isAlive: false,
+                digit: nil,
+                isActivePane: true,
+                hasAgentAttention: data.hasAgentAttention
+            )
+            PaneLabel(info: info, stylesCommand: false)
+        }
+    }
+
+    private func letterPill(letter: String) -> some View {
+        Text(letter)
+            .font(.system(size: 11, weight: .bold, design: .monospaced))
+            .foregroundStyle(letterColor)
+            .padding(.horizontal, 6)
+            .frame(minWidth: Self.letterPillMinWidth, minHeight: Self.letterPillHeight)
+            .background(
+                Capsule(style: .continuous)
+                    .fill(Color(nsColor: CormacDesign.Color.minimapLetterPillBackground))
+                    .overlay(
+                        Capsule(style: .continuous)
+                            .stroke(letterPillBorderColor, lineWidth: 1)
+                    )
+            )
+            .shadow(color: .black.opacity(0.30), radius: 5)
+    }
+
+    private var hasResolvedAttention: Bool {
+        let hasPaneAttention = data.panes.values.contains { $0.hasAgentAttention }
+        return data.hasAgentAttention &&
+            (data.splitTree.allPaneIDs().count <= 1 || !hasPaneAttention)
+    }
+
+    private var borderColor: Color {
+        if hasResolvedAttention {
+            return Color(nsColor: CormacDesign.Color.agentAttentionBorder)
+        }
+        if data.isPending {
+            return Color(nsColor: CormacDesign.Color.pendingBorder)
+        }
+        if data.isActive {
+            return Color(nsColor: CormacDesign.Color.runningIndicator)
+        }
+        return Color(nsColor: CormacDesign.Color.minimapTileBorder)
+    }
+
+    private var borderWidth: CGFloat {
+        if hasResolvedAttention {
+            return CormacDesign.AgentAttention.cardBorderWidth
+        }
+        return (data.isPending || data.isActive) ? 2 : 1
+    }
+
+    private var letterColor: Color {
+        if hasResolvedAttention {
+            return Color(nsColor: CormacDesign.Color.agentAttentionIcon)
+        }
+        if data.isPending {
+            return Color(nsColor: CormacDesign.Color.pendingBorder)
+        }
+        if data.isActive {
+            return Color(nsColor: CormacDesign.Color.vimModeAccent)
+        }
+        return Color(nsColor: .secondaryLabelColor)
+    }
+
+    private var letterPillBorderColor: Color {
+        if hasResolvedAttention {
+            return Color(nsColor: CormacDesign.Color.agentAttentionBorder.withAlphaComponent(0.65))
+        }
+        if data.isPending {
+            return Color(nsColor: CormacDesign.Color.pendingBorder.withAlphaComponent(0.5))
+        }
+        if data.isActive {
+            return Color(nsColor: CormacDesign.Color.runningIndicator.withAlphaComponent(0.5))
+        }
+        return Color(nsColor: CormacDesign.Color.minimapTileBorder)
+    }
+
+    private var kindColor: NSColor {
+        switch data.kind {
+        case .terminal: return .systemGreen
+        case .webView: return .systemBlue
+        case .image: return .systemPurple
+        case .fileList: return .systemTeal
+        case .gitDiff: return .systemOrange
+        case .codingAgent: return .systemIndigo
+        }
+    }
+}
+
+// MARK: - Recursive split rendering
+
+private struct MinimapSplit: View {
+    let tree: SplitTree
+    let panes: [PaneID: MinimapTileData.PaneInfo]
+    let showDigits: Bool
+
+    var body: some View {
+        switch tree {
+        case .leaf(let paneID):
+            let info = panes[paneID] ?? MinimapTileData.PaneInfo(
+                title: "",
+                isAlive: false,
+                digit: nil,
+                isActivePane: false,
+                hasAgentAttention: false
+            )
+            let effective = MinimapTileData.PaneInfo(
+                title: info.title,
+                isAlive: info.isAlive,
+                digit: showDigits ? info.digit : nil,
+                isActivePane: info.isActivePane,
+                hasAgentAttention: info.hasAgentAttention
+            )
+            PaneLabel(info: effective, stylesCommand: true)
+        case .split(let axis, let children):
+            switch axis {
+            case .horizontal:
+                HStack(spacing: 0) { renderedChildren(axis: axis, children: children) }
+            case .vertical:
+                VStack(spacing: 0) { renderedChildren(axis: axis, children: children) }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func renderedChildren(axis: SplitAxis, children: [SplitTree.Child]) -> some View {
+        ForEach(Array(children.enumerated()), id: \.offset) { index, child in
+            if index > 0 {
+                divider(for: axis)
+            }
+            MinimapSplit(tree: child.tree, panes: panes, showDigits: showDigits)
+                .padding(insets(for: axis, leading: index > 0))
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
+
+    @ViewBuilder
+    private func divider(for axis: SplitAxis) -> some View {
+        let color = Color(nsColor: CormacDesign.Color.minimapInternalDivider)
+        switch axis {
+        case .horizontal:
+            Rectangle()
+                .fill(color)
+                .frame(width: 1)
+                .padding(.vertical, 3)
+        case .vertical:
+            Rectangle()
+                .fill(color)
+                .frame(height: 1)
+                .padding(.horizontal, 6)
+        }
+    }
+
+    private func insets(for axis: SplitAxis, leading: Bool) -> EdgeInsets {
+        switch axis {
+        case .horizontal:
+            return EdgeInsets(top: 0, leading: leading ? 3 : 0, bottom: 0, trailing: 0)
+        case .vertical:
+            return EdgeInsets(top: leading ? 2 : 0, leading: 0, bottom: 0, trailing: 0)
+        }
+    }
+}
+
+// MARK: - Pane label
+
+private struct PaneLabel: View {
+    let info: MinimapTileData.PaneInfo
+    let stylesCommand: Bool
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Text(displayedTitle)
+                .font(titleFont)
+                .foregroundStyle(titleColor)
+                .lineLimit(1)
+                .truncationMode(.tail)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            if let digit = info.digit, !digit.isEmpty {
+                Text(digit)
+                    .font(.system(size: 11, weight: .bold, design: .monospaced))
+                    .foregroundStyle(Color(nsColor: CormacDesign.Color.pendingBorder))
+                    .frame(minWidth: 10, alignment: .trailing)
+            }
+        }
+        .padding(.horizontal, 2)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(attentionBackground)
+        .overlay(attentionOverlay)
+        .clipShape(RoundedRectangle(cornerRadius: CormacDesign.Radius.small))
+    }
+
+    private var displayedTitle: String {
+        let rendered = stylesCommand
+            ? MinimapTitleFormatter.compact(info.title)
+            : String.sanitizedForAppKit(info.title)
+        return rendered.isEmpty ? "—" : rendered
+    }
+
+    private var titleFont: Font {
+        if info.isActivePane {
+            return .system(size: 11, weight: .medium, design: .monospaced)
+        }
+        return .system(size: 11, design: .monospaced)
+    }
+
+    private var titleColor: Color {
+        // Active pane wins over alive/dead because the user cares which
+        // pane will receive their next keystroke even when the shell
+        // sits at a prompt (Ghostty's `needs_confirm_quit` is "command
+        // running," not "shell up").
+        if info.isActivePane {
+            return Color(nsColor: CormacDesign.Color.vimModeAccent)
+        }
+        if !info.isAlive {
+            return Color(nsColor: .tertiaryLabelColor)
+        }
+        return Color(nsColor: CormacDesign.Color.minimapPaneIdleText)
+    }
+
+    @ViewBuilder
+    private var attentionBackground: some View {
+        if info.hasAgentAttention {
+            Color(nsColor: CormacDesign.Color.agentAttentionPaneBackground)
+        } else {
+            Color.clear
+        }
+    }
+
+    @ViewBuilder
+    private var attentionOverlay: some View {
+        if info.hasAgentAttention {
+            RoundedRectangle(cornerRadius: CormacDesign.Radius.small)
+                .stroke(
+                    Color(nsColor: CormacDesign.Color.agentAttentionBorder),
+                    lineWidth: CormacDesign.AgentAttention.paneBorderWidth
+                )
+        }
+    }
+}

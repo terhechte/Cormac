@@ -1,5 +1,6 @@
 import AppKit
 import CormacDesignSystem
+import SwiftUI
 
 /// Compact snapshot of the workspace's entries, floating along the bottom of
 /// the workspace viewport. Each tile is a miniature of its entry's split
@@ -16,6 +17,12 @@ import CormacDesignSystem
 ///      "auto" mode; leaving the combined hover band + minimap collapses
 ///      it again after a short grace period. Auto mode doesn't capture
 ///      the keyboard — keep typing in your terminal as normal.
+///
+/// The visible content (tiles, recursive split rendering, letter pills,
+/// dividers) is SwiftUI hosted via NSHostingController. This NSView shell
+/// exists for the things SwiftUI can't do well: NSTrackingArea-driven
+/// hover, first-responder gating, and `cancelOperation` belt-and-braces
+/// Escape handling.
 @MainActor
 final class MinimapOverlayView: NSView {
     /// Target per-tile width when the workspace has room for everyone.
@@ -26,12 +33,15 @@ final class MinimapOverlayView: NSView {
     static let horizontalInset: CGFloat = 16
 
     private let background = NSVisualEffectView()
-    private let stackView = NSStackView()
-    private var tileViews: [WorkspaceEntry.ID: MinimapTileView] = [:]
+    private let backgroundContainer = NSView()
+    private let model = MinimapContentModel()
+    private let hostingController: NSHostingController<MinimapContentView>
     private var trackingArea: NSTrackingArea?
     private var keyInputEnabled = false
 
-    var onSelect: ((WorkspaceEntry.ID) -> Void)?
+    var onSelect: ((WorkspaceEntry.ID) -> Void)? {
+        didSet { model.onSelect = onSelect }
+    }
     /// Called whenever the mouse enters or leaves the minimap panel. The
     /// controller uses this to extend or cancel the auto-hide grace when
     /// the minimap is in hover-summoned mode.
@@ -45,14 +55,17 @@ final class MinimapOverlayView: NSView {
     /// controller caps this to the available viewport width before
     /// applying it.
     var idealWidth: CGFloat {
-        guard !tileViews.isEmpty else { return 0 }
-        let count = CGFloat(tileViews.count)
+        let count = CGFloat(model.tiles.count)
+        guard count > 0 else { return 0 }
         return count * Self.targetTileWidth
             + (count - 1) * Self.tileSpacing
             + Self.horizontalInset * 2
     }
 
     override init(frame frameRect: NSRect) {
+        hostingController = NSHostingController(
+            rootView: MinimapContentView(model: model)
+        )
         super.init(frame: frameRect)
         setupViews()
     }
@@ -72,7 +85,6 @@ final class MinimapOverlayView: NSView {
         layer?.shadowRadius = 18
         layer?.shadowOffset = NSSize(width: 0, height: 8)
 
-        let backgroundContainer = NSView()
         backgroundContainer.wantsLayer = true
         backgroundContainer.layer?.cornerRadius = CormacDesign.Radius.overlay
         backgroundContainer.layer?.masksToBounds = true
@@ -87,18 +99,9 @@ final class MinimapOverlayView: NSView {
         background.translatesAutoresizingMaskIntoConstraints = false
         backgroundContainer.addSubview(background)
 
-        stackView.orientation = .horizontal
-        stackView.alignment = .centerY
-        stackView.distribution = .fillEqually
-        stackView.spacing = Self.tileSpacing
-        stackView.edgeInsets = NSEdgeInsets(
-            top: 14,
-            left: Self.horizontalInset,
-            bottom: 10,
-            right: Self.horizontalInset
-        )
-        stackView.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(stackView)
+        let hostView = hostingController.view
+        hostView.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(hostView)
 
         NSLayoutConstraint.activate([
             backgroundContainer.leadingAnchor.constraint(equalTo: leadingAnchor),
@@ -111,39 +114,16 @@ final class MinimapOverlayView: NSView {
             background.topAnchor.constraint(equalTo: backgroundContainer.topAnchor),
             background.bottomAnchor.constraint(equalTo: backgroundContainer.bottomAnchor),
 
-            stackView.leadingAnchor.constraint(equalTo: leadingAnchor),
-            stackView.trailingAnchor.constraint(equalTo: trailingAnchor),
-            stackView.topAnchor.constraint(equalTo: topAnchor),
-            stackView.bottomAnchor.constraint(equalTo: bottomAnchor),
+            hostView.leadingAnchor.constraint(equalTo: leadingAnchor),
+            hostView.trailingAnchor.constraint(equalTo: trailingAnchor),
+            hostView.topAnchor.constraint(equalTo: topAnchor),
+            hostView.bottomAnchor.constraint(equalTo: bottomAnchor),
         ])
     }
 
     func update(_ tiles: [MinimapTileData], hasWorkspaceAttention: Bool = false) {
         updateWorkspaceAttentionAppearance(hasWorkspaceAttention)
-        var newTiles: [WorkspaceEntry.ID: MinimapTileView] = [:]
-        var ordered: [MinimapTileView] = []
-        for data in tiles {
-            let tile = tileViews[data.entryID] ?? MinimapTileView(entryID: data.entryID)
-            tile.onClick = { [weak self] in
-                self?.onSelect?(data.entryID)
-            }
-            tile.configure(with: data)
-            newTiles[data.entryID] = tile
-            ordered.append(tile)
-        }
-
-        for (id, tile) in tileViews where newTiles[id] == nil {
-            stackView.removeArrangedSubview(tile)
-            tile.removeFromSuperview()
-        }
-
-        let existing = stackView.arrangedSubviews.compactMap { $0 as? MinimapTileView }
-        if existing.map(\.entryID) != ordered.map(\.entryID) {
-            for view in existing { stackView.removeArrangedSubview(view); view.removeFromSuperview() }
-            for tile in ordered { stackView.addArrangedSubview(tile) }
-        }
-
-        tileViews = newTiles
+        model.tiles = tiles
     }
 
     private func updateWorkspaceAttentionAppearance(_ hasAttention: Bool) {
@@ -222,33 +202,42 @@ final class WorkspaceMinimapOverlayView: NSView {
     static let verticalInset: CGFloat = 12
     static let rowSpacing: CGFloat = 10
     static let minimumWidth: CGFloat = 620
+    static let rowHeight: CGFloat = 96
+    private static let rowMetadataWidth: CGFloat = 230
+    private static let rowTileTargetWidth: CGFloat = 154
+    private static let rowTileSpacing: CGFloat = 10
+    private static let rowInset: CGFloat = 12
 
     private let background = NSVisualEffectView()
     private let backgroundContainer = NSView()
-    private let scrollView = NSScrollView()
-    private let documentView = NSView()
-    private let stackView = NSStackView()
-    private var rowViews: [Workspace.ID: WorkspaceMinimapRowView] = [:]
-    private var rowWidthConstraints: [Workspace.ID: NSLayoutConstraint] = [:]
+    private let model = WorkspaceMinimapContentModel()
+    private let hostingController: NSHostingController<WorkspaceMinimapContentView>
     private var keyInputEnabled = false
 
-    var onSelectWorkspace: ((Workspace.ID) -> Void)?
-    var onSelectEntry: ((Workspace.ID, WorkspaceEntry.ID) -> Void)?
+    var onSelectWorkspace: ((Workspace.ID) -> Void)? {
+        didSet { model.onSelectWorkspace = onSelectWorkspace }
+    }
+    var onSelectEntry: ((Workspace.ID, WorkspaceEntry.ID) -> Void)? {
+        didSet { model.onSelectEntry = onSelectEntry }
+    }
     var onKey: ((NSEvent) -> Bool)?
 
     var idealWidth: CGFloat {
-        let widestRow = rowViews.values.map(\.idealWidth).max() ?? 0
+        let widestRow = model.rows.map(rowIdealWidth(for:)).max() ?? 0
         return max(Self.minimumWidth, widestRow + Self.horizontalInset * 2)
     }
 
     var idealHeight: CGFloat {
-        let rowCount = max(rowViews.count, 1)
-        return CGFloat(rowCount) * WorkspaceMinimapRowView.rowHeight
+        let rowCount = max(model.rows.count, 1)
+        return CGFloat(rowCount) * Self.rowHeight
             + CGFloat(max(0, rowCount - 1)) * Self.rowSpacing
             + Self.verticalInset * 2
     }
 
     override init(frame frameRect: NSRect) {
+        hostingController = NSHostingController(
+            rootView: WorkspaceMinimapContentView(model: model)
+        )
         super.init(frame: frameRect)
         setupViews()
     }
@@ -282,29 +271,9 @@ final class WorkspaceMinimapOverlayView: NSView {
         background.translatesAutoresizingMaskIntoConstraints = false
         backgroundContainer.addSubview(background)
 
-        scrollView.drawsBackground = false
-        scrollView.borderType = .noBorder
-        scrollView.hasVerticalScroller = true
-        scrollView.hasHorizontalScroller = false
-        scrollView.autohidesScrollers = true
-        scrollView.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(scrollView)
-
-        documentView.translatesAutoresizingMaskIntoConstraints = false
-        scrollView.documentView = documentView
-
-        stackView.orientation = .vertical
-        stackView.alignment = .leading
-        stackView.distribution = .fill
-        stackView.spacing = Self.rowSpacing
-        stackView.edgeInsets = NSEdgeInsets(
-            top: Self.verticalInset,
-            left: Self.horizontalInset,
-            bottom: Self.verticalInset,
-            right: Self.horizontalInset
-        )
-        stackView.translatesAutoresizingMaskIntoConstraints = false
-        documentView.addSubview(stackView)
+        let hostView = hostingController.view
+        hostView.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(hostView)
 
         NSLayoutConstraint.activate([
             backgroundContainer.leadingAnchor.constraint(equalTo: leadingAnchor),
@@ -317,70 +286,22 @@ final class WorkspaceMinimapOverlayView: NSView {
             background.topAnchor.constraint(equalTo: backgroundContainer.topAnchor),
             background.bottomAnchor.constraint(equalTo: backgroundContainer.bottomAnchor),
 
-            scrollView.leadingAnchor.constraint(equalTo: leadingAnchor),
-            scrollView.trailingAnchor.constraint(equalTo: trailingAnchor),
-            scrollView.topAnchor.constraint(equalTo: topAnchor),
-            scrollView.bottomAnchor.constraint(equalTo: bottomAnchor),
-
-            documentView.leadingAnchor.constraint(equalTo: scrollView.contentView.leadingAnchor),
-            documentView.trailingAnchor.constraint(equalTo: scrollView.contentView.trailingAnchor),
-            documentView.topAnchor.constraint(equalTo: scrollView.contentView.topAnchor),
-            documentView.widthAnchor.constraint(equalTo: scrollView.contentView.widthAnchor),
-
-            stackView.leadingAnchor.constraint(equalTo: documentView.leadingAnchor),
-            stackView.trailingAnchor.constraint(equalTo: documentView.trailingAnchor),
-            stackView.topAnchor.constraint(equalTo: documentView.topAnchor),
-            stackView.bottomAnchor.constraint(equalTo: documentView.bottomAnchor),
+            hostView.leadingAnchor.constraint(equalTo: leadingAnchor),
+            hostView.trailingAnchor.constraint(equalTo: trailingAnchor),
+            hostView.topAnchor.constraint(equalTo: topAnchor),
+            hostView.bottomAnchor.constraint(equalTo: bottomAnchor),
         ])
     }
 
     func update(_ rows: [WorkspaceMinimapRowData]) {
-        var newRows: [Workspace.ID: WorkspaceMinimapRowView] = [:]
-        var ordered: [WorkspaceMinimapRowView] = []
-
-        for data in rows {
-            let row = rowViews[data.workspaceID] ?? WorkspaceMinimapRowView(workspaceID: data.workspaceID)
-            row.onSelectWorkspace = { [weak self] in
-                self?.onSelectWorkspace?(data.workspaceID)
-            }
-            row.onSelectEntry = { [weak self] entryID in
-                self?.onSelectEntry?(data.workspaceID, entryID)
-            }
-            row.configure(with: data)
-            newRows[data.workspaceID] = row
-            ordered.append(row)
-        }
-
-        for (id, row) in rowViews where newRows[id] == nil {
-            rowWidthConstraints[id]?.isActive = false
-            rowWidthConstraints[id] = nil
-            stackView.removeArrangedSubview(row)
-            row.removeFromSuperview()
-        }
-
-        let existing = stackView.arrangedSubviews.compactMap { $0 as? WorkspaceMinimapRowView }
-        if existing.map(\.workspaceID) != ordered.map(\.workspaceID) {
-            for row in existing {
-                stackView.removeArrangedSubview(row)
-                row.removeFromSuperview()
-            }
-            for row in ordered {
-                stackView.addArrangedSubview(row)
-                ensureWidthConstraint(for: row)
-            }
-        }
-
-        rowViews = newRows
+        model.rows = rows
     }
 
-    private func ensureWidthConstraint(for row: WorkspaceMinimapRowView) {
-        guard rowWidthConstraints[row.workspaceID] == nil else { return }
-        let constraint = row.widthAnchor.constraint(
-            equalTo: stackView.widthAnchor,
-            constant: -Self.horizontalInset * 2
-        )
-        constraint.isActive = true
-        rowWidthConstraints[row.workspaceID] = constraint
+    private func rowIdealWidth(for row: WorkspaceMinimapRowData) -> CGFloat {
+        let tileCount = max(row.tiles.count, 1)
+        let tileStripWidth = CGFloat(tileCount) * Self.rowTileTargetWidth
+            + CGFloat(max(0, tileCount - 1)) * Self.rowTileSpacing
+        return Self.rowInset * 3 + Self.rowMetadataWidth + tileStripWidth
     }
 
     func setKeyInputEnabled(_ enabled: Bool) {
@@ -397,223 +318,6 @@ final class WorkspaceMinimapOverlayView: NSView {
     override func cancelOperation(_ sender: Any?) {
         if let event = NSApp.currentEvent, let handler = onKey, handler(event) { return }
         super.cancelOperation(sender)
-    }
-
-    override var mouseDownCanMoveWindow: Bool { false }
-}
-
-@MainActor
-private final class WorkspaceMinimapRowView: NSView {
-    static let rowHeight: CGFloat = 96
-    private static let metadataWidth: CGFloat = 230
-    private static let tileTargetWidth: CGFloat = 154
-    private static let tileSpacing: CGFloat = 10
-    private static let rowInset: CGFloat = 12
-
-    let workspaceID: Workspace.ID
-    private let numberPill = NSView()
-    private let numberLabel = NSTextField(labelWithString: "")
-    private let colorSwatch = NSView()
-    private let titleLabel = NSTextField(labelWithString: "")
-    private let pathLabel = NSTextField(labelWithString: "")
-    private let tileArea = NSView()
-    private let tileStack = NSStackView()
-    private let emptyLabel = NSTextField(labelWithString: "No cards")
-    private var tileViews: [WorkspaceEntry.ID: MinimapTileView] = [:]
-
-    var onSelectWorkspace: (() -> Void)?
-    var onSelectEntry: ((WorkspaceEntry.ID) -> Void)?
-
-    var idealWidth: CGFloat {
-        let tileCount = max(tileViews.count, 1)
-        let tileStripWidth = CGFloat(tileCount) * Self.tileTargetWidth
-            + CGFloat(max(0, tileCount - 1)) * Self.tileSpacing
-        return Self.rowInset * 3 + Self.metadataWidth + tileStripWidth
-    }
-
-    init(workspaceID: Workspace.ID) {
-        self.workspaceID = workspaceID
-        super.init(frame: .zero)
-        setupViews()
-    }
-
-    required init?(coder: NSCoder) {
-        fatalError("init(coder:) has not been implemented")
-    }
-
-    private func setupViews() {
-        wantsLayer = true
-        applyCormacLayer(
-            backgroundColor: NSColor.black.withAlphaComponent(0.22),
-            cornerRadius: CormacDesign.Radius.medium,
-            borderColor: NSColor.white.withAlphaComponent(0.10),
-            borderWidth: 1
-        )
-        translatesAutoresizingMaskIntoConstraints = false
-        heightAnchor.constraint(equalToConstant: Self.rowHeight).isActive = true
-
-        numberPill.applyCormacLayer(
-            backgroundColor: NSColor.black.withAlphaComponent(0.78),
-            cornerRadius: 12,
-            borderColor: NSColor.white.withAlphaComponent(0.14),
-            borderWidth: 1
-        )
-        numberPill.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(numberPill)
-
-        numberLabel.applyCormacLabelStyle(.monospaceSmallBold, color: .secondaryLabelColor)
-        numberLabel.alignment = .center
-        numberLabel.translatesAutoresizingMaskIntoConstraints = false
-        numberPill.addSubview(numberLabel)
-
-        colorSwatch.wantsLayer = true
-        colorSwatch.layer?.cornerRadius = 5
-        colorSwatch.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(colorSwatch)
-
-        titleLabel.applyCormacLabelStyle(.bodyMedium, color: .labelColor)
-        titleLabel.lineBreakMode = .byTruncatingTail
-        titleLabel.maximumNumberOfLines = 1
-        titleLabel.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(titleLabel)
-
-        pathLabel.applyCormacLabelStyle(.monospaceSmall, color: .secondaryLabelColor)
-        pathLabel.lineBreakMode = .byTruncatingMiddle
-        pathLabel.maximumNumberOfLines = 1
-        pathLabel.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(pathLabel)
-
-        tileArea.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(tileArea)
-
-        tileStack.orientation = .horizontal
-        tileStack.alignment = .centerY
-        tileStack.distribution = .fillEqually
-        tileStack.spacing = Self.tileSpacing
-        tileStack.translatesAutoresizingMaskIntoConstraints = false
-        tileArea.addSubview(tileStack)
-
-        emptyLabel.applyCormacLabelStyle(.monospaceSmall, color: .tertiaryLabelColor)
-        emptyLabel.alignment = .center
-        emptyLabel.translatesAutoresizingMaskIntoConstraints = false
-        tileArea.addSubview(emptyLabel)
-
-        NSLayoutConstraint.activate([
-            numberPill.leadingAnchor.constraint(equalTo: leadingAnchor, constant: Self.rowInset),
-            numberPill.centerYAnchor.constraint(equalTo: centerYAnchor),
-            numberPill.widthAnchor.constraint(equalToConstant: 24),
-            numberPill.heightAnchor.constraint(equalToConstant: 24),
-
-            numberLabel.leadingAnchor.constraint(equalTo: numberPill.leadingAnchor, constant: 4),
-            numberLabel.trailingAnchor.constraint(equalTo: numberPill.trailingAnchor, constant: -4),
-            numberLabel.centerYAnchor.constraint(equalTo: numberPill.centerYAnchor),
-
-            colorSwatch.leadingAnchor.constraint(equalTo: numberPill.trailingAnchor, constant: 11),
-            colorSwatch.topAnchor.constraint(equalTo: titleLabel.topAnchor, constant: 3),
-            colorSwatch.widthAnchor.constraint(equalToConstant: 10),
-            colorSwatch.heightAnchor.constraint(equalToConstant: 10),
-
-            titleLabel.leadingAnchor.constraint(equalTo: colorSwatch.trailingAnchor, constant: 8),
-            titleLabel.trailingAnchor.constraint(equalTo: leadingAnchor, constant: Self.rowInset + Self.metadataWidth),
-            titleLabel.bottomAnchor.constraint(equalTo: centerYAnchor, constant: -3),
-
-            pathLabel.leadingAnchor.constraint(equalTo: titleLabel.leadingAnchor),
-            pathLabel.trailingAnchor.constraint(equalTo: titleLabel.trailingAnchor),
-            pathLabel.topAnchor.constraint(equalTo: centerYAnchor, constant: 4),
-
-            tileArea.leadingAnchor.constraint(equalTo: leadingAnchor, constant: Self.rowInset * 2 + Self.metadataWidth),
-            tileArea.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -Self.rowInset),
-            tileArea.topAnchor.constraint(equalTo: topAnchor, constant: 10),
-            tileArea.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -10),
-
-            tileStack.leadingAnchor.constraint(equalTo: tileArea.leadingAnchor),
-            tileStack.trailingAnchor.constraint(equalTo: tileArea.trailingAnchor),
-            tileStack.topAnchor.constraint(equalTo: tileArea.topAnchor),
-            tileStack.bottomAnchor.constraint(equalTo: tileArea.bottomAnchor),
-
-            emptyLabel.centerXAnchor.constraint(equalTo: tileArea.centerXAnchor),
-            emptyLabel.centerYAnchor.constraint(equalTo: tileArea.centerYAnchor),
-        ])
-    }
-
-    func configure(with data: WorkspaceMinimapRowData) {
-        numberLabel.stringValue = data.selector ?? ""
-        titleLabel.stringValue = String.sanitizedForAppKit(data.title)
-        pathLabel.stringValue = data.workingDirectory
-        colorSwatch.layer?.backgroundColor = data.accentColor.cgColor
-
-        var newTiles: [WorkspaceEntry.ID: MinimapTileView] = [:]
-        var ordered: [MinimapTileView] = []
-        for tileData in data.tiles {
-            let tile = tileViews[tileData.entryID] ?? MinimapTileView(entryID: tileData.entryID)
-            tile.onClick = { [weak self] in
-                self?.onSelectEntry?(tileData.entryID)
-            }
-            tile.configure(with: tileData)
-            newTiles[tileData.entryID] = tile
-            ordered.append(tile)
-        }
-
-        for (id, tile) in tileViews where newTiles[id] == nil {
-            tileStack.removeArrangedSubview(tile)
-            tile.removeFromSuperview()
-        }
-
-        let existing = tileStack.arrangedSubviews.compactMap { $0 as? MinimapTileView }
-        if existing.map(\.entryID) != ordered.map(\.entryID) {
-            for tile in existing {
-                tileStack.removeArrangedSubview(tile)
-                tile.removeFromSuperview()
-            }
-            for tile in ordered {
-                tileStack.addArrangedSubview(tile)
-            }
-        }
-
-        tileViews = newTiles
-        emptyLabel.isHidden = !ordered.isEmpty
-        tileStack.isHidden = ordered.isEmpty
-        updateAppearance(data)
-    }
-
-    private func updateAppearance(_ data: WorkspaceMinimapRowData) {
-        let accent = data.accentColor
-        if data.hasAgentAttention {
-            layer?.backgroundColor = CormacDesign.Color.agentAttentionBackground.cgColor
-            layer?.borderColor = CormacDesign.Color.agentAttentionBorder.cgColor
-            layer?.borderWidth = CormacDesign.AgentAttention.minimapWorkspaceBorderWidth
-            numberLabel.textColor = CormacDesign.Color.agentAttentionIcon
-            numberPill.layer?.borderColor = CormacDesign.Color.agentAttentionBorder.withAlphaComponent(0.65).cgColor
-        } else if data.isSelected {
-            layer?.backgroundColor = accent.withAlphaComponent(0.16).cgColor
-            layer?.borderColor = accent.cgColor
-            layer?.borderWidth = 2
-            numberLabel.textColor = .labelColor
-            numberPill.layer?.borderColor = accent.withAlphaComponent(0.75).cgColor
-        } else if data.isActive {
-            layer?.backgroundColor = NSColor.white.withAlphaComponent(0.055).cgColor
-            layer?.borderColor = NSColor.white.withAlphaComponent(0.20).cgColor
-            layer?.borderWidth = 1
-            numberLabel.textColor = CormacDesign.Color.vimModeAccent
-            numberPill.layer?.borderColor = NSColor.white.withAlphaComponent(0.18).cgColor
-        } else {
-            layer?.backgroundColor = NSColor.black.withAlphaComponent(0.22).cgColor
-            layer?.borderColor = NSColor.white.withAlphaComponent(0.10).cgColor
-            layer?.borderWidth = 1
-            numberLabel.textColor = .secondaryLabelColor
-            numberPill.layer?.borderColor = NSColor.white.withAlphaComponent(0.14).cgColor
-        }
-
-        titleLabel.textColor = data.isSelected || data.isActive ? .labelColor : .secondaryLabelColor
-        pathLabel.textColor = data.isSelected ? .secondaryLabelColor : .tertiaryLabelColor
-    }
-
-    override func mouseDown(with event: NSEvent) {
-        onSelectWorkspace?()
-    }
-
-    override func resetCursorRects() {
-        addCursorRect(bounds, cursor: .pointingHand)
     }
 
     override var mouseDownCanMoveWindow: Bool { false }
@@ -656,387 +360,6 @@ struct MinimapTileData {
         let isActivePane: Bool
         /// True when an agent attention event targets this exact pane.
         let hasAgentAttention: Bool
-    }
-}
-
-@MainActor
-final class MinimapTileView: NSView {
-    static let topOverhang: CGFloat = 10
-    private static let tileCornerRadius: CGFloat = 8
-    private static let tileHorizontalInset: CGFloat = 12
-    private static let tileBottomInset: CGFloat = 9
-    private static let letterPillHeight: CGFloat = 20
-    private static let letterPillMinWidth: CGFloat = 26
-
-    let entryID: WorkspaceEntry.ID
-    private let cardBody = NSView()
-    private let kindBar = NSView()
-    private let bodyContainer = NSView()
-    private let letterPill = NSView()
-    private let letterLabel = NSTextField(labelWithString: "·")
-    private var isActive = false
-    private var isPending = false
-    private var hasAgentAttention = false
-    private var hasLetter = false
-
-    var onClick: (() -> Void)?
-
-    init(entryID: WorkspaceEntry.ID) {
-        self.entryID = entryID
-        super.init(frame: .zero)
-        setupViews()
-    }
-
-    required init?(coder: NSCoder) {
-        fatalError("init(coder:) has not been implemented")
-    }
-
-    private func setupViews() {
-        wantsLayer = true
-
-        cardBody.applyCormacLayer(
-            backgroundColor: CormacDesign.Color.minimapTileBackground,
-            cornerRadius: Self.tileCornerRadius,
-            borderColor: Self.inactiveBorderColor,
-            borderWidth: 1,
-            masksToBounds: true
-        )
-        cardBody.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(cardBody)
-
-        kindBar.wantsLayer = true
-        kindBar.layer?.cornerRadius = CormacDesign.Size.minimapKindBarHeight / 2
-        kindBar.translatesAutoresizingMaskIntoConstraints = false
-        cardBody.addSubview(kindBar)
-
-        bodyContainer.wantsLayer = true
-        bodyContainer.translatesAutoresizingMaskIntoConstraints = false
-        cardBody.addSubview(bodyContainer)
-
-        // Letter pill floats above the card body, centered horizontally,
-        // straddling the top edge like the mockup.
-        letterPill.applyCormacLayer(
-            backgroundColor: CormacDesign.Color.minimapLetterPillBackground,
-            cornerRadius: Self.letterPillHeight / 2,
-            borderColor: CormacDesign.Color.minimapTileBorder,
-            borderWidth: 1
-        )
-        letterPill.layer?.shadowColor = NSColor.black.cgColor
-        letterPill.layer?.shadowOpacity = 0.30
-        letterPill.layer?.shadowRadius = 5
-        letterPill.layer?.shadowOffset = .zero
-        letterPill.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(letterPill, positioned: .above, relativeTo: cardBody)
-
-        letterLabel.applyCormacLabelStyle(.monospaceSmallBold, color: .secondaryLabelColor)
-        letterLabel.alignment = .center
-        letterLabel.translatesAutoresizingMaskIntoConstraints = false
-        letterPill.addSubview(letterLabel)
-
-        NSLayoutConstraint.activate([
-            cardBody.leadingAnchor.constraint(equalTo: leadingAnchor),
-            cardBody.trailingAnchor.constraint(equalTo: trailingAnchor),
-            cardBody.topAnchor.constraint(equalTo: topAnchor, constant: Self.topOverhang),
-            cardBody.bottomAnchor.constraint(equalTo: bottomAnchor),
-
-            kindBar.leadingAnchor.constraint(equalTo: cardBody.leadingAnchor, constant: Self.tileHorizontalInset),
-            kindBar.trailingAnchor.constraint(equalTo: cardBody.trailingAnchor, constant: -Self.tileHorizontalInset),
-            kindBar.topAnchor.constraint(equalTo: cardBody.topAnchor, constant: 8),
-            kindBar.heightAnchor.constraint(equalToConstant: CormacDesign.Size.minimapKindBarHeight),
-
-            bodyContainer.leadingAnchor.constraint(equalTo: cardBody.leadingAnchor, constant: Self.tileHorizontalInset),
-            bodyContainer.trailingAnchor.constraint(equalTo: cardBody.trailingAnchor, constant: -Self.tileHorizontalInset),
-            bodyContainer.topAnchor.constraint(equalTo: kindBar.bottomAnchor, constant: 10),
-            bodyContainer.bottomAnchor.constraint(equalTo: cardBody.bottomAnchor, constant: -Self.tileBottomInset),
-
-            letterPill.centerXAnchor.constraint(equalTo: centerXAnchor),
-            letterPill.topAnchor.constraint(equalTo: topAnchor),
-            letterPill.widthAnchor.constraint(greaterThanOrEqualToConstant: Self.letterPillMinWidth),
-            letterPill.heightAnchor.constraint(equalToConstant: Self.letterPillHeight),
-
-            letterLabel.leadingAnchor.constraint(equalTo: letterPill.leadingAnchor, constant: 6),
-            letterLabel.trailingAnchor.constraint(equalTo: letterPill.trailingAnchor, constant: -6),
-            letterLabel.centerYAnchor.constraint(equalTo: letterPill.centerYAnchor),
-        ])
-    }
-
-    func configure(with data: MinimapTileData) {
-        kindBar.layer?.backgroundColor = Self.color(for: data.kind).cgColor
-        if let letter = data.letter {
-            letterLabel.stringValue = letter
-            letterPill.isHidden = false
-            hasLetter = true
-        } else {
-            letterPill.isHidden = true
-            hasLetter = false
-        }
-
-        // Clear and rebuild the body. Cheap — a tile rebuilds only when
-        // its splitTree or any pane title changes.
-        bodyContainer.subviews.forEach { $0.removeFromSuperview() }
-        let body: NSView
-        switch data.kind {
-        case .terminal:
-            body = Self.buildSplitView(
-                tree: data.splitTree,
-                panes: data.panes,
-                showDigits: data.isActive || data.isPending
-            )
-        case .webView, .image, .fileList, .gitDiff, .codingAgent:
-            let paneID = data.splitTree.firstPaneID
-            let info = data.panes[paneID] ?? MinimapTileData.PaneInfo(
-                title: "",
-                isAlive: false,
-                digit: nil,
-                isActivePane: true,
-                hasAgentAttention: data.hasAgentAttention
-            )
-            body = PaneLabelView(info: info, stylesCommand: false)
-        }
-        body.translatesAutoresizingMaskIntoConstraints = false
-        bodyContainer.addSubview(body)
-        NSLayoutConstraint.activate([
-            body.leadingAnchor.constraint(equalTo: bodyContainer.leadingAnchor),
-            body.trailingAnchor.constraint(equalTo: bodyContainer.trailingAnchor),
-            body.topAnchor.constraint(equalTo: bodyContainer.topAnchor),
-            body.bottomAnchor.constraint(equalTo: bodyContainer.bottomAnchor),
-        ])
-
-        isActive = data.isActive
-        isPending = data.isPending
-        let hasPaneAttention = data.panes.values.contains { $0.hasAgentAttention }
-        hasAgentAttention = data.hasAgentAttention
-            && (data.splitTree.allPaneIDs().count <= 1 || !hasPaneAttention)
-        updateActiveAppearance()
-    }
-
-    // MARK: - Split-tree renderer
-
-    private static func buildSplitView(
-        tree: SplitTree,
-        panes: [PaneID: MinimapTileData.PaneInfo],
-        showDigits: Bool
-    ) -> NSView {
-        switch tree {
-        case .leaf(let paneID):
-            let info = panes[paneID] ?? MinimapTileData.PaneInfo(
-                title: "",
-                isAlive: false,
-                digit: nil,
-                isActivePane: false,
-                hasAgentAttention: false
-            )
-            let effectiveInfo = MinimapTileData.PaneInfo(
-                title: info.title,
-                isAlive: info.isAlive,
-                digit: showDigits ? info.digit : nil,
-                isActivePane: info.isActivePane,
-                hasAgentAttention: info.hasAgentAttention
-            )
-            return PaneLabelView(info: effectiveInfo, stylesCommand: true)
-        case .split(let axis, let children):
-            let stack = NSStackView()
-            stack.orientation = axis == .horizontal ? .horizontal : .vertical
-            stack.alignment = axis == .horizontal ? .centerY : .leading
-            stack.distribution = .fillEqually
-            stack.spacing = 0
-            stack.translatesAutoresizingMaskIntoConstraints = false
-            for (index, child) in children.enumerated() {
-                let childView = Self.buildSplitView(
-                    tree: child.tree,
-                    panes: panes,
-                    showDigits: showDigits
-                )
-                // Wrap each child but the first in a container that
-                // draws a thin divider on its leading/top edge. This
-                // works around NSStackView's refusal to give `.fillEqually`
-                // room for a zero-width divider view alongside equally-
-                // sized children.
-                if index > 0 {
-                    let bordered = SplitBorderedContainer(axis: axis)
-                    bordered.translatesAutoresizingMaskIntoConstraints = false
-                    childView.translatesAutoresizingMaskIntoConstraints = false
-                    bordered.addSubview(childView)
-                    switch axis {
-                    case .horizontal:
-                        // Children side-by-side: divider runs down the
-                        // leading edge, child text is inset slightly so
-                        // the line doesn't clip the first glyph.
-                        NSLayoutConstraint.activate([
-                            childView.topAnchor.constraint(equalTo: bordered.topAnchor),
-                            childView.bottomAnchor.constraint(equalTo: bordered.bottomAnchor),
-                            childView.leadingAnchor.constraint(equalTo: bordered.leadingAnchor, constant: 3),
-                            childView.trailingAnchor.constraint(equalTo: bordered.trailingAnchor),
-                        ])
-                    case .vertical:
-                        // Children stacked: divider runs across the top.
-                        NSLayoutConstraint.activate([
-                            childView.topAnchor.constraint(equalTo: bordered.topAnchor, constant: 2),
-                            childView.bottomAnchor.constraint(equalTo: bordered.bottomAnchor),
-                            childView.leadingAnchor.constraint(equalTo: bordered.leadingAnchor),
-                            childView.trailingAnchor.constraint(equalTo: bordered.trailingAnchor),
-                        ])
-                    }
-                    stack.addArrangedSubview(bordered)
-                } else {
-                    stack.addArrangedSubview(childView)
-                }
-            }
-            return stack
-        }
-    }
-
-    private func updateActiveAppearance() {
-        if hasAgentAttention {
-            cardBody.layer?.borderColor = CormacDesign.Color.agentAttentionBorder.cgColor
-            cardBody.layer?.borderWidth = CormacDesign.AgentAttention.cardBorderWidth
-            letterLabel.textColor = CormacDesign.Color.agentAttentionIcon
-            letterPill.layer?.borderColor = CormacDesign.Color.agentAttentionBorder.withAlphaComponent(0.65).cgColor
-        } else if isPending {
-            cardBody.layer?.borderColor = Self.pendingBorderColor.cgColor
-            cardBody.layer?.borderWidth = 2
-            letterLabel.textColor = Self.pendingBorderColor
-            letterPill.layer?.borderColor = Self.pendingBorderColor.withAlphaComponent(0.5).cgColor
-        } else if isActive {
-            cardBody.layer?.borderColor = Self.activeBorderColor.cgColor
-            cardBody.layer?.borderWidth = 2
-            letterLabel.textColor = Self.activeLetterColor
-            letterPill.layer?.borderColor = Self.activeBorderColor.withAlphaComponent(0.5).cgColor
-        } else {
-            cardBody.layer?.borderColor = Self.inactiveBorderColor.cgColor
-            cardBody.layer?.borderWidth = 1
-            letterLabel.textColor = .secondaryLabelColor
-            letterPill.layer?.borderColor = CormacDesign.Color.minimapTileBorder.cgColor
-        }
-    }
-
-    override func mouseDown(with event: NSEvent) {
-        onClick?()
-    }
-
-    override func resetCursorRects() {
-        addCursorRect(bounds, cursor: .pointingHand)
-    }
-
-    // MARK: - Palette
-
-    private static let inactiveBorderColor = CormacDesign.Color.minimapTileBorder
-    private static let activeBorderColor = CormacDesign.Color.runningIndicator
-    private static let activeLetterColor = CormacDesign.Color.vimModeAccent
-    private static let pendingBorderColor = CormacDesign.Color.pendingBorder
-
-    private static func color(for kind: EntryKind) -> NSColor {
-        switch kind {
-        case .terminal: return .systemGreen
-        case .webView: return .systemBlue
-        case .image: return .systemPurple
-        case .fileList: return .systemTeal
-        case .gitDiff: return .systemOrange
-        case .codingAgent: return .systemIndigo
-        }
-    }
-}
-
-/// Wraps a child pane inside a split, drawing a 1-pt divider line on
-/// its leading edge (for horizontal splits) or top edge (for vertical
-/// splits). Using a bordered container rather than inserting divider
-/// siblings dodges NSStackView's `.fillEqually` distribution getting
-/// confused when one "arranged view" is only a pixel thick.
-@MainActor
-private final class SplitBorderedContainer: NSView {
-    private let axis: SplitAxis
-    init(axis: SplitAxis) {
-        self.axis = axis
-        super.init(frame: .zero)
-        wantsLayer = true
-    }
-    required init?(coder: NSCoder) { fatalError("unavailable") }
-
-    override func layout() {
-        super.layout()
-        // Existing border sublayers are removed before each redraw so
-        // layout changes don't accumulate lines.
-        layer?.sublayers?.removeAll { $0.name == "split.divider" }
-        let border = CALayer()
-        border.name = "split.divider"
-        border.backgroundColor = CormacDesign.Color.minimapInternalDivider.cgColor
-        switch axis {
-        case .horizontal:
-            border.frame = NSRect(x: 0, y: 3, width: 1, height: bounds.height - 6)
-        case .vertical:
-            border.frame = NSRect(x: 6, y: 0, width: bounds.width - 12, height: 1)
-        }
-        layer?.addSublayer(border)
-    }
-}
-
-/// Renders a single pane (leaf) of a tile. Shows a compacted form of
-/// the pane's title (commands stripped of paths) plus an optional digit
-/// badge on the right.
-@MainActor
-private final class PaneLabelView: NSView {
-    private let titleLabel = NSTextField(labelWithString: "")
-    private let digitBadge = NSTextField(labelWithString: "")
-
-    init(info: MinimapTileData.PaneInfo, stylesCommand: Bool) {
-        super.init(frame: .zero)
-        wantsLayer = true
-
-        if info.hasAgentAttention {
-            applyCormacLayer(
-                backgroundColor: CormacDesign.Color.agentAttentionPaneBackground,
-                cornerRadius: CormacDesign.Radius.small,
-                borderColor: CormacDesign.Color.agentAttentionBorder,
-                borderWidth: CormacDesign.AgentAttention.paneBorderWidth
-            )
-        }
-
-        titleLabel.applyCormacLabelStyle(.monospaceSmall)
-        titleLabel.lineBreakMode = .byTruncatingTail
-        titleLabel.maximumNumberOfLines = 1
-        titleLabel.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(titleLabel)
-
-        digitBadge.applyCormacLabelStyle(.monospaceSmallBold, color: CormacDesign.Color.pendingBorder)
-        digitBadge.alignment = .right
-        digitBadge.stringValue = info.digit ?? ""
-        digitBadge.isHidden = info.digit == nil
-        digitBadge.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(digitBadge)
-
-        NSLayoutConstraint.activate([
-            titleLabel.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 2),
-            titleLabel.trailingAnchor.constraint(lessThanOrEqualTo: digitBadge.leadingAnchor, constant: -6),
-            titleLabel.centerYAnchor.constraint(equalTo: centerYAnchor),
-
-            digitBadge.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -2),
-            digitBadge.centerYAnchor.constraint(equalTo: centerYAnchor),
-            digitBadge.widthAnchor.constraint(greaterThanOrEqualToConstant: 10),
-        ])
-
-        let rendered = stylesCommand
-            ? MinimapTitleFormatter.compact(info.title)
-            : String.sanitizedForAppKit(info.title)
-        titleLabel.stringValue = rendered.isEmpty ? "—" : rendered
-
-        // Color priority: active pane → yellow highlight bold (matches
-        // the active-card letter pill colour); dead → very dim; else
-        // muted grey. Active beats dead because the user cares which
-        // pane receives their next keystroke even when the underlying
-        // process is idle (Ghostty's `needs_confirm_quit` is only true
-        // while a foreground command is running, so `isAlive` is really
-        // "a command is running," not "the shell is up").
-        if info.isActivePane {
-            titleLabel.applyCormacLabelStyle(.monospaceCaptionMedium, color: CormacDesign.Color.vimModeAccent)
-        } else if !info.isAlive {
-            titleLabel.textColor = .tertiaryLabelColor
-        } else {
-            titleLabel.textColor = CormacDesign.Color.minimapPaneIdleText
-        }
-    }
-
-    required init?(coder: NSCoder) {
-        fatalError("init(coder:) has not been implemented")
     }
 }
 
