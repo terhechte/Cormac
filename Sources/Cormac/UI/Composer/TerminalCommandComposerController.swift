@@ -1,26 +1,19 @@
 import AppKit
 import CormacAI
 import CormacDesignSystem
+import SwiftUI
 
 @MainActor
 final class TerminalCommandComposerController: NSObject {
-    private enum Mode {
+    enum Mode {
         case editing
         case generating
         case result
     }
 
-    private let contentView = TerminalCommandComposerContentView()
-    private let promptScroll = NSScrollView()
+    private let model = TerminalComposerModel()
     private let promptTextView = TerminalCommandPromptTextView()
-    private let responseBox = NSView()
-    private let commandField = NSTextField(labelWithString: "")
-    private let explanationLabel = NSTextField(labelWithString: "")
-    private let statusLabel = NSTextField(labelWithString: "")
-    private let progressIndicator = NSProgressIndicator()
-    private let acceptButton = NSButton(title: "Accept", target: nil, action: nil)
-    private let reviseButton = NSButton(title: "Revise", target: nil, action: nil)
-    private let closeButton = NSButton(title: "×", target: nil, action: nil)
+    private let hostingController: NSHostingController<TerminalComposerView>
 
     private weak var activeTargetView: NSView?
     private var installedConstraints: [NSLayoutConstraint] = []
@@ -28,16 +21,21 @@ final class TerminalCommandComposerController: NSObject {
     private var modelConfiguration: AIModelConfiguration?
     private var terminalContext = ""
     private var suggestion: TerminalCommandSuggestion?
-    private var onAccept: ((String) -> Void)?
+    private var onAcceptCallback: ((String) -> Void)?
     private var task: Task<Void, Never>?
-    private var mode: Mode = .editing
-    private weak var defaultButtonWindow: NSWindow?
     private let suggester: any TerminalCommandSuggesting
 
     init(suggester: any TerminalCommandSuggesting = TerminalCommandSuggester.shared) {
         self.suggester = suggester
+        hostingController = NSHostingController(
+            rootView: TerminalComposerView(model: model, promptTextView: promptTextView)
+        )
         super.init()
-        setupViews()
+        promptTextView.delegate = self
+        promptTextView.onSubmit = { [weak self] in self?.submitPrompt() }
+        model.onAccept = { [weak self] in self?.accept() }
+        model.onRevise = { [weak self] in self?.revise() }
+        model.onClose = { [weak self] in self?.dismiss() }
     }
 
     func show(
@@ -50,13 +48,13 @@ final class TerminalCommandComposerController: NSObject {
         task?.cancel()
         self.modelConfiguration = modelConfiguration
         self.terminalContext = terminalContext
-        self.onAccept = onAccept
+        self.onAcceptCallback = onAccept
         promptTextView.pathCompletionBaseDirectory = baseDirectory
         suggestion = nil
         promptTextView.string = ""
-        commandField.stringValue = ""
-        explanationLabel.stringValue = ""
-        statusLabel.stringValue = ""
+        model.commandText = ""
+        model.explanationText = ""
+        model.statusText = ""
 
         install(on: targetView)
         setMode(.editing)
@@ -70,190 +68,51 @@ final class TerminalCommandComposerController: NSObject {
     func dismiss() {
         task?.cancel()
         task = nil
-        clearDefaultButton()
         modelConfiguration = nil
         terminalContext = ""
         suggestion = nil
-        onAccept = nil
+        onAcceptCallback = nil
         activeTargetView = nil
         NSLayoutConstraint.deactivate(installedConstraints)
         installedConstraints.removeAll()
         heightConstraint = nil
-        contentView.removeFromSuperview()
+        hostingController.view.removeFromSuperview()
     }
 
     func interceptKeyDown(_ event: NSEvent) -> Bool {
-        guard contentView.superview != nil else { return false }
+        guard hostingController.view.superview != nil else { return false }
         if event.keyCode == 0x35 { // Escape
             dismiss()
             return true
         }
-        guard mode == .result,
+        guard model.mode == .result,
               event.modifierFlags.intersection([.command, .control, .option, .shift]).isEmpty,
               (event.keyCode == 0x24 || event.keyCode == 0x4C) else {
             return false
         }
-        accept(nil)
+        accept()
         return true
     }
 
-    private func setupViews() {
-        contentView.wantsLayer = true
-        contentView.layer?.cornerRadius = CormacDesign.Radius.composer
-        contentView.layer?.borderWidth = 1
-        contentView.layer?.borderColor = CormacDesign.Color.composerBorder.cgColor
-        contentView.layer?.backgroundColor = CormacDesign.Color.composerBackground.cgColor
-        contentView.layer?.shadowColor = NSColor.black.cgColor
-        contentView.layer?.shadowOpacity = 0.25
-        contentView.layer?.shadowRadius = 18
-        contentView.layer?.shadowOffset = NSSize(width: 0, height: -4)
-        contentView.onCancel = { [weak self] in self?.dismiss() }
-        contentView.onAccept = { [weak self] in
-            guard self?.mode == .result else { return }
-            self?.accept(nil)
-        }
-
-        configurePromptScroll()
-        configureResponseBox()
-        configureStatus()
-        configureButtons()
-
-        [promptScroll, responseBox, statusLabel, progressIndicator, acceptButton, reviseButton, closeButton].forEach {
-            $0.translatesAutoresizingMaskIntoConstraints = false
-            contentView.addSubview($0)
-        }
-
-        NSLayoutConstraint.activate([
-            closeButton.topAnchor.constraint(equalTo: contentView.topAnchor, constant: 10),
-            closeButton.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -12),
-            closeButton.widthAnchor.constraint(equalToConstant: 28),
-            closeButton.heightAnchor.constraint(equalToConstant: 28),
-
-            promptScroll.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 18),
-            promptScroll.trailingAnchor.constraint(equalTo: closeButton.leadingAnchor, constant: -12),
-            promptScroll.topAnchor.constraint(equalTo: contentView.topAnchor, constant: 16),
-            promptScroll.heightAnchor.constraint(equalToConstant: 74),
-
-            responseBox.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 18),
-            responseBox.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -18),
-            responseBox.topAnchor.constraint(equalTo: promptScroll.bottomAnchor, constant: 12),
-            responseBox.heightAnchor.constraint(equalToConstant: 78),
-
-            progressIndicator.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 20),
-            progressIndicator.topAnchor.constraint(equalTo: promptScroll.bottomAnchor, constant: 14),
-
-            statusLabel.leadingAnchor.constraint(equalTo: progressIndicator.trailingAnchor, constant: 8),
-            statusLabel.centerYAnchor.constraint(equalTo: progressIndicator.centerYAnchor),
-            statusLabel.trailingAnchor.constraint(lessThanOrEqualTo: contentView.trailingAnchor, constant: -18),
-
-            acceptButton.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 18),
-            acceptButton.topAnchor.constraint(equalTo: responseBox.bottomAnchor, constant: 12),
-            acceptButton.widthAnchor.constraint(equalToConstant: 110),
-            acceptButton.heightAnchor.constraint(equalToConstant: 32),
-
-            reviseButton.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -18),
-            reviseButton.centerYAnchor.constraint(equalTo: acceptButton.centerYAnchor),
-            reviseButton.widthAnchor.constraint(equalToConstant: 110),
-            reviseButton.heightAnchor.constraint(equalTo: acceptButton.heightAnchor),
-        ])
-    }
-
-    private func configurePromptScroll() {
-        promptScroll.hasVerticalScroller = true
-        CormacComposerStyling.applyPromptScrollStyle(promptScroll)
-
-        promptTextView.minSize = NSSize(width: 0, height: 0)
-        promptTextView.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
-        promptTextView.isVerticallyResizable = true
-        promptTextView.isHorizontallyResizable = false
-        promptTextView.autoresizingMask = [.width]
-        promptTextView.textContainerInset = NSSize(width: 12, height: 10)
-        promptTextView.textContainer?.containerSize = NSSize(width: 0, height: CGFloat.greatestFiniteMagnitude)
-        promptTextView.textContainer?.widthTracksTextView = true
-        promptTextView.font = .systemFont(ofSize: 15)
-        promptTextView.textColor = .labelColor
-        promptTextView.drawsBackground = false
-        promptTextView.delegate = self
-        promptTextView.onSubmit = { [weak self] in self?.submitPrompt() }
-        promptScroll.documentView = promptTextView
-    }
-
-    private func configureResponseBox() {
-        CormacComposerStyling.applyResponseBoxStyle(responseBox)
-
-        commandField.font = .monospacedSystemFont(ofSize: 15, weight: .regular)
-        commandField.textColor = .labelColor
-        commandField.lineBreakMode = .byTruncatingMiddle
-        commandField.maximumNumberOfLines = 2
-        commandField.translatesAutoresizingMaskIntoConstraints = false
-        responseBox.addSubview(commandField)
-
-        explanationLabel.font = .systemFont(ofSize: 12)
-        explanationLabel.textColor = .secondaryLabelColor
-        explanationLabel.lineBreakMode = .byWordWrapping
-        explanationLabel.maximumNumberOfLines = 2
-        explanationLabel.translatesAutoresizingMaskIntoConstraints = false
-        responseBox.addSubview(explanationLabel)
-
-        NSLayoutConstraint.activate([
-            commandField.leadingAnchor.constraint(equalTo: responseBox.leadingAnchor, constant: 14),
-            commandField.trailingAnchor.constraint(equalTo: responseBox.trailingAnchor, constant: -14),
-            commandField.topAnchor.constraint(equalTo: responseBox.topAnchor, constant: 12),
-
-            explanationLabel.leadingAnchor.constraint(equalTo: commandField.leadingAnchor),
-            explanationLabel.trailingAnchor.constraint(equalTo: commandField.trailingAnchor),
-            explanationLabel.topAnchor.constraint(equalTo: commandField.bottomAnchor, constant: 6),
-            explanationLabel.bottomAnchor.constraint(lessThanOrEqualTo: responseBox.bottomAnchor, constant: -10),
-        ])
-    }
-
-    private func configureStatus() {
-        progressIndicator.style = .spinning
-        progressIndicator.controlSize = .small
-        progressIndicator.isDisplayedWhenStopped = false
-
-        statusLabel.font = .systemFont(ofSize: 12)
-        statusLabel.textColor = .secondaryLabelColor
-    }
-
-    private func configureButtons() {
-        acceptButton.target = self
-        acceptButton.action = #selector(accept(_:))
-        acceptButton.bezelStyle = .rounded
-        acceptButton.controlSize = .large
-
-        reviseButton.target = self
-        reviseButton.action = #selector(revise(_:))
-        reviseButton.bezelStyle = .rounded
-        reviseButton.controlSize = .large
-
-        closeButton.target = self
-        closeButton.action = #selector(cancel(_:))
-        closeButton.bezelStyle = .circular
-        closeButton.isBordered = false
-        closeButton.font = .systemFont(ofSize: 22, weight: .semibold)
-        closeButton.contentTintColor = .secondaryLabelColor
-        closeButton.toolTip = "Close"
-    }
-
     private func install(on targetView: NSView) {
-        if contentView.superview !== targetView {
+        let view = hostingController.view
+        if view.superview !== targetView {
             NSLayoutConstraint.deactivate(installedConstraints)
             installedConstraints.removeAll()
-            contentView.removeFromSuperview()
-            contentView.translatesAutoresizingMaskIntoConstraints = false
-            targetView.addSubview(contentView, positioned: .above, relativeTo: nil)
+            view.removeFromSuperview()
+            view.translatesAutoresizingMaskIntoConstraints = false
+            targetView.addSubview(view, positioned: .above, relativeTo: nil)
 
-            let height = contentView.heightAnchor.constraint(equalToConstant: height(for: mode))
+            let height = view.heightAnchor.constraint(equalToConstant: heightFor(mode: model.mode))
             heightConstraint = height
-            let width = contentView.widthAnchor.constraint(equalTo: targetView.widthAnchor, constant: -32)
+            let width = view.widthAnchor.constraint(equalTo: targetView.widthAnchor, constant: -32)
             width.priority = .defaultHigh
             installedConstraints = [
-                contentView.centerXAnchor.constraint(equalTo: targetView.centerXAnchor),
-                contentView.bottomAnchor.constraint(equalTo: targetView.bottomAnchor, constant: -16),
-                contentView.leadingAnchor.constraint(greaterThanOrEqualTo: targetView.leadingAnchor, constant: 16),
-                contentView.trailingAnchor.constraint(lessThanOrEqualTo: targetView.trailingAnchor, constant: -16),
-                contentView.widthAnchor.constraint(lessThanOrEqualToConstant: 760),
+                view.centerXAnchor.constraint(equalTo: targetView.centerXAnchor),
+                view.bottomAnchor.constraint(equalTo: targetView.bottomAnchor, constant: -16),
+                view.leadingAnchor.constraint(greaterThanOrEqualTo: targetView.leadingAnchor, constant: 16),
+                view.trailingAnchor.constraint(lessThanOrEqualTo: targetView.trailingAnchor, constant: -16),
+                view.widthAnchor.constraint(lessThanOrEqualToConstant: 760),
                 width,
                 height,
             ]
@@ -263,53 +122,24 @@ final class TerminalCommandComposerController: NSObject {
     }
 
     private func setMode(_ mode: Mode) {
-        self.mode = mode
-        heightConstraint?.constant = height(for: mode)
+        model.mode = mode
+        heightConstraint?.constant = heightFor(mode: mode)
 
         switch mode {
         case .editing:
-            clearDefaultButton()
             promptTextView.isEditable = true
             promptTextView.textColor = .labelColor
-            responseBox.isHidden = true
-            acceptButton.isHidden = true
-            reviseButton.isHidden = true
-            statusLabel.isHidden = statusLabel.stringValue.isEmpty
-            progressIndicator.stopAnimation(nil)
-            progressIndicator.isHidden = true
-
         case .generating:
-            clearDefaultButton()
             promptTextView.isEditable = false
             promptTextView.textColor = .secondaryLabelColor
-            responseBox.isHidden = true
-            acceptButton.isHidden = true
-            reviseButton.isHidden = true
-            statusLabel.stringValue = "Thinking..."
-            statusLabel.isHidden = false
-            progressIndicator.isHidden = false
-            progressIndicator.startAnimation(nil)
-
+            model.statusText = "Thinking..."
         case .result:
             promptTextView.isEditable = false
             promptTextView.textColor = .secondaryLabelColor
-            responseBox.isHidden = false
-            acceptButton.isHidden = false
-            reviseButton.isHidden = false
-            statusLabel.isHidden = true
-            progressIndicator.stopAnimation(nil)
-            progressIndicator.isHidden = true
-            DispatchQueue.main.async { [weak self] in
-                guard let self else { return }
-                self.installDefaultButton()
-                self.contentView.window?.makeFirstResponder(self.contentView)
-            }
         }
-
-        contentView.needsLayout = true
     }
 
-    private func height(for mode: Mode) -> CGFloat {
+    private func heightFor(mode: Mode) -> CGFloat {
         switch mode {
         case .editing, .generating:
             return 140
@@ -322,14 +152,13 @@ final class TerminalCommandComposerController: NSObject {
         guard let modelConfiguration, task == nil else { return }
         let request = promptTextView.string.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !request.isEmpty else {
-            statusLabel.stringValue = "Describe the command you want first."
-            statusLabel.isHidden = false
+            model.statusText = "Describe the command you want first."
             return
         }
 
         suggestion = nil
-        commandField.stringValue = ""
-        explanationLabel.stringValue = ""
+        model.commandText = ""
+        model.explanationText = ""
         setMode(.generating)
 
         task = Task { [weak self, suggester, modelConfiguration, terminalContext] in
@@ -349,7 +178,7 @@ final class TerminalCommandComposerController: NSObject {
                 await MainActor.run {
                     guard let self else { return }
                     self.task = nil
-                    self.statusLabel.stringValue = error.localizedDescription
+                    self.model.statusText = error.localizedDescription
                     self.setMode(.editing)
                     self.promptTextView.window?.makeFirstResponder(self.promptTextView)
                 }
@@ -359,81 +188,200 @@ final class TerminalCommandComposerController: NSObject {
 
     private func showSuggestion(_ suggestion: TerminalCommandSuggestion) {
         self.suggestion = suggestion
-        commandField.stringValue = suggestion.command
-        explanationLabel.stringValue = suggestion.explanation
+        model.commandText = suggestion.command
+        model.explanationText = suggestion.explanation
         setMode(.result)
     }
 
-    private func installDefaultButton() {
-        guard let window = contentView.window,
-              let buttonCell = acceptButton.cell as? NSButtonCell else { return }
-        window.defaultButtonCell = buttonCell
-        defaultButtonWindow = window
-    }
-
-    private func clearDefaultButton() {
-        if defaultButtonWindow?.defaultButtonCell === acceptButton.cell {
-            defaultButtonWindow?.defaultButtonCell = nil
-        }
-        defaultButtonWindow = nil
-    }
-
-    @objc private func accept(_ sender: Any?) {
+    private func accept() {
         guard let suggestion else { return }
         let command = suggestion.command
-        let acceptHandler = onAccept
+        let acceptHandler = onAcceptCallback
         dismiss()
         DispatchQueue.main.async {
             acceptHandler?(command)
         }
     }
 
-    @objc private func revise(_ sender: Any?) {
+    private func revise() {
         task?.cancel()
         task = nil
         suggestion = nil
-        commandField.stringValue = ""
-        explanationLabel.stringValue = ""
-        statusLabel.stringValue = ""
+        model.commandText = ""
+        model.explanationText = ""
+        model.statusText = ""
         setMode(.editing)
         promptTextView.window?.makeFirstResponder(promptTextView)
-    }
-
-    @objc private func cancel(_ sender: Any?) {
-        dismiss()
     }
 }
 
 extension TerminalCommandComposerController: NSTextViewDelegate {
     func textDidChange(_ notification: Notification) {
-        guard mode == .editing else { return }
+        guard model.mode == .editing else { return }
         suggestion = nil
     }
 }
 
+// MARK: - SwiftUI composer
+
+@Observable
 @MainActor
-private final class TerminalCommandComposerContentView: NSView {
-    var onCancel: (() -> Void)?
-    var onAccept: (() -> Void)?
+final class TerminalComposerModel {
+    var mode: TerminalCommandComposerController.Mode = .editing
+    var statusText: String = ""
+    var commandText: String = ""
+    var explanationText: String = ""
 
-    override func cancelOperation(_ sender: Any?) {
-        onCancel?()
-    }
-
-    override func keyDown(with event: NSEvent) {
-        if event.modifierFlags.intersection([.command, .control, .option, .shift]).isEmpty,
-           (event.keyCode == 0x24 || event.keyCode == 0x4C) {
-            onAccept?()
-            return
-        }
-        super.keyDown(with: event)
-    }
-
-    override var acceptsFirstResponder: Bool { true }
+    @ObservationIgnored var onAccept: (() -> Void)?
+    @ObservationIgnored var onRevise: (() -> Void)?
+    @ObservationIgnored var onClose: (() -> Void)?
 }
 
+struct TerminalComposerView: View {
+    @Bindable var model: TerminalComposerModel
+    let promptTextView: TerminalCommandPromptTextView
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            promptRow
+            switch model.mode {
+            case .editing:
+                if !model.statusText.isEmpty {
+                    statusRow
+                }
+            case .generating:
+                statusRow
+            case .result:
+                responseBox
+                buttonRow
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 18)
+        .padding(.vertical, 16)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(Color(nsColor: CormacDesign.Color.composerBackground))
+        .overlay(
+            RoundedRectangle(cornerRadius: CormacDesign.Radius.composer)
+                .stroke(Color(nsColor: CormacDesign.Color.composerBorder), lineWidth: 1)
+        )
+        .clipShape(RoundedRectangle(cornerRadius: CormacDesign.Radius.composer))
+        .shadow(color: .black.opacity(0.25), radius: 18, y: -4)
+    }
+
+    private var promptRow: some View {
+        HStack(alignment: .top, spacing: 10) {
+            PromptTextEditor(textView: promptTextView, isEditable: model.mode == .editing)
+                .frame(height: 74)
+                .frame(maxWidth: .infinity)
+            Button(action: { model.onClose?() }) {
+                Image(systemName: "xmark")
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 28, height: 28)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help("Close")
+        }
+    }
+
+    private var statusRow: some View {
+        HStack(spacing: 8) {
+            if model.mode == .generating {
+                ProgressView()
+                    .controlSize(.small)
+            }
+            Text(model.statusText)
+                .font(.system(size: 12))
+                .foregroundStyle(Color(nsColor: .secondaryLabelColor))
+                .lineLimit(2)
+            Spacer(minLength: 0)
+        }
+    }
+
+    private var responseBox: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(model.commandText)
+                .font(.system(size: 15, design: .monospaced))
+                .foregroundStyle(Color(nsColor: .labelColor))
+                .lineLimit(2)
+                .truncationMode(.middle)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            Text(model.explanationText)
+                .font(.system(size: 12))
+                .foregroundStyle(Color(nsColor: .secondaryLabelColor))
+                .lineLimit(2)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            RoundedRectangle(cornerRadius: CormacDesign.Radius.overlay)
+                .fill(Color(nsColor: CormacDesign.Color.composerResponseBackground))
+        )
+    }
+
+    private var buttonRow: some View {
+        HStack {
+            Button("Accept") { model.onAccept?() }
+                .buttonStyle(.borderedProminent)
+                .controlSize(.large)
+                .keyboardShortcut(.defaultAction)
+                .frame(width: 110)
+            Spacer()
+            Button("Revise") { model.onRevise?() }
+                .buttonStyle(.bordered)
+                .controlSize(.large)
+                .frame(width: 110)
+        }
+    }
+}
+
+/// SwiftUI wrapper around `TerminalCommandPromptTextView`. The text view
+/// itself has to stay AppKit because its `complete(_:)`-driven `@path`
+/// completion (see `PathMentionCompleter`) hangs off NSTextView APIs that
+/// SwiftUI's `TextEditor` can't replicate.
+struct PromptTextEditor: NSViewRepresentable {
+    let textView: TerminalCommandPromptTextView
+    let isEditable: Bool
+
+    func makeNSView(context: Context) -> NSScrollView {
+        let scroll = NSScrollView()
+        scroll.hasVerticalScroller = true
+        CormacComposerStyling.applyPromptScrollStyle(scroll)
+
+        textView.minSize = NSSize(width: 0, height: 0)
+        textView.maxSize = NSSize(
+            width: CGFloat.greatestFiniteMagnitude,
+            height: CGFloat.greatestFiniteMagnitude
+        )
+        textView.isVerticallyResizable = true
+        textView.isHorizontallyResizable = false
+        textView.autoresizingMask = [.width]
+        textView.textContainerInset = NSSize(width: 12, height: 10)
+        textView.textContainer?.containerSize = NSSize(
+            width: 0,
+            height: CGFloat.greatestFiniteMagnitude
+        )
+        textView.textContainer?.widthTracksTextView = true
+        textView.font = .systemFont(ofSize: 15)
+        textView.drawsBackground = false
+        scroll.documentView = textView
+        return scroll
+    }
+
+    func updateNSView(_ scroll: NSScrollView, context: Context) {
+        textView.isEditable = isEditable
+        textView.textColor = isEditable ? .labelColor : .secondaryLabelColor
+    }
+}
+
+// MARK: - Prompt text view (AppKit; retains custom completion machinery)
+
 @MainActor
-private final class TerminalCommandPromptTextView: NSTextView {
+final class TerminalCommandPromptTextView: NSTextView {
     var onSubmit: (() -> Void)?
     var pathCompletionBaseDirectory: URL?
 
@@ -505,6 +453,8 @@ private final class TerminalCommandPromptTextView: NSTextView {
         return (range, token)
     }
 }
+
+// MARK: - Path completion plumbing
 
 private struct PathMentionCompleter {
     private static let maxCompletions = 80

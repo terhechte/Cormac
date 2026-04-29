@@ -1,5 +1,6 @@
 import AppKit
 import CormacACP
+import CormacAI
 import CormacDesignSystem
 import CormacGitDiff
 import CormacVimBindings
@@ -245,6 +246,26 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
         } else {
             enterMaximized()
         }
+    }
+
+    /// Force-present the composer with a stub configuration. Used only by
+    /// the `--screenshot-overlay composer` harness so the rewrite can be
+    /// verified visually without configuring a real AI provider.
+    func showTerminalCommandComposerForScreenshot() {
+        let stub = AIModelConfiguration.openAICompatible(
+            OpenAICompatibleConfiguration(
+                baseURL: URL(string: "http://localhost:0")!,
+                apiKey: "",
+                model: "stub"
+            )
+        )
+        guard let terminal = activeTerminalContent() else { return }
+        commandComposer.show(
+            attachedTo: terminal.surfaceView,
+            modelConfiguration: stub,
+            terminalContext: "",
+            baseDirectory: workspace?.rootFolder
+        ) { _ in }
     }
 
     func showTerminalCommandComposer() {

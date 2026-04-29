@@ -103,7 +103,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate
         case .search:
             showWorkspaceSearch()
         case .composer:
-            activeController()?.showTerminalCommandComposer()
+            activeController()?.showTerminalCommandComposerForScreenshot()
         case .minimap:
             activeController()?.toggleMinimap()
         case .workspaceMinimap:
