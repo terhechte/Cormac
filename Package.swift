@@ -17,6 +17,7 @@ let package = Package(
         .library(name: "CormacGitDiff", targets: ["CormacGitDiff"]),
         .library(name: "CormacWorkspaceUI", targets: ["CormacWorkspaceUI"]),
         .library(name: "CormacDesignSystem", targets: ["CormacDesignSystem"]),
+        .library(name: "CormacPreviewCatalogs", targets: ["CormacPreviewCatalogs"]),
         .library(name: "CormacACP", targets: ["CormacACP"]),
         .library(name: "ConversationView", targets: ["ConversationView"]),
     ],
@@ -73,6 +74,10 @@ let package = Package(
         ),
         .target(
             name: "CormacWorkspaceUI"
+        ),
+        .target(
+            name: "CormacPreviewCatalogs",
+            dependencies: ["CormacDesignSystem", "ConversationView", "CormacACP"]
         ),
         .target(
             name: "CormacACP",

@@ -15,7 +15,23 @@ public enum CormacDesign {
         }
 
         public static var headerBackground: NSColor {
-            NSColor.black.withAlphaComponent(0.35)
+            inactiveCardHeaderBackground
+        }
+
+        public static var inactiveCardHeaderBackground: NSColor {
+            NSColor(calibratedRed: 0x15 / 255, green: 0x15 / 255, blue: 0x15 / 255, alpha: 1.0)
+        }
+
+        public static var activeCardHeaderBackground: NSColor {
+            NSColor(calibratedRed: 0x20 / 255, green: 0x20 / 255, blue: 0x20 / 255, alpha: 1.0)
+        }
+
+        public static var inactiveCardHeaderText: NSColor {
+            NSColor(calibratedRed: 0xAB / 255, green: 0xAB / 255, blue: 0xAB / 255, alpha: 1.0)
+        }
+
+        public static var activeCardHeaderText: NSColor {
+            .white
         }
 
         public static var toolbarBackground: NSColor {
@@ -31,11 +47,11 @@ public enum CormacDesign {
         }
 
         public static var activeBorder: NSColor {
-            NSColor.controlAccentColor.withAlphaComponent(0.9)
+            NSColor(calibratedRed: 0x97 / 255, green: 0x97 / 255, blue: 0x97 / 255, alpha: 1.0)
         }
 
         public static var inactiveBorder: NSColor {
-            NSColor.separatorColor.withAlphaComponent(0.4)
+            .clear
         }
 
         public static var elevatedBorder: NSColor {
