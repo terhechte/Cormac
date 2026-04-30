@@ -1,26 +1,84 @@
 #!/bin/zsh
 
+# Builds Cormac's mlx.metallib from the kernels shipped inside the
+# mlx-swift checkout, then drops it where the running app expects it.
+#
+# Two callers, two environments:
+#
+#   1. Swift Package Manager / make-app-bundle.sh
+#      - Invokes us with `$1 = configuration` (debug/release).
+#      - We resolve checkouts via `swift build --show-bin-path` and
+#        write `${BIN_DIR}/mlx.metallib` (matches the SPM convention).
+#
+#   2. Xcode build phase (Cormac target)
+#      - BUILD_DIR / BUILT_PRODUCTS_DIR / UNLOCALIZED_RESOURCES_FOLDER_PATH
+#        are set; checkouts live under
+#        ${BUILD_DIR}/../../SourcePackages/checkouts.
+#      - We write the metallib into the .app's Resources/ only —
+#        anything inside Contents/MacOS/ has to be a signed Mach-O,
+#        and codesign rejects an unsigned metallib there. Resources/
+#        is what MLX's `MTLDevice.makeDefaultLibrary()` probes anyway.
+
 set -euo pipefail
 
 SCRIPT_DIR=${0:A:h}
 ROOT_DIR=${SCRIPT_DIR:h}
-CONFIGURATION=${1:-debug}
 
-BIN_DIR=$(swift build --configuration "${CONFIGURATION}" --show-bin-path --package-path "${ROOT_DIR}")
-KERNELS_DIR="${ROOT_DIR}/.build/checkouts/mlx-swift/Source/Cmlx/mlx/mlx/backend/metal/kernels"
-SOURCE_ROOT="${ROOT_DIR}/.build/checkouts/mlx-swift/Source/Cmlx/mlx"
-OUT="${BIN_DIR}/mlx.metallib"
+if [[ -n "${BUILD_DIR:-}" ]]; then
+  # Inside an Xcode build phase.
+  CHECKOUTS_DIR="${BUILD_DIR}/../../SourcePackages/checkouts"
+else
+  CONFIGURATION=${1:-debug}
+  BIN_DIR=$(swift build --configuration "${CONFIGURATION}" --show-bin-path --package-path "${ROOT_DIR}")
+  CHECKOUTS_DIR="${ROOT_DIR}/.build/checkouts"
+fi
+
+KERNELS_DIR="${CHECKOUTS_DIR}/mlx-swift/Source/Cmlx/mlx/mlx/backend/metal/kernels"
+SOURCE_ROOT="${CHECKOUTS_DIR}/mlx-swift/Source/Cmlx/mlx"
+
+if [[ ! -d "${KERNELS_DIR}" ]]; then
+  echo "MLX Metal kernels not found at ${KERNELS_DIR}" >&2
+  echo "Run 'swift build' (or let Xcode resolve packages) once before " \
+       "calling this script so the mlx-swift checkout is populated." >&2
+  exit 1
+fi
+
+# Output destinations.
+out_paths=()
+if [[ -n "${BUILT_PRODUCTS_DIR:-}" && -n "${UNLOCALIZED_RESOURCES_FOLDER_PATH:-}" ]]; then
+  out_paths+=("${BUILT_PRODUCTS_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/mlx.metallib")
+fi
+if (( ${#out_paths[@]} == 0 )); then
+  # SwiftPM / make-app-bundle.sh path. The bundler script copies the
+  # output into the .app afterwards.
+  out_paths=("${BIN_DIR}/mlx.metallib")
+fi
+
+# Skip the (slow) rebuild when every output is already newer than every
+# kernel. Xcode runs build phases on every incremental build, and a
+# from-scratch metallib compile takes ~30s.
+needs_rebuild=0
+for out in "${out_paths[@]}"; do
+  if [[ ! -f "${out}" ]]; then
+    needs_rebuild=1
+    break
+  fi
+  if [[ -n $(find "${KERNELS_DIR}" -name '*.metal' -newer "${out}" -print -quit) ]]; then
+    needs_rebuild=1
+    break
+  fi
+done
+
+if (( needs_rebuild == 0 )); then
+  echo "mlx.metallib up-to-date"
+  exit 0
+fi
+
 TMP_DIR=$(mktemp -d "${TMPDIR:-/tmp}/cormac-mlx-metal.XXXXXX")
-
 cleanup() {
   rm -rf "${TMP_DIR}"
 }
 trap cleanup EXIT
-
-if [[ ! -d "${KERNELS_DIR}" ]]; then
-  echo "MLX Metal kernels not found at ${KERNELS_DIR}" >&2
-  exit 1
-fi
 
 airs=()
 while IFS= read -r source; do
@@ -46,6 +104,18 @@ while IFS= read -r source; do
   airs+=("${air}")
 done < <(find "${KERNELS_DIR}" -name '*.metal' | sort)
 
-xcrun -sdk macosx metallib "${airs[@]}" -o "${OUT}"
-echo "Created ${OUT}"
+primary="${out_paths[1]}"
+mkdir -p "$(dirname "${primary}")"
+xcrun -sdk macosx metallib "${airs[@]}" -o "${primary}"
 
+# Mirror to the other destinations (Xcode wants the file in two places
+# inside the .app).
+for ((i = 2; i <= ${#out_paths[@]}; i++)); do
+  dst="${out_paths[i]}"
+  mkdir -p "$(dirname "${dst}")"
+  cp "${primary}" "${dst}"
+done
+
+for out in "${out_paths[@]}"; do
+  echo "Created ${out}"
+done

@@ -1,0 +1,1019 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		0078BF9C7374D07C86CDEEDD /* AppPreferences.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D038846C3D5BF67AC16D6AB /* AppPreferences.swift */; };
+		069BB01E9307FAD664BB9344 /* TerminalContent.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1DAA4F8584B0007C3A817560 /* TerminalContent.swift */; };
+		0883EC243BBAB3C4885F0E04 /* EntryHeaderView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C154B3168658C835D4FB3617 /* EntryHeaderView.swift */; };
+		0E2003436CDBB5C435AC0DAB /* KeyRecorderView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F3F763F9E30A19644344D57B /* KeyRecorderView.swift */; };
+		0EAE8B90A70EA977E163D88C /* CormacAI in Frameworks */ = {isa = PBXBuildFile; productRef = 0847CC26E3FEC2854770058D /* CormacAI */; };
+		1131D5FC1B84573A8B9AFC7F /* CormacAgentHook.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3B701BA073B20BEB2AF795DB /* CormacAgentHook.swift */; };
+		115628C261A0F776CA3A81EB /* WorkspaceEmptyStateView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F0B8DED2C3961017D808629D /* WorkspaceEmptyStateView.swift */; };
+		14F5B640ECE18E5E7BEF66E6 /* Carbon.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 81BAA8842057E37B0E2AD431 /* Carbon.framework */; };
+		1B1198B9AB54DF2B33967A68 /* AgentAttentionCenter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7CB8BD47C795DE69FA0D6A4D /* AgentAttentionCenter.swift */; };
+		2656FEA9D93F45010679C459 /* StringSanitization.swift in Sources */ = {isa = PBXBuildFile; fileRef = 461A46A125A2E18B45D3889B /* StringSanitization.swift */; };
+		294BFE12ED698E2850691557 /* CormacApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 571049E54C5CC231D7B15644 /* CormacApp.swift */; };
+		2969FE1F770C0D16B81A526D /* WorkspaceEntry.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2A2A33EB87D703A35FB865C8 /* WorkspaceEntry.swift */; };
+		34873B82839965F37C4F9DF1 /* GeneralSettingsViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C77D795057994C3BD374DDF /* GeneralSettingsViewController.swift */; };
+		378ABF131C2AFABFC4F0E49A /* GhosttySurfaceView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0EA96A46C5151C7D906CEBD6 /* GhosttySurfaceView.swift */; };
+		38F29D24E86E3E1321FF9176 /* PaneHistoryWindowController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 90EE40318346B87EF5442A30 /* PaneHistoryWindowController.swift */; };
+		39B8FEF56C94A30B52B3767B /* GridLinked in Frameworks */ = {isa = PBXBuildFile; productRef = E7C0606F0867BE570CA04426 /* GridLinked */; };
+		410D38B8DC98B81C1AEEAA13 /* EntryStripView.swift in Sources */ = {isa = PBXBuildFile; fileRef = EC007EC63B8C6761A6352D67 /* EntryStripView.swift */; };
+		4ACABFB64B8D4EA4E2577D89 /* AgentHookBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3D1D490331DCBB5478BA9BDE /* AgentHookBridge.swift */; };
+		4E10C057E863183ECF59A835 /* GhosttyKit.xcframework in Frameworks */ = {isa = PBXBuildFile; fileRef = E4D92B4BB75C47984C24DC98 /* GhosttyKit.xcframework */; };
+		50FBBDD1FC49F0F4F961C36B /* AgentAttentionFloatingWindow.swift in Sources */ = {isa = PBXBuildFile; fileRef = 07DE4B9E3557A84E01B9C57D /* AgentAttentionFloatingWindow.swift */; };
+		53738DC870B6ABB2265017C5 /* TerminalCommandComposerController.swift in Sources */ = {isa = PBXBuildFile; fileRef = D867AAFAF267A9D7D5F1AC69 /* TerminalCommandComposerController.swift */; };
+		53F6BB180A2D3F57FACED815 /* EntryContainerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 498B4985238C700E224D81D4 /* EntryContainerView.swift */; };
+		55E8A97AC612BA47C60BB9F6 /* GitDiffContent.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4324A6B9FA7350EDE4D46032 /* GitDiffContent.swift */; };
+		5D0B3D48362491BB000044AD /* AgentAlertsSettingsViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9D9768D98D1CED094D997021 /* AgentAlertsSettingsViewController.swift */; };
+		5E520D56F8B1A783991B136B /* terminfo in Resources */ = {isa = PBXBuildFile; fileRef = 45B465A31AE5D7B198ACFA27 /* terminfo */; };
+		63D25E707AACEB85F4508687 /* SplitDividerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A170F20CDD4D0BA06CB66797 /* SplitDividerView.swift */; };
+		66A11E2A37B4235FDB5938CD /* IndexingStatus.swift in Sources */ = {isa = PBXBuildFile; fileRef = D54D9BD5DFA338290DF508E4 /* IndexingStatus.swift */; };
+		66E97675CF5B0C12D7193B61 /* LaunchOptions.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0B011629E1E9958F5A4206C7 /* LaunchOptions.swift */; };
+		736EE4816367224660412CB5 /* WorkspaceOverlayHost.swift in Sources */ = {isa = PBXBuildFile; fileRef = 62CE460AC61797E30E7231AE /* WorkspaceOverlayHost.swift */; };
+		75A67D392F5F3980CB88FE84 /* WorkspaceSearchController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8D910A46E2FD9508840AA706 /* WorkspaceSearchController.swift */; };
+		78D6AA174AEBA0E67C46B337 /* FileListContent.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1D9CCD01610CC2087D0FAD02 /* FileListContent.swift */; };
+		7AF8380321F0FB1538B71324 /* WorkspaceWindow.swift in Sources */ = {isa = PBXBuildFile; fileRef = E8D92743B2E2A167891AB4E7 /* WorkspaceWindow.swift */; };
+		7BA3C36998A53EA87245CD6A /* RecentFolders.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0159157C465D95532C9A0AD /* RecentFolders.swift */; };
+		7C8393C31F9486252A8D561B /* EntryResizeHandle.swift in Sources */ = {isa = PBXBuildFile; fileRef = BDA2BDB9E9A71D486669885F /* EntryResizeHandle.swift */; };
+		7D3DC9D7AAAB05B08C0A339E /* CommandRouter.swift in Sources */ = {isa = PBXBuildFile; fileRef = D8A6705B70ACD5988F9E3633 /* CommandRouter.swift */; };
+		7E65D459F7A82C648CA4BC9C /* WorkspaceEditorPopover.swift in Sources */ = {isa = PBXBuildFile; fileRef = F261D0EDE2757B3BDB0A03F6 /* WorkspaceEditorPopover.swift */; };
+		7FEF428974E7E008AA3989C5 /* GhosttyRuntime.swift in Sources */ = {isa = PBXBuildFile; fileRef = EAB21A74632744E9CAF19D47 /* GhosttyRuntime.swift */; };
+		80A2DEC02A1EDD99F6BEFC40 /* QuickTerminalPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 332380F406ECF02CCD119087 /* QuickTerminalPanel.swift */; };
+		86363C49E2CE2BB140F14915 /* WorkspaceStatePersistence.swift in Sources */ = {isa = PBXBuildFile; fileRef = 83091F611AD1D0019A80C745 /* WorkspaceStatePersistence.swift */; };
+		866FFBD0D77A59F86923F8D9 /* CormacDesignSystem in Frameworks */ = {isa = PBXBuildFile; productRef = EDC0AD12A8D0F67E4FE253E0 /* CormacDesignSystem */; };
+		8D04EFCDEFAD171875B25931 /* SettingsWindowController.swift in Sources */ = {isa = PBXBuildFile; fileRef = AF0F76165C781858F66F857A /* SettingsWindowController.swift */; };
+		8D3CEAC49EEE81583D1B962F /* Command.swift in Sources */ = {isa = PBXBuildFile; fileRef = E9240A2357F6A7BB757A36BD /* Command.swift */; };
+		938D5CFCEC7E20094A7BC8E3 /* WebViewContent.swift in Sources */ = {isa = PBXBuildFile; fileRef = 57B9F5BCDD2F22EE62921F65 /* WebViewContent.swift */; };
+		95CCCC3BFD03EFE1E46F67D0 /* WorkspaceTabBar.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4803D4B4C3BCBECAF1BB458F /* WorkspaceTabBar.swift */; };
+		95F9F434B4EE3B99A347C332 /* CommandPaletteController.swift in Sources */ = {isa = PBXBuildFile; fileRef = A0470638C4541E7CC445E965 /* CommandPaletteController.swift */; };
+		98DC93D223A5E15F9B4E51A0 /* Workspace.swift in Sources */ = {isa = PBXBuildFile; fileRef = F495AB212065E25EA7111AAD /* Workspace.swift */; };
+		9CF773738892ACF5E5EB1067 /* AISettingsViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 87266B74A6F07C4588C74634 /* AISettingsViewController.swift */; };
+		A79C1134BFECAE75BBDD7273 /* PaneHistory.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8111AE714506793D21F5EC0F /* PaneHistory.swift */; };
+		A8AE1448FDD26623A8C7A858 /* TerminalSettingsViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 85979DBC4ED613817A7140C1 /* TerminalSettingsViewController.swift */; };
+		AB6DC0386CFBB823BF989325 /* WorkspaceStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8A76778B9C3A841CD67443AF /* WorkspaceStore.swift */; };
+		ABBF52E5A30FB7229853BD62 /* ShortcutsSettingsViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3F92DAA2BD2164BE6D647CC8 /* ShortcutsSettingsViewController.swift */; };
+		ACACA0F2F9D0C3DCF0AADAD9 /* CormacVimBindings in Frameworks */ = {isa = PBXBuildFile; productRef = 26BD013B7DC46FDC00608869 /* CormacVimBindings */; };
+		AEE093D263BE32E673ED952C /* CormacGitDiff in Frameworks */ = {isa = PBXBuildFile; productRef = 7EBC0BED3A629E7B2810D306 /* CormacGitDiff */; };
+		B0B56A209956CD83D00E4E41 /* ApplicationServices.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 2150FF894FE279831E9412B6 /* ApplicationServices.framework */; };
+		B0CA27FEDF389744284FD146 /* GhosttyEventSupport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6A34E13177608B3ADE0E2368 /* GhosttyEventSupport.swift */; };
+		B88A6B52142E2AA63D5B9EE3 /* UserNotifications.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = C8B487BA0D6F33DD716E20C5 /* UserNotifications.framework */; };
+		BA896753D52F8FC88A4489A8 /* MinimapOverlayView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 79B039BBD5947C360D280CE0 /* MinimapOverlayView.swift */; };
+		BD59E5112FFAF9C308BF5450 /* MaximizedEntryOverlay.swift in Sources */ = {isa = PBXBuildFile; fileRef = E62E9CB20658F1FB7563714A /* MaximizedEntryOverlay.swift */; };
+		C6DAB3E5135995A529CDB07D /* WorkspaceWindowController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 31EB38063A3244EC81E2E544 /* WorkspaceWindowController.swift */; };
+		C72881250D6494E8C1A37DBC /* MinimapView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F2150CE5CFE204BD4AC96A2A /* MinimapView.swift */; };
+		CD2C11D329E34E303CBECD5D /* ghostty in Resources */ = {isa = PBXBuildFile; fileRef = E87F9447E8996A74284A42FA /* ghostty */; };
+		D0F3638A3D4D42871B415A85 /* EntryStripContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0794E0B2543DDE2BD636F202 /* EntryStripContentView.swift */; };
+		D3A58F02A1C87AF06F642C35 /* SplitTreeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 382FA2500FC484BC83070E4C /* SplitTreeView.swift */; };
+		D6D643C425C0ED81CAF7B0ED /* WorkspaceEntryContent.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8E57DCD51CE82CD39505C40D /* WorkspaceEntryContent.swift */; };
+		D7FCDE89A0EC1FE458F5DBA2 /* WorkspaceAccentColor.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0AC5A8F880779C79958387CC /* WorkspaceAccentColor.swift */; };
+		D88D3D18B186330BB766AC09 /* LocalAIFeatureGate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 08CDEEE15C44E667BDA93CC3 /* LocalAIFeatureGate.swift */; };
+		E4C3BFD4802B3878289A87FD /* CormacACP in Frameworks */ = {isa = PBXBuildFile; productRef = 4E1133F5BC5D407FC4A86B77 /* CormacACP */; };
+		E6C2B3C23527DB7F72F0B3D4 /* CormacWorkspaceUI in Frameworks */ = {isa = PBXBuildFile; productRef = 138B84131D9F0A8DAE67DC30 /* CormacWorkspaceUI */; };
+		EBD60F59E0999711B0EB32DB /* ShortcutManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 93B52563303FA08C50838B12 /* ShortcutManager.swift */; };
+		ED046DAA9AC1422C664052EB /* WorkspaceSearchView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E751B9F86C637139796BB9D1 /* WorkspaceSearchView.swift */; };
+		EE74BDFD39E5830A26D393E0 /* SplitTree.swift in Sources */ = {isa = PBXBuildFile; fileRef = 26AF803E024D2ADB341D7580 /* SplitTree.swift */; };
+		F08E207AF10B015F5D3CAED2 /* NoWorkspacesEmptyStateView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D6618A8157CB0C0FB2969BBE /* NoWorkspacesEmptyStateView.swift */; };
+		F1E9FC66E436531407B8F270 /* CormacShellIntegration.swift in Sources */ = {isa = PBXBuildFile; fileRef = F98725B9064D198177D35DD7 /* CormacShellIntegration.swift */; };
+		F5949114AA1543F4D8242F0B /* ImageContent.swift in Sources */ = {isa = PBXBuildFile; fileRef = 24DCD9A59AB08578056200B1 /* ImageContent.swift */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		984C4D168C72DD10D6F924FD /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 0084646AB98F86A373D0B402 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 53C619F947D3C7F18ECF2331;
+			remoteInfo = CormacAgentHook;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXFileReference section */
+		027E77F1781E91D8E4EF4046 /* Cormac.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Cormac.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		0794E0B2543DDE2BD636F202 /* EntryStripContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EntryStripContentView.swift; sourceTree = "<group>"; };
+		07DE4B9E3557A84E01B9C57D /* AgentAttentionFloatingWindow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgentAttentionFloatingWindow.swift; sourceTree = "<group>"; };
+		08CDEEE15C44E667BDA93CC3 /* LocalAIFeatureGate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocalAIFeatureGate.swift; sourceTree = "<group>"; };
+		0AC5A8F880779C79958387CC /* WorkspaceAccentColor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkspaceAccentColor.swift; sourceTree = "<group>"; };
+		0B011629E1E9958F5A4206C7 /* LaunchOptions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LaunchOptions.swift; sourceTree = "<group>"; };
+		0EA96A46C5151C7D906CEBD6 /* GhosttySurfaceView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GhosttySurfaceView.swift; sourceTree = "<group>"; };
+		1D9CCD01610CC2087D0FAD02 /* FileListContent.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FileListContent.swift; sourceTree = "<group>"; };
+		1DAA4F8584B0007C3A817560 /* TerminalContent.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TerminalContent.swift; sourceTree = "<group>"; };
+		2150FF894FE279831E9412B6 /* ApplicationServices.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = ApplicationServices.framework; path = System/Library/Frameworks/ApplicationServices.framework; sourceTree = SDKROOT; };
+		2341FED2F50E3F156ED7487B /* Cormac */ = {isa = PBXFileReference; lastKnownFileType = folder; name = Cormac; path = .; sourceTree = SOURCE_ROOT; };
+		24DCD9A59AB08578056200B1 /* ImageContent.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ImageContent.swift; sourceTree = "<group>"; };
+		26AF803E024D2ADB341D7580 /* SplitTree.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SplitTree.swift; sourceTree = "<group>"; };
+		2A2A33EB87D703A35FB865C8 /* WorkspaceEntry.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkspaceEntry.swift; sourceTree = "<group>"; };
+		31EB38063A3244EC81E2E544 /* WorkspaceWindowController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkspaceWindowController.swift; sourceTree = "<group>"; };
+		332380F406ECF02CCD119087 /* QuickTerminalPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QuickTerminalPanel.swift; sourceTree = "<group>"; };
+		382FA2500FC484BC83070E4C /* SplitTreeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SplitTreeView.swift; sourceTree = "<group>"; };
+		3B701BA073B20BEB2AF795DB /* CormacAgentHook.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CormacAgentHook.swift; sourceTree = "<group>"; };
+		3D1D490331DCBB5478BA9BDE /* AgentHookBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgentHookBridge.swift; sourceTree = "<group>"; };
+		3F92DAA2BD2164BE6D647CC8 /* ShortcutsSettingsViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShortcutsSettingsViewController.swift; sourceTree = "<group>"; };
+		4324A6B9FA7350EDE4D46032 /* GitDiffContent.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GitDiffContent.swift; sourceTree = "<group>"; };
+		45B465A31AE5D7B198ACFA27 /* terminfo */ = {isa = PBXFileReference; lastKnownFileType = folder; name = terminfo; path = "Vendor/ghostty/zig-out/share/terminfo"; sourceTree = SOURCE_ROOT; };
+		461A46A125A2E18B45D3889B /* StringSanitization.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StringSanitization.swift; sourceTree = "<group>"; };
+		4803D4B4C3BCBECAF1BB458F /* WorkspaceTabBar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkspaceTabBar.swift; sourceTree = "<group>"; };
+		498B4985238C700E224D81D4 /* EntryContainerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EntryContainerView.swift; sourceTree = "<group>"; };
+		571049E54C5CC231D7B15644 /* CormacApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CormacApp.swift; sourceTree = "<group>"; };
+		57B9F5BCDD2F22EE62921F65 /* WebViewContent.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WebViewContent.swift; sourceTree = "<group>"; };
+		62CE460AC61797E30E7231AE /* WorkspaceOverlayHost.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkspaceOverlayHost.swift; sourceTree = "<group>"; };
+		6A34E13177608B3ADE0E2368 /* GhosttyEventSupport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GhosttyEventSupport.swift; sourceTree = "<group>"; };
+		79B039BBD5947C360D280CE0 /* MinimapOverlayView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MinimapOverlayView.swift; sourceTree = "<group>"; };
+		7C77D795057994C3BD374DDF /* GeneralSettingsViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GeneralSettingsViewController.swift; sourceTree = "<group>"; };
+		7CB8BD47C795DE69FA0D6A4D /* AgentAttentionCenter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgentAttentionCenter.swift; sourceTree = "<group>"; };
+		7D038846C3D5BF67AC16D6AB /* AppPreferences.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppPreferences.swift; sourceTree = "<group>"; };
+		8111AE714506793D21F5EC0F /* PaneHistory.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PaneHistory.swift; sourceTree = "<group>"; };
+		81BAA8842057E37B0E2AD431 /* Carbon.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Carbon.framework; path = System/Library/Frameworks/Carbon.framework; sourceTree = SDKROOT; };
+		83091F611AD1D0019A80C745 /* WorkspaceStatePersistence.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkspaceStatePersistence.swift; sourceTree = "<group>"; };
+		85979DBC4ED613817A7140C1 /* TerminalSettingsViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TerminalSettingsViewController.swift; sourceTree = "<group>"; };
+		87266B74A6F07C4588C74634 /* AISettingsViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AISettingsViewController.swift; sourceTree = "<group>"; };
+		8A76778B9C3A841CD67443AF /* WorkspaceStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkspaceStore.swift; sourceTree = "<group>"; };
+		8D910A46E2FD9508840AA706 /* WorkspaceSearchController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkspaceSearchController.swift; sourceTree = "<group>"; };
+		8E57DCD51CE82CD39505C40D /* WorkspaceEntryContent.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkspaceEntryContent.swift; sourceTree = "<group>"; };
+		90EE40318346B87EF5442A30 /* PaneHistoryWindowController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PaneHistoryWindowController.swift; sourceTree = "<group>"; };
+		93B52563303FA08C50838B12 /* ShortcutManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShortcutManager.swift; sourceTree = "<group>"; };
+		9D9768D98D1CED094D997021 /* AgentAlertsSettingsViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgentAlertsSettingsViewController.swift; sourceTree = "<group>"; };
+		A0470638C4541E7CC445E965 /* CommandPaletteController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CommandPaletteController.swift; sourceTree = "<group>"; };
+		A170F20CDD4D0BA06CB66797 /* SplitDividerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SplitDividerView.swift; sourceTree = "<group>"; };
+		AF0F76165C781858F66F857A /* SettingsWindowController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsWindowController.swift; sourceTree = "<group>"; };
+		BDA2BDB9E9A71D486669885F /* EntryResizeHandle.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EntryResizeHandle.swift; sourceTree = "<group>"; };
+		C0159157C465D95532C9A0AD /* RecentFolders.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecentFolders.swift; sourceTree = "<group>"; };
+		C154B3168658C835D4FB3617 /* EntryHeaderView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EntryHeaderView.swift; sourceTree = "<group>"; };
+		C8B487BA0D6F33DD716E20C5 /* UserNotifications.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = UserNotifications.framework; path = System/Library/Frameworks/UserNotifications.framework; sourceTree = SDKROOT; };
+		CEFD79249F0E0C54DF4088DF /* CormacAgentHook */ = {isa = PBXFileReference; includeInIndex = 0; path = CormacAgentHook; sourceTree = BUILT_PRODUCTS_DIR; };
+		D54D9BD5DFA338290DF508E4 /* IndexingStatus.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IndexingStatus.swift; sourceTree = "<group>"; };
+		D6618A8157CB0C0FB2969BBE /* NoWorkspacesEmptyStateView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NoWorkspacesEmptyStateView.swift; sourceTree = "<group>"; };
+		D867AAFAF267A9D7D5F1AC69 /* TerminalCommandComposerController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TerminalCommandComposerController.swift; sourceTree = "<group>"; };
+		D8A6705B70ACD5988F9E3633 /* CommandRouter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CommandRouter.swift; sourceTree = "<group>"; };
+		E4D92B4BB75C47984C24DC98 /* GhosttyKit.xcframework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcframework; name = GhosttyKit.xcframework; path = Vendor/ghostty/macos/GhosttyKit.xcframework; sourceTree = "<group>"; };
+		E62E9CB20658F1FB7563714A /* MaximizedEntryOverlay.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MaximizedEntryOverlay.swift; sourceTree = "<group>"; };
+		E751B9F86C637139796BB9D1 /* WorkspaceSearchView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkspaceSearchView.swift; sourceTree = "<group>"; };
+		E87F9447E8996A74284A42FA /* ghostty */ = {isa = PBXFileReference; lastKnownFileType = folder; name = ghostty; path = "Vendor/ghostty/zig-out/share/ghostty"; sourceTree = SOURCE_ROOT; };
+		E8D92743B2E2A167891AB4E7 /* WorkspaceWindow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkspaceWindow.swift; sourceTree = "<group>"; };
+		E9240A2357F6A7BB757A36BD /* Command.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Command.swift; sourceTree = "<group>"; };
+		EAB21A74632744E9CAF19D47 /* GhosttyRuntime.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GhosttyRuntime.swift; sourceTree = "<group>"; };
+		EC007EC63B8C6761A6352D67 /* EntryStripView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EntryStripView.swift; sourceTree = "<group>"; };
+		F0B8DED2C3961017D808629D /* WorkspaceEmptyStateView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkspaceEmptyStateView.swift; sourceTree = "<group>"; };
+		F2150CE5CFE204BD4AC96A2A /* MinimapView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MinimapView.swift; sourceTree = "<group>"; };
+		F261D0EDE2757B3BDB0A03F6 /* WorkspaceEditorPopover.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkspaceEditorPopover.swift; sourceTree = "<group>"; };
+		F3F763F9E30A19644344D57B /* KeyRecorderView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeyRecorderView.swift; sourceTree = "<group>"; };
+		F495AB212065E25EA7111AAD /* Workspace.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Workspace.swift; sourceTree = "<group>"; };
+		F98725B9064D198177D35DD7 /* CormacShellIntegration.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CormacShellIntegration.swift; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		4DC4AB796156ECA17A9D2783 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				39B8FEF56C94A30B52B3767B /* GridLinked in Frameworks */,
+				0EAE8B90A70EA977E163D88C /* CormacAI in Frameworks */,
+				AEE093D263BE32E673ED952C /* CormacGitDiff in Frameworks */,
+				E6C2B3C23527DB7F72F0B3D4 /* CormacWorkspaceUI in Frameworks */,
+				866FFBD0D77A59F86923F8D9 /* CormacDesignSystem in Frameworks */,
+				E4C3BFD4802B3878289A87FD /* CormacACP in Frameworks */,
+				ACACA0F2F9D0C3DCF0AADAD9 /* CormacVimBindings in Frameworks */,
+				4E10C057E863183ECF59A835 /* GhosttyKit.xcframework in Frameworks */,
+				B0B56A209956CD83D00E4E41 /* ApplicationServices.framework in Frameworks */,
+				14F5B640ECE18E5E7BEF66E6 /* Carbon.framework in Frameworks */,
+				B88A6B52142E2AA63D5B9EE3 /* UserNotifications.framework in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		0045A2CEB0AD8E463081B24F /* Model */ = {
+			isa = PBXGroup;
+			children = (
+				8111AE714506793D21F5EC0F /* PaneHistory.swift */,
+				26AF803E024D2ADB341D7580 /* SplitTree.swift */,
+				F495AB212065E25EA7111AAD /* Workspace.swift */,
+				0AC5A8F880779C79958387CC /* WorkspaceAccentColor.swift */,
+				2A2A33EB87D703A35FB865C8 /* WorkspaceEntry.swift */,
+				83091F611AD1D0019A80C745 /* WorkspaceStatePersistence.swift */,
+				8A76778B9C3A841CD67443AF /* WorkspaceStore.swift */,
+			);
+			path = Model;
+			sourceTree = "<group>";
+		};
+		08C730545560A8734ECE0F90 /* App */ = {
+			isa = PBXGroup;
+			children = (
+				7D038846C3D5BF67AC16D6AB /* AppPreferences.swift */,
+				D54D9BD5DFA338290DF508E4 /* IndexingStatus.swift */,
+				0B011629E1E9958F5A4206C7 /* LaunchOptions.swift */,
+				08CDEEE15C44E667BDA93CC3 /* LocalAIFeatureGate.swift */,
+				C0159157C465D95532C9A0AD /* RecentFolders.swift */,
+				93B52563303FA08C50838B12 /* ShortcutManager.swift */,
+				E8D92743B2E2A167891AB4E7 /* WorkspaceWindow.swift */,
+				31EB38063A3244EC81E2E544 /* WorkspaceWindowController.swift */,
+			);
+			path = App;
+			sourceTree = "<group>";
+		};
+		1933C99235C83832A07CB59C /* UI */ = {
+			isa = PBXGroup;
+			children = (
+				5665607CE7DFDDFB6F4F9B75 /* Composer */,
+				D354F3915670928A477F986E /* Content */,
+				A27EA8E241F93F39E3F3DE43 /* Minimap */,
+				1DD99F7F8D7A6F8BEB7F2E34 /* Overlay */,
+				56CB075340C7BEF6A5A80FE7 /* Palette */,
+				4A0B6CCA2C66BCA7C1B2E101 /* QuickTerminal */,
+				2B6F7AABD7EFA2C86C190625 /* Search */,
+				A7F63D1248AE7759DACC2A64 /* Settings */,
+				7D05A2460FCCD91CE889085C /* Splits */,
+				36D41493C855491C8D1B6A19 /* Strip */,
+				C5E9A92A57CC04AD346DDCFD /* TabBar */,
+				782F4B44C28B35420B4E39CF /* Workspace */,
+			);
+			path = UI;
+			sourceTree = "<group>";
+		};
+		1DD99F7F8D7A6F8BEB7F2E34 /* Overlay */ = {
+			isa = PBXGroup;
+			children = (
+				62CE460AC61797E30E7231AE /* WorkspaceOverlayHost.swift */,
+			);
+			path = Overlay;
+			sourceTree = "<group>";
+		};
+		21FCD05FE35B308F528DEEC3 /* ghostty */ = {
+			isa = PBXGroup;
+			children = (
+				68E5B84F7C1C6EDD15249B98 /* zig-out */,
+			);
+			path = ghostty;
+			sourceTree = "<group>";
+		};
+		2AE401C1D8125F5EDE642C38 /* Vendor */ = {
+			isa = PBXGroup;
+			children = (
+				21FCD05FE35B308F528DEEC3 /* ghostty */,
+			);
+			path = Vendor;
+			sourceTree = "<group>";
+		};
+		2B6F7AABD7EFA2C86C190625 /* Search */ = {
+			isa = PBXGroup;
+			children = (
+				8D910A46E2FD9508840AA706 /* WorkspaceSearchController.swift */,
+				E751B9F86C637139796BB9D1 /* WorkspaceSearchView.swift */,
+			);
+			path = Search;
+			sourceTree = "<group>";
+		};
+		34C548EFD9FD93570B036B31 /* share */ = {
+			isa = PBXGroup;
+			children = (
+				E87F9447E8996A74284A42FA /* ghostty */,
+				45B465A31AE5D7B198ACFA27 /* terminfo */,
+			);
+			path = share;
+			sourceTree = "<group>";
+		};
+		36D41493C855491C8D1B6A19 /* Strip */ = {
+			isa = PBXGroup;
+			children = (
+				498B4985238C700E224D81D4 /* EntryContainerView.swift */,
+				C154B3168658C835D4FB3617 /* EntryHeaderView.swift */,
+				BDA2BDB9E9A71D486669885F /* EntryResizeHandle.swift */,
+				0794E0B2543DDE2BD636F202 /* EntryStripContentView.swift */,
+				EC007EC63B8C6761A6352D67 /* EntryStripView.swift */,
+				90EE40318346B87EF5442A30 /* PaneHistoryWindowController.swift */,
+			);
+			path = Strip;
+			sourceTree = "<group>";
+		};
+		3877B64CFF6D223F72876E29 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				027E77F1781E91D8E4EF4046 /* Cormac.app */,
+				CEFD79249F0E0C54DF4088DF /* CormacAgentHook */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		4A0B6CCA2C66BCA7C1B2E101 /* QuickTerminal */ = {
+			isa = PBXGroup;
+			children = (
+				332380F406ECF02CCD119087 /* QuickTerminalPanel.swift */,
+			);
+			path = QuickTerminal;
+			sourceTree = "<group>";
+		};
+		5665607CE7DFDDFB6F4F9B75 /* Composer */ = {
+			isa = PBXGroup;
+			children = (
+				D867AAFAF267A9D7D5F1AC69 /* TerminalCommandComposerController.swift */,
+			);
+			path = Composer;
+			sourceTree = "<group>";
+		};
+		56CB075340C7BEF6A5A80FE7 /* Palette */ = {
+			isa = PBXGroup;
+			children = (
+				A0470638C4541E7CC445E965 /* CommandPaletteController.swift */,
+			);
+			path = Palette;
+			sourceTree = "<group>";
+		};
+		61B08447ACB9152B9D2CAD44 /* AgentAttention */ = {
+			isa = PBXGroup;
+			children = (
+				7CB8BD47C795DE69FA0D6A4D /* AgentAttentionCenter.swift */,
+				07DE4B9E3557A84E01B9C57D /* AgentAttentionFloatingWindow.swift */,
+				3D1D490331DCBB5478BA9BDE /* AgentHookBridge.swift */,
+			);
+			path = AgentAttention;
+			sourceTree = "<group>";
+		};
+		68E5B84F7C1C6EDD15249B98 /* zig-out */ = {
+			isa = PBXGroup;
+			children = (
+				34C548EFD9FD93570B036B31 /* share */,
+			);
+			path = "zig-out";
+			sourceTree = "<group>";
+		};
+		6C9AEAC6638B524AB4C41DB4 /* Packages */ = {
+			isa = PBXGroup;
+			children = (
+				2341FED2F50E3F156ED7487B /* Cormac */,
+			);
+			name = Packages;
+			sourceTree = "<group>";
+		};
+		782F4B44C28B35420B4E39CF /* Workspace */ = {
+			isa = PBXGroup;
+			children = (
+				D6618A8157CB0C0FB2969BBE /* NoWorkspacesEmptyStateView.swift */,
+				F0B8DED2C3961017D808629D /* WorkspaceEmptyStateView.swift */,
+			);
+			path = Workspace;
+			sourceTree = "<group>";
+		};
+		7D05A2460FCCD91CE889085C /* Splits */ = {
+			isa = PBXGroup;
+			children = (
+				E62E9CB20658F1FB7563714A /* MaximizedEntryOverlay.swift */,
+				A170F20CDD4D0BA06CB66797 /* SplitDividerView.swift */,
+				382FA2500FC484BC83070E4C /* SplitTreeView.swift */,
+			);
+			path = Splits;
+			sourceTree = "<group>";
+		};
+		99E209B5160005C556B462D2 = {
+			isa = PBXGroup;
+			children = (
+				6C9AEAC6638B524AB4C41DB4 /* Packages */,
+				FEC09BE9D7FA5E65C2CF4E7D /* Sources */,
+				2AE401C1D8125F5EDE642C38 /* Vendor */,
+				A8534C5CD68E1BA05D4420B8 /* Frameworks */,
+				3877B64CFF6D223F72876E29 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		A27EA8E241F93F39E3F3DE43 /* Minimap */ = {
+			isa = PBXGroup;
+			children = (
+				79B039BBD5947C360D280CE0 /* MinimapOverlayView.swift */,
+				F2150CE5CFE204BD4AC96A2A /* MinimapView.swift */,
+			);
+			path = Minimap;
+			sourceTree = "<group>";
+		};
+		A701725AA85A8F8999DE2D84 /* Util */ = {
+			isa = PBXGroup;
+			children = (
+				461A46A125A2E18B45D3889B /* StringSanitization.swift */,
+			);
+			path = Util;
+			sourceTree = "<group>";
+		};
+		A7F63D1248AE7759DACC2A64 /* Settings */ = {
+			isa = PBXGroup;
+			children = (
+				9D9768D98D1CED094D997021 /* AgentAlertsSettingsViewController.swift */,
+				87266B74A6F07C4588C74634 /* AISettingsViewController.swift */,
+				7C77D795057994C3BD374DDF /* GeneralSettingsViewController.swift */,
+				F3F763F9E30A19644344D57B /* KeyRecorderView.swift */,
+				AF0F76165C781858F66F857A /* SettingsWindowController.swift */,
+				3F92DAA2BD2164BE6D647CC8 /* ShortcutsSettingsViewController.swift */,
+				85979DBC4ED613817A7140C1 /* TerminalSettingsViewController.swift */,
+			);
+			path = Settings;
+			sourceTree = "<group>";
+		};
+		A8534C5CD68E1BA05D4420B8 /* Frameworks */ = {
+			isa = PBXGroup;
+			children = (
+				2150FF894FE279831E9412B6 /* ApplicationServices.framework */,
+				81BAA8842057E37B0E2AD431 /* Carbon.framework */,
+				E4D92B4BB75C47984C24DC98 /* GhosttyKit.xcframework */,
+				C8B487BA0D6F33DD716E20C5 /* UserNotifications.framework */,
+			);
+			name = Frameworks;
+			sourceTree = "<group>";
+		};
+		AD4C9076143AF0DE0B147D88 /* Cormac */ = {
+			isa = PBXGroup;
+			children = (
+				61B08447ACB9152B9D2CAD44 /* AgentAttention */,
+				08C730545560A8734ECE0F90 /* App */,
+				FCCC7706BA61A6CD642BA2E6 /* Commands */,
+				0045A2CEB0AD8E463081B24F /* Model */,
+				1933C99235C83832A07CB59C /* UI */,
+				A701725AA85A8F8999DE2D84 /* Util */,
+				571049E54C5CC231D7B15644 /* CormacApp.swift */,
+				F98725B9064D198177D35DD7 /* CormacShellIntegration.swift */,
+				6A34E13177608B3ADE0E2368 /* GhosttyEventSupport.swift */,
+				EAB21A74632744E9CAF19D47 /* GhosttyRuntime.swift */,
+				0EA96A46C5151C7D906CEBD6 /* GhosttySurfaceView.swift */,
+			);
+			path = Cormac;
+			sourceTree = "<group>";
+		};
+		BFF4C02B4E8B6419D3C856F3 /* CormacAgentHook */ = {
+			isa = PBXGroup;
+			children = (
+				3B701BA073B20BEB2AF795DB /* CormacAgentHook.swift */,
+			);
+			path = CormacAgentHook;
+			sourceTree = "<group>";
+		};
+		C5E9A92A57CC04AD346DDCFD /* TabBar */ = {
+			isa = PBXGroup;
+			children = (
+				F261D0EDE2757B3BDB0A03F6 /* WorkspaceEditorPopover.swift */,
+				4803D4B4C3BCBECAF1BB458F /* WorkspaceTabBar.swift */,
+			);
+			path = TabBar;
+			sourceTree = "<group>";
+		};
+		D354F3915670928A477F986E /* Content */ = {
+			isa = PBXGroup;
+			children = (
+				1D9CCD01610CC2087D0FAD02 /* FileListContent.swift */,
+				4324A6B9FA7350EDE4D46032 /* GitDiffContent.swift */,
+				24DCD9A59AB08578056200B1 /* ImageContent.swift */,
+				1DAA4F8584B0007C3A817560 /* TerminalContent.swift */,
+				57B9F5BCDD2F22EE62921F65 /* WebViewContent.swift */,
+				8E57DCD51CE82CD39505C40D /* WorkspaceEntryContent.swift */,
+			);
+			path = Content;
+			sourceTree = "<group>";
+		};
+		FCCC7706BA61A6CD642BA2E6 /* Commands */ = {
+			isa = PBXGroup;
+			children = (
+				E9240A2357F6A7BB757A36BD /* Command.swift */,
+				D8A6705B70ACD5988F9E3633 /* CommandRouter.swift */,
+			);
+			path = Commands;
+			sourceTree = "<group>";
+		};
+		FEC09BE9D7FA5E65C2CF4E7D /* Sources */ = {
+			isa = PBXGroup;
+			children = (
+				AD4C9076143AF0DE0B147D88 /* Cormac */,
+				BFF4C02B4E8B6419D3C856F3 /* CormacAgentHook */,
+			);
+			path = Sources;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		1AE2ACF1AFC05C7BEF61D30F /* Cormac */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 1A1DFEDF05DB6C44076B8D0D /* Build configuration list for PBXNativeTarget "Cormac" */;
+			buildPhases = (
+				BB9E693C13A52281EDE1FA66 /* Sources */,
+				92EEE5831723E6C7006B4914 /* Embed CormacAgentHook helper */,
+				22E9AA9EAD6650DBCE4E4593 /* Build and embed mlx.metallib */,
+				1DC42CE87094D614B45BF957 /* Resources */,
+				4DC4AB796156ECA17A9D2783 /* Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				30AA0C8F72EC701A46868E00 /* PBXTargetDependency */,
+			);
+			name = Cormac;
+			packageProductDependencies = (
+				E7C0606F0867BE570CA04426 /* GridLinked */,
+				0847CC26E3FEC2854770058D /* CormacAI */,
+				7EBC0BED3A629E7B2810D306 /* CormacGitDiff */,
+				138B84131D9F0A8DAE67DC30 /* CormacWorkspaceUI */,
+				EDC0AD12A8D0F67E4FE253E0 /* CormacDesignSystem */,
+				4E1133F5BC5D407FC4A86B77 /* CormacACP */,
+				26BD013B7DC46FDC00608869 /* CormacVimBindings */,
+			);
+			productName = Cormac;
+			productReference = 027E77F1781E91D8E4EF4046 /* Cormac.app */;
+			productType = "com.apple.product-type.application";
+		};
+		53C619F947D3C7F18ECF2331 /* CormacAgentHook */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = E106F9422B4899328CC94838 /* Build configuration list for PBXNativeTarget "CormacAgentHook" */;
+			buildPhases = (
+				B4BCC4BCF0DA2ED0977C704E /* Sources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = CormacAgentHook;
+			packageProductDependencies = (
+			);
+			productName = CormacAgentHook;
+			productReference = CEFD79249F0E0C54DF4088DF /* CormacAgentHook */;
+			productType = "com.apple.product-type.tool";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		0084646AB98F86A373D0B402 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = YES;
+				LastUpgradeCheck = 1430;
+				TargetAttributes = {
+					1AE2ACF1AFC05C7BEF61D30F = {
+						ProvisioningStyle = Automatic;
+					};
+					53C619F947D3C7F18ECF2331 = {
+						ProvisioningStyle = Automatic;
+					};
+				};
+			};
+			buildConfigurationList = 3FCADC753EF2376440C88A11 /* Build configuration list for PBXProject "Cormac" */;
+			compatibilityVersion = "Xcode 14.0";
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				Base,
+				en,
+			);
+			mainGroup = 99E209B5160005C556B462D2;
+			minimizedProjectReferenceProxies = 1;
+			packageReferences = (
+				33D6C6B1F22A46B77E105C05 /* XCLocalSwiftPackageReference "." */,
+			);
+			preferredProjectObjectVersion = 77;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				1AE2ACF1AFC05C7BEF61D30F /* Cormac */,
+				53C619F947D3C7F18ECF2331 /* CormacAgentHook */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		1DC42CE87094D614B45BF957 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				CD2C11D329E34E303CBECD5D /* ghostty in Resources */,
+				5E520D56F8B1A783991B136B /* terminfo in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXShellScriptBuildPhase section */
+		22E9AA9EAD6650DBCE4E4593 /* Build and embed mlx.metallib */ = {
+			isa = PBXShellScriptBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputFileListPaths = (
+			);
+			inputPaths = (
+			);
+			name = "Build and embed mlx.metallib";
+			outputFileListPaths = (
+			);
+			outputPaths = (
+				"$(BUILT_PRODUCTS_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/mlx.metallib",
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "\"${SRCROOT}/Scripts/build-mlx-metallib.sh\"\n";
+		};
+		92EEE5831723E6C7006B4914 /* Embed CormacAgentHook helper */ = {
+			isa = PBXShellScriptBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputFileListPaths = (
+			);
+			inputPaths = (
+				"$(BUILT_PRODUCTS_DIR)/CormacAgentHook",
+			);
+			name = "Embed CormacAgentHook helper";
+			outputFileListPaths = (
+			);
+			outputPaths = (
+				"$(TARGET_BUILD_DIR)/$(EXECUTABLE_FOLDER_PATH)/CormacAgentHook",
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "set -euo pipefail\nSRC=\"${BUILT_PRODUCTS_DIR}/CormacAgentHook\"\nDST=\"${TARGET_BUILD_DIR}/${EXECUTABLE_FOLDER_PATH}/CormacAgentHook\"\nif [[ ! -x \"$SRC\" ]]; then\n  echo \"error: CormacAgentHook binary not found at $SRC\" >&2\n  exit 1\nfi\nmkdir -p \"$(dirname \"$DST\")\"\ncp \"$SRC\" \"$DST\"\n# Re-sign so the helper inherits the host app's signing\n# identity / entitlements.\n/usr/bin/codesign --force --sign \"${EXPANDED_CODE_SIGN_IDENTITY:--}\" \\\n  --options runtime \"$DST\"\n";
+		};
+/* End PBXShellScriptBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		B4BCC4BCF0DA2ED0977C704E /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				1131D5FC1B84573A8B9AFC7F /* CormacAgentHook.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		BB9E693C13A52281EDE1FA66 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				9CF773738892ACF5E5EB1067 /* AISettingsViewController.swift in Sources */,
+				5D0B3D48362491BB000044AD /* AgentAlertsSettingsViewController.swift in Sources */,
+				1B1198B9AB54DF2B33967A68 /* AgentAttentionCenter.swift in Sources */,
+				50FBBDD1FC49F0F4F961C36B /* AgentAttentionFloatingWindow.swift in Sources */,
+				4ACABFB64B8D4EA4E2577D89 /* AgentHookBridge.swift in Sources */,
+				0078BF9C7374D07C86CDEEDD /* AppPreferences.swift in Sources */,
+				8D3CEAC49EEE81583D1B962F /* Command.swift in Sources */,
+				95F9F434B4EE3B99A347C332 /* CommandPaletteController.swift in Sources */,
+				7D3DC9D7AAAB05B08C0A339E /* CommandRouter.swift in Sources */,
+				294BFE12ED698E2850691557 /* CormacApp.swift in Sources */,
+				F1E9FC66E436531407B8F270 /* CormacShellIntegration.swift in Sources */,
+				53F6BB180A2D3F57FACED815 /* EntryContainerView.swift in Sources */,
+				0883EC243BBAB3C4885F0E04 /* EntryHeaderView.swift in Sources */,
+				7C8393C31F9486252A8D561B /* EntryResizeHandle.swift in Sources */,
+				D0F3638A3D4D42871B415A85 /* EntryStripContentView.swift in Sources */,
+				410D38B8DC98B81C1AEEAA13 /* EntryStripView.swift in Sources */,
+				78D6AA174AEBA0E67C46B337 /* FileListContent.swift in Sources */,
+				34873B82839965F37C4F9DF1 /* GeneralSettingsViewController.swift in Sources */,
+				B0CA27FEDF389744284FD146 /* GhosttyEventSupport.swift in Sources */,
+				7FEF428974E7E008AA3989C5 /* GhosttyRuntime.swift in Sources */,
+				378ABF131C2AFABFC4F0E49A /* GhosttySurfaceView.swift in Sources */,
+				55E8A97AC612BA47C60BB9F6 /* GitDiffContent.swift in Sources */,
+				F5949114AA1543F4D8242F0B /* ImageContent.swift in Sources */,
+				66A11E2A37B4235FDB5938CD /* IndexingStatus.swift in Sources */,
+				0E2003436CDBB5C435AC0DAB /* KeyRecorderView.swift in Sources */,
+				66E97675CF5B0C12D7193B61 /* LaunchOptions.swift in Sources */,
+				D88D3D18B186330BB766AC09 /* LocalAIFeatureGate.swift in Sources */,
+				BD59E5112FFAF9C308BF5450 /* MaximizedEntryOverlay.swift in Sources */,
+				BA896753D52F8FC88A4489A8 /* MinimapOverlayView.swift in Sources */,
+				C72881250D6494E8C1A37DBC /* MinimapView.swift in Sources */,
+				F08E207AF10B015F5D3CAED2 /* NoWorkspacesEmptyStateView.swift in Sources */,
+				A79C1134BFECAE75BBDD7273 /* PaneHistory.swift in Sources */,
+				38F29D24E86E3E1321FF9176 /* PaneHistoryWindowController.swift in Sources */,
+				80A2DEC02A1EDD99F6BEFC40 /* QuickTerminalPanel.swift in Sources */,
+				7BA3C36998A53EA87245CD6A /* RecentFolders.swift in Sources */,
+				8D04EFCDEFAD171875B25931 /* SettingsWindowController.swift in Sources */,
+				EBD60F59E0999711B0EB32DB /* ShortcutManager.swift in Sources */,
+				ABBF52E5A30FB7229853BD62 /* ShortcutsSettingsViewController.swift in Sources */,
+				63D25E707AACEB85F4508687 /* SplitDividerView.swift in Sources */,
+				EE74BDFD39E5830A26D393E0 /* SplitTree.swift in Sources */,
+				D3A58F02A1C87AF06F642C35 /* SplitTreeView.swift in Sources */,
+				2656FEA9D93F45010679C459 /* StringSanitization.swift in Sources */,
+				53738DC870B6ABB2265017C5 /* TerminalCommandComposerController.swift in Sources */,
+				069BB01E9307FAD664BB9344 /* TerminalContent.swift in Sources */,
+				A8AE1448FDD26623A8C7A858 /* TerminalSettingsViewController.swift in Sources */,
+				938D5CFCEC7E20094A7BC8E3 /* WebViewContent.swift in Sources */,
+				98DC93D223A5E15F9B4E51A0 /* Workspace.swift in Sources */,
+				D7FCDE89A0EC1FE458F5DBA2 /* WorkspaceAccentColor.swift in Sources */,
+				7E65D459F7A82C648CA4BC9C /* WorkspaceEditorPopover.swift in Sources */,
+				115628C261A0F776CA3A81EB /* WorkspaceEmptyStateView.swift in Sources */,
+				2969FE1F770C0D16B81A526D /* WorkspaceEntry.swift in Sources */,
+				D6D643C425C0ED81CAF7B0ED /* WorkspaceEntryContent.swift in Sources */,
+				736EE4816367224660412CB5 /* WorkspaceOverlayHost.swift in Sources */,
+				75A67D392F5F3980CB88FE84 /* WorkspaceSearchController.swift in Sources */,
+				ED046DAA9AC1422C664052EB /* WorkspaceSearchView.swift in Sources */,
+				86363C49E2CE2BB140F14915 /* WorkspaceStatePersistence.swift in Sources */,
+				AB6DC0386CFBB823BF989325 /* WorkspaceStore.swift in Sources */,
+				95CCCC3BFD03EFE1E46F67D0 /* WorkspaceTabBar.swift in Sources */,
+				7AF8380321F0FB1538B71324 /* WorkspaceWindow.swift in Sources */,
+				C6DAB3E5135995A529CDB07D /* WorkspaceWindowController.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		30AA0C8F72EC701A46868E00 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 53C619F947D3C7F18ECF2331 /* CormacAgentHook */;
+			targetProxy = 984C4D168C72DD10D6F924FD /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
+
+/* Begin XCBuildConfiguration section */
+		288E7D266FC8ECD95128827E /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = App/Cormac.entitlements;
+				COMBINE_HIDPI_IMAGES = YES;
+				CURRENT_PROJECT_VERSION = 1;
+				ENABLE_DEBUG_DYLIB = YES;
+				FRAMEWORK_SEARCH_PATHS = (
+					"$(inherited)",
+					"$(SRCROOT)/Vendor/ghostty/macos",
+					"\"Vendor/ghostty/macos\"",
+				);
+				INFOPLIST_FILE = "App/Cormac-Info.plist";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
+				MARKETING_VERSION = 0.1.0;
+				OTHER_CODE_SIGN_FLAGS = (
+					"$(inherited)",
+					"--timestamp=none",
+				);
+				OTHER_LDFLAGS = (
+					"$(inherited)",
+					"-lc++",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = dev.terhechte.Cormac;
+				SDKROOT = macosx;
+			};
+			name = Release;
+		};
+		593F639F5F70009735786E1A /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = App/Cormac.entitlements;
+				COMBINE_HIDPI_IMAGES = YES;
+				CURRENT_PROJECT_VERSION = 1;
+				ENABLE_DEBUG_DYLIB = YES;
+				FRAMEWORK_SEARCH_PATHS = (
+					"$(inherited)",
+					"$(SRCROOT)/Vendor/ghostty/macos",
+					"\"Vendor/ghostty/macos\"",
+				);
+				INFOPLIST_FILE = "App/Cormac-Info.plist";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
+				MARKETING_VERSION = 0.1.0;
+				OTHER_CODE_SIGN_FLAGS = (
+					"$(inherited)",
+					"--timestamp=none",
+				);
+				OTHER_LDFLAGS = (
+					"$(inherited)",
+					"-lc++",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = dev.terhechte.Cormac;
+				SDKROOT = macosx;
+			};
+			name = Debug;
+		};
+		7C0A8D43B4B0844CC8D9DA10 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				COMBINE_HIDPI_IMAGES = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
+				PRODUCT_BUNDLE_IDENTIFIER = dev.terhechte.CormacAgentHook;
+				PRODUCT_NAME = CormacAgentHook;
+				SDKROOT = macosx;
+				SKIP_INSTALL = NO;
+			};
+			name = Debug;
+		};
+		9FF7466882236B1F05CE6C3B /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				COMBINE_HIDPI_IMAGES = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
+				PRODUCT_BUNDLE_IDENTIFIER = dev.terhechte.CormacAgentHook;
+				PRODUCT_NAME = CormacAgentHook;
+				SDKROOT = macosx;
+				SKIP_INSTALL = NO;
+			};
+			name = Release;
+		};
+		A3CFC247D81CA011EF7B39F3 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				CODE_SIGN_STYLE = Automatic;
+				COPY_PHASE_STRIP = NO;
+				DEAD_CODE_STRIPPING = YES;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_HARDENED_RUNTIME = YES;
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				MTL_FAST_MATH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = macosx;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_STRICT_CONCURRENCY = complete;
+				SWIFT_VERSION = 6.0;
+			};
+			name = Release;
+		};
+		ABC0EE96560F361E2271B8ED /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				CODE_SIGN_STYLE = Automatic;
+				COPY_PHASE_STRIP = NO;
+				DEAD_CODE_STRIPPING = YES;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_HARDENED_RUNTIME = YES;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_DYNAMIC_NO_PIC = NO;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"$(inherited)",
+					"DEBUG=1",
+				);
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				MTL_FAST_MATH = YES;
+				ONLY_ACTIVE_ARCH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = macosx;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_STRICT_CONCURRENCY = complete;
+				SWIFT_VERSION = 6.0;
+			};
+			name = Debug;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		1A1DFEDF05DB6C44076B8D0D /* Build configuration list for PBXNativeTarget "Cormac" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				593F639F5F70009735786E1A /* Debug */,
+				288E7D266FC8ECD95128827E /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		3FCADC753EF2376440C88A11 /* Build configuration list for PBXProject "Cormac" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				ABC0EE96560F361E2271B8ED /* Debug */,
+				A3CFC247D81CA011EF7B39F3 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		E106F9422B4899328CC94838 /* Build configuration list for PBXNativeTarget "CormacAgentHook" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				7C0A8D43B4B0844CC8D9DA10 /* Debug */,
+				9FF7466882236B1F05CE6C3B /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+/* End XCConfigurationList section */
+
+/* Begin XCLocalSwiftPackageReference section */
+		33D6C6B1F22A46B77E105C05 /* XCLocalSwiftPackageReference "." */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = .;
+		};
+/* End XCLocalSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		0847CC26E3FEC2854770058D /* CormacAI */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = CormacAI;
+		};
+		138B84131D9F0A8DAE67DC30 /* CormacWorkspaceUI */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = CormacWorkspaceUI;
+		};
+		26BD013B7DC46FDC00608869 /* CormacVimBindings */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = CormacVimBindings;
+		};
+		4E1133F5BC5D407FC4A86B77 /* CormacACP */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = CormacACP;
+		};
+		7EBC0BED3A629E7B2810D306 /* CormacGitDiff */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = CormacGitDiff;
+		};
+		E7C0606F0867BE570CA04426 /* GridLinked */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = GridLinked;
+		};
+		EDC0AD12A8D0F67E4FE253E0 /* CormacDesignSystem */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = CormacDesignSystem;
+		};
+/* End XCSwiftPackageProductDependency section */
+	};
+	rootObject = 0084646AB98F86A373D0B402 /* Project object */;
+}

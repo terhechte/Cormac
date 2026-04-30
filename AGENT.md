@@ -14,20 +14,25 @@ Cormac is a macOS AppKit application that hosts `libghostty` to drive terminals,
 
 ## Build / Run
 
-There are two parallel build paths and they share `Package.swift` for libraries.
+Two parallel build paths sharing the same source tree and `Package.swift`. The Xcode project is the canonical path going forward (App Store, signing, SwiftUI previews); SwiftPM still builds every library and headless tooling.
 
 ### Xcode (preferred for development; required for SwiftUI previews)
 
 ```bash
 ./Scripts/build-ghosttykit.sh         # only when the xcframework needs rebuilding
-./Scripts/regenerate-xcodeproj.sh     # one-time after editing project.yml
 open Cormac.xcodeproj
 # build / run / preview from Xcode
 ```
 
-The `Cormac.app` and `CormacAgentHook` Xcode targets live in `project.yml` and depend on the libraries from the local `Package.swift` as a Swift Package. `ENABLE_DEBUG_DYLIB` is on for the app target so SwiftUI previews attach.
+`Cormac.xcodeproj` is committed to the repo. Edit it through the Xcode UI — there is no longer a regeneration step. The project defines two native targets:
 
-`Cormac.xcodeproj/` is gitignored — only `project.yml` is committed. Re-run `Scripts/regenerate-xcodeproj.sh` after editing the spec.
+- **Cormac** (macOS app) — sources live at `Sources/Cormac`, depends on the library products from the local `Package.swift`, links `Vendor/ghostty/macos/GhosttyKit.xcframework`. `ENABLE_DEBUG_DYLIB=YES` is set so SwiftUI previews attach to the executable.
+- **CormacAgentHook** (command-line tool) — sources at `Sources/CormacAgentHook`. Built first; a Run Script phase copies + re-signs the binary into `Cormac.app/Contents/MacOS/`.
+
+Two Run Script phases on the **Cormac** target after compile:
+
+1. **Embed CormacAgentHook helper** — copies and re-signs the helper into `Contents/MacOS/`.
+2. **Build and embed mlx.metallib** — invokes `Scripts/build-mlx-metallib.sh`, which compiles MLX's Metal kernels and drops `mlx.metallib` into `Contents/Resources/`. The script self-skips when no kernel source is newer than the existing output, so incremental builds stay fast.
 
 ### Swift Package Manager (libraries + headless)
 
@@ -39,15 +44,22 @@ swift test                            # runs CormacAITests / CormacVimBindingsTe
 open Build/Cormac.app
 ```
 
-`make-app-bundle.sh` is the route that bundles `mlx.metallib` into the `.app` (the Xcode build doesn't yet — AI features won't work in an Xcode-built `.app` until that build phase is added). For non-AI work the Xcode build is fine.
+`make-app-bundle.sh` is the SwiftPM-side bundler; it produces an equivalent `.app` to the Xcode build (modulo signing identity). Useful for CI / no-Xcode boxes.
 
-Link warnings about `_ImFontConfig_ImFontConfig` / `_ImGuiStyle_ImGuiStyle` are pre-existing in the vendored `libghostty-fat.a` and do not block the build.
+Link warnings about `_ImFontConfig_ImFontConfig` / `_ImGuiStyle_ImGuiStyle` are pre-existing in the vendored `libghostty-fat.a` and do not block either build.
 
 ### Project file layout
 
-- `project.yml` — xcodegen spec for `Cormac.xcodeproj`. Owns the application target, the helper tool, code-signing settings, Info.plist + entitlements paths.
-- `App/Cormac-Info.plist`, `App/Cormac.entitlements` — extracted from the inline plist that `make-app-bundle.sh` used to write at build time.
-- `Package.swift` — unchanged; still defines all library targets plus the `Cormac` / `CormacAgentHook` executable products. The Xcode app target uses the same `Sources/Cormac/` source tree as the SwiftPM target, so both build paths compile the same code (in different derived-data dirs).
+- `Cormac.xcodeproj/` — committed; edit via Xcode UI.
+- `App/Cormac-Info.plist`, `App/Cormac.entitlements` — extracted from the inline plist that `make-app-bundle.sh` used to write at build time. Entitlements enable the hardened-runtime exceptions Cormac actually needs (allow-jit / allow-unsigned-executable-memory for MLX, disable-library-validation for the vendored xcframework, etc.) and intentionally leave the App Sandbox **off** — terminal multiplexing isn't compatible with the default sandbox without a privileged helper.
+- `Package.swift` — defines every library target plus the `Cormac` / `CormacAgentHook` executable products. The Xcode app target uses the same `Sources/Cormac/` source tree as the SwiftPM target, so both build paths compile the same code (in different derived-data dirs).
+- `Scripts/build-mlx-metallib.sh` — works from both an Xcode build phase (writes into `Cormac.app/Contents/Resources/mlx.metallib`) and SwiftPM/CLI (writes into `.build/.../mlx.metallib`). Detects the env via `BUILD_DIR`.
+
+### Sharp edges that bit during the Xcode migration
+
+- `GhosttyKit.xcframework` wraps a static archive (`libghostty-fat.a`). It's link-only. Embedding a `.a` as a "framework" trips codesign with `code object is not signed at all`.
+- Anything dropped into `Contents/MacOS/` has to be a signed Mach-O. `mlx.metallib` lives in `Contents/Resources/` only; codesign rejects unsigned metallibs in `MacOS/`.
+- `Sources/CormacAgentHook/main.swift` was renamed to `CormacAgentHook.swift`. SwiftPM is happy either way, but Xcode treats `main.swift` as having implicit top-level code and refuses to compile alongside `@main`.
 
 ## CLI Flags (UI Screenshot Harness)
 
