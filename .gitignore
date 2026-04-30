@@ -8,3 +8,5 @@ DerivedData/
 .netrc
 Build/
 .claude/
+# xcodegen-generated; rebuild with Scripts/regenerate-xcodeproj.sh.
+Cormac.xcodeproj/

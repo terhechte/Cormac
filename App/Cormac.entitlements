@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <!--
+    Hardened-Runtime exceptions. Cormac hosts libghostty (a third-party
+    .xcframework) and MLX (which JITs Metal shaders), so the default
+    hardened-runtime defaults reject parts of the binary. The current
+    set is the minimum the app needs to run; tighten as features land.
+
+    Sandbox is intentionally OFF for now — terminal multiplexing means
+    spawning user shells, which is incompatible with the default
+    macOS app sandbox. App Store distribution will require either
+    moving terminal spawning behind a privileged helper or living
+    with Developer ID + notarization.
+  -->
+  <key>com.apple.security.cs.allow-jit</key>
+  <true/>
+  <key>com.apple.security.cs.allow-unsigned-executable-memory</key>
+  <true/>
+  <key>com.apple.security.cs.disable-library-validation</key>
+  <true/>
+  <key>com.apple.security.cs.allow-dyld-environment-variables</key>
+  <true/>
+  <key>com.apple.security.network.client</key>
+  <true/>
+  <key>com.apple.security.network.server</key>
+  <true/>
+  <key>com.apple.security.files.user-selected.read-write</key>
+  <true/>
+  <key>com.apple.security.automation.apple-events</key>
+  <true/>
+</dict>
+</plist>

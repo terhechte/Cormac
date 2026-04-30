@@ -14,15 +14,40 @@ Cormac is a macOS AppKit application that hosts `libghostty` to drive terminals,
 
 ## Build / Run
 
+There are two parallel build paths and they share `Package.swift` for libraries.
+
+### Xcode (preferred for development; required for SwiftUI previews)
+
 ```bash
-./Scripts/build-ghosttykit.sh   # only when the xcframework needs rebuilding
-swift build                     # build the executable
-swift run                       # run without bundling (no terminfo/shell-integration)
-./Scripts/make-app-bundle.sh    # produces Build/Cormac.app with Ghostty resources
+./Scripts/build-ghosttykit.sh         # only when the xcframework needs rebuilding
+./Scripts/regenerate-xcodeproj.sh     # one-time after editing project.yml
+open Cormac.xcodeproj
+# build / run / preview from Xcode
+```
+
+The `Cormac.app` and `CormacAgentHook` Xcode targets live in `project.yml` and depend on the libraries from the local `Package.swift` as a Swift Package. `ENABLE_DEBUG_DYLIB` is on for the app target so SwiftUI previews attach.
+
+`Cormac.xcodeproj/` is gitignored — only `project.yml` is committed. Re-run `Scripts/regenerate-xcodeproj.sh` after editing the spec.
+
+### Swift Package Manager (libraries + headless)
+
+```bash
+./Scripts/build-ghosttykit.sh
+swift build                           # builds the libraries + executable products
+swift test                            # runs CormacAITests / CormacVimBindingsTests
+./Scripts/make-app-bundle.sh          # produces Build/Cormac.app with Ghostty + mlx resources
 open Build/Cormac.app
 ```
 
+`make-app-bundle.sh` is the route that bundles `mlx.metallib` into the `.app` (the Xcode build doesn't yet — AI features won't work in an Xcode-built `.app` until that build phase is added). For non-AI work the Xcode build is fine.
+
 Link warnings about `_ImFontConfig_ImFontConfig` / `_ImGuiStyle_ImGuiStyle` are pre-existing in the vendored `libghostty-fat.a` and do not block the build.
+
+### Project file layout
+
+- `project.yml` — xcodegen spec for `Cormac.xcodeproj`. Owns the application target, the helper tool, code-signing settings, Info.plist + entitlements paths.
+- `App/Cormac-Info.plist`, `App/Cormac.entitlements` — extracted from the inline plist that `make-app-bundle.sh` used to write at build time.
+- `Package.swift` — unchanged; still defines all library targets plus the `Cormac` / `CormacAgentHook` executable products. The Xcode app target uses the same `Sources/Cormac/` source tree as the SwiftPM target, so both build paths compile the same code (in different derived-data dirs).
 
 ## CLI Flags (UI Screenshot Harness)
 
