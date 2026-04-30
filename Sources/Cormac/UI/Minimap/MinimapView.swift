@@ -1,4 +1,5 @@
 import AppKit
+import CormacACP
 import CormacDesignSystem
 import SwiftUI
 
@@ -536,4 +537,318 @@ private struct PaneLabel: View {
                 )
         }
     }
+}
+
+// MARK: - Previews
+
+/// Mock data builders for the SwiftUI previews. Kept inside the module
+/// so the previews render against types that are otherwise file- or
+/// internal-scoped.
+@MainActor
+enum MinimapPreviewMocks {
+    static func paneInfo(
+        title: String = "zsh",
+        isAlive: Bool = true,
+        digit: String? = nil,
+        isActivePane: Bool = false,
+        hasAgentAttention: Bool = false
+    ) -> MinimapTileData.PaneInfo {
+        MinimapTileData.PaneInfo(
+            title: title,
+            isAlive: isAlive,
+            digit: digit,
+            isActivePane: isActivePane,
+            hasAgentAttention: hasAgentAttention
+        )
+    }
+
+    /// A single-pane terminal tile.
+    static func singleTerminalTile(
+        title: String = "zsh ~/Developer/Cormac",
+        letter: String? = "a",
+        isActive: Bool = false,
+        isPending: Bool = false,
+        hasAgentAttention: Bool = false
+    ) -> MinimapTileData {
+        let pane = UUID()
+        return MinimapTileData(
+            entryID: UUID(),
+            index: 1,
+            letter: letter,
+            kind: .terminal,
+            splitTree: .leaf(pane),
+            panes: [pane: paneInfo(title: title, isActivePane: isActive)],
+            isActive: isActive,
+            isPending: isPending,
+            hasAgentAttention: hasAgentAttention
+        )
+    }
+
+    /// A horizontally-split terminal tile (two panes side by side), one
+    /// active. Useful for verifying digit badges and the divider line.
+    static func horizontalSplitTile(
+        letter: String = "b",
+        isActive: Bool = true
+    ) -> MinimapTileData {
+        let leftPane = UUID()
+        let rightPane = UUID()
+        return MinimapTileData(
+            entryID: UUID(),
+            index: 2,
+            letter: letter,
+            kind: .terminal,
+            splitTree: .split(axis: .horizontal, children: [
+                .init(tree: .leaf(leftPane), ratio: 0.5),
+                .init(tree: .leaf(rightPane), ratio: 0.5),
+            ]),
+            panes: [
+                leftPane: paneInfo(
+                    title: "npm run dev",
+                    digit: "1",
+                    isActivePane: true
+                ),
+                rightPane: paneInfo(
+                    title: "tail -f log",
+                    isAlive: false,
+                    digit: "2"
+                ),
+            ],
+            isActive: isActive,
+            isPending: false,
+            hasAgentAttention: false
+        )
+    }
+
+    /// A nested 1+2 split (one leaf on the left, two stacked panes on
+    /// the right) — the case that exercises the recursive renderer
+    /// most thoroughly.
+    static func nestedSplitTile(letter: String = "c") -> MinimapTileData {
+        let primary = UUID()
+        let topRight = UUID()
+        let bottomRight = UUID()
+        return MinimapTileData(
+            entryID: UUID(),
+            index: 3,
+            letter: letter,
+            kind: .terminal,
+            splitTree: .split(axis: .horizontal, children: [
+                .init(tree: .leaf(primary), ratio: 0.6),
+                .init(tree: .split(axis: .vertical, children: [
+                    .init(tree: .leaf(topRight), ratio: 0.5),
+                    .init(tree: .leaf(bottomRight), ratio: 0.5),
+                ]), ratio: 0.4),
+            ]),
+            panes: [
+                primary: paneInfo(title: "zig build run", isActivePane: false),
+                topRight: paneInfo(title: "rg ‑‑json todo", isAlive: false),
+                bottomRight: paneInfo(
+                    title: "deploy.sh",
+                    hasAgentAttention: true
+                ),
+            ],
+            isActive: false,
+            isPending: false,
+            hasAgentAttention: true
+        )
+    }
+
+    /// A non-terminal tile (file list / web view / etc).
+    static func nonTerminalTile(
+        kind: EntryKind,
+        title: String,
+        letter: String = "d"
+    ) -> MinimapTileData {
+        let pane = UUID()
+        return MinimapTileData(
+            entryID: UUID(),
+            index: 4,
+            letter: letter,
+            kind: kind,
+            splitTree: .leaf(pane),
+            panes: [pane: paneInfo(title: title, isActivePane: true)],
+            isActive: false,
+            isPending: false,
+            hasAgentAttention: false
+        )
+    }
+
+    /// A representative slice of tiles covering active / pending / dead
+    /// / multi-pane / non-terminal / agent-attention states.
+    static func diverseTiles() -> [MinimapTileData] {
+        [
+            singleTerminalTile(
+                title: "zsh ~/Developer/Cormac",
+                letter: "a",
+                isActive: true
+            ),
+            horizontalSplitTile(letter: "b", isActive: false),
+            nestedSplitTile(letter: "c"),
+            nonTerminalTile(
+                kind: .fileList(URL(fileURLWithPath: "/tmp")),
+                title: "safari-tab-usage",
+                letter: "d"
+            ),
+            nonTerminalTile(
+                kind: .codingAgent(.init(client: .init(
+                    name: "Claude",
+                    executablePath: "/usr/local/bin/claude"
+                ))),
+                title: "Claude · review",
+                letter: "e"
+            ),
+            singleTerminalTile(
+                title: "ssh deploy@prod",
+                letter: "f",
+                isPending: true
+            ),
+        ]
+    }
+
+    static func workspaceRow(
+        index: Int,
+        selector: String,
+        title: String,
+        path: String,
+        accent: NSColor,
+        tiles: [MinimapTileData],
+        isActive: Bool = false,
+        isSelected: Bool = false,
+        hasAgentAttention: Bool = false
+    ) -> WorkspaceMinimapRowData {
+        WorkspaceMinimapRowData(
+            workspaceID: UUID(),
+            index: index,
+            selector: selector,
+            title: title,
+            workingDirectory: path,
+            accentColor: accent,
+            tiles: tiles,
+            isActive: isActive,
+            isSelected: isSelected,
+            hasAgentAttention: hasAgentAttention
+        )
+    }
+
+    static func diverseRows() -> [WorkspaceMinimapRowData] {
+        [
+            workspaceRow(
+                index: 1,
+                selector: "1",
+                title: "Cormac",
+                path: "~/Developer/Cormac",
+                accent: .systemGreen,
+                tiles: diverseTiles(),
+                isActive: true,
+                isSelected: true
+            ),
+            workspaceRow(
+                index: 2,
+                selector: "2",
+                title: "ghostty",
+                path: "~/Developer/ghostty",
+                accent: .systemBlue,
+                tiles: [
+                    singleTerminalTile(title: "zig build", letter: "a"),
+                    horizontalSplitTile(letter: "b", isActive: false),
+                ],
+                isActive: false
+            ),
+            workspaceRow(
+                index: 3,
+                selector: "3",
+                title: "Workspace 3",
+                path: "—",
+                accent: .systemOrange,
+                tiles: [],
+                isActive: false
+            ),
+            workspaceRow(
+                index: 4,
+                selector: "4",
+                title: "Triage",
+                path: "~/Triage/incident-2026-04-29",
+                accent: .systemRed,
+                tiles: [
+                    singleTerminalTile(
+                        title: "claude review",
+                        letter: "a",
+                        hasAgentAttention: true
+                    ),
+                ],
+                isActive: false,
+                hasAgentAttention: true
+            ),
+        ]
+    }
+
+    static func makeContentModel(
+        tiles: [MinimapTileData] = MinimapPreviewMocks.diverseTiles()
+    ) -> MinimapContentModel {
+        let model = MinimapContentModel()
+        model.tiles = tiles
+        return model
+    }
+
+    static func makeWorkspaceContentModel(
+        rows: [WorkspaceMinimapRowData] = MinimapPreviewMocks.diverseRows()
+    ) -> WorkspaceMinimapContentModel {
+        let model = WorkspaceMinimapContentModel()
+        model.rows = rows
+        return model
+    }
+}
+
+#Preview("Single workspace · diverse tiles") {
+    MinimapContentView(model: MinimapPreviewMocks.makeContentModel())
+        .frame(width: 1200, height: 112)
+        .padding(20)
+        .background(Color.black)
+        .preferredColorScheme(.dark)
+}
+
+#Preview("Single workspace · single active tile") {
+    MinimapContentView(
+        model: MinimapPreviewMocks.makeContentModel(tiles: [
+            MinimapPreviewMocks.singleTerminalTile(
+                title: "zsh ~/Developer/Cormac",
+                letter: "a",
+                isActive: true
+            ),
+        ])
+    )
+    .frame(width: 320, height: 112)
+    .padding(20)
+    .background(Color.black)
+    .preferredColorScheme(.dark)
+}
+
+#Preview("Extended · multiple workspaces") {
+    WorkspaceMinimapContentView(
+        model: MinimapPreviewMocks.makeWorkspaceContentModel()
+    )
+    .frame(width: 920, height: 460)
+    .padding(20)
+    .background(Color.black)
+    .preferredColorScheme(.dark)
+}
+
+#Preview("Extended · single row") {
+    WorkspaceMinimapContentView(
+        model: MinimapPreviewMocks.makeWorkspaceContentModel(rows: [
+            MinimapPreviewMocks.workspaceRow(
+                index: 1,
+                selector: "1",
+                title: "Cormac",
+                path: "~/Developer/Cormac",
+                accent: .systemGreen,
+                tiles: MinimapPreviewMocks.diverseTiles(),
+                isActive: true,
+                isSelected: true
+            ),
+        ])
+    )
+    .frame(width: 920, height: 140)
+    .padding(20)
+    .background(Color.black)
+    .preferredColorScheme(.dark)
 }

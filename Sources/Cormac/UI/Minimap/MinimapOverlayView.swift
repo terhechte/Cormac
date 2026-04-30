@@ -453,3 +453,65 @@ final class MinimapHoverEdgeView: NSView {
     /// Don't swallow clicks — pass them through to whatever's underneath.
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
 }
+
+// MARK: - Previews
+
+/// SwiftUI bridge so the AppKit minimap shell (with shadow, border,
+/// translucent background) can be previewed against mock data. The
+/// representable owns the minimap view and feeds it tiles from
+/// `MinimapPreviewMocks` on first build.
+private struct MinimapOverlayBridge: NSViewRepresentable {
+    let tiles: [MinimapTileData]
+    var hasWorkspaceAttention: Bool = false
+
+    func makeNSView(context: Context) -> MinimapOverlayView {
+        let view = MinimapOverlayView()
+        view.update(tiles, hasWorkspaceAttention: hasWorkspaceAttention)
+        return view
+    }
+
+    func updateNSView(_ nsView: MinimapOverlayView, context: Context) {
+        nsView.update(tiles, hasWorkspaceAttention: hasWorkspaceAttention)
+    }
+}
+
+private struct WorkspaceMinimapOverlayBridge: NSViewRepresentable {
+    let rows: [WorkspaceMinimapRowData]
+
+    func makeNSView(context: Context) -> WorkspaceMinimapOverlayView {
+        let view = WorkspaceMinimapOverlayView()
+        view.update(rows)
+        return view
+    }
+
+    func updateNSView(_ nsView: WorkspaceMinimapOverlayView, context: Context) {
+        nsView.update(rows)
+    }
+}
+
+#Preview("Overlay shell · single workspace") {
+    MinimapOverlayBridge(tiles: MinimapPreviewMocks.diverseTiles())
+        .frame(width: 1200, height: 112)
+        .padding(40)
+        .background(Color(nsColor: CormacDesign.Color.appBackground))
+        .preferredColorScheme(.dark)
+}
+
+#Preview("Overlay shell · workspace attention") {
+    MinimapOverlayBridge(
+        tiles: MinimapPreviewMocks.diverseTiles(),
+        hasWorkspaceAttention: true
+    )
+    .frame(width: 1200, height: 112)
+    .padding(40)
+    .background(Color(nsColor: CormacDesign.Color.appBackground))
+    .preferredColorScheme(.dark)
+}
+
+#Preview("Overlay shell · extended (all workspaces)") {
+    WorkspaceMinimapOverlayBridge(rows: MinimapPreviewMocks.diverseRows())
+        .frame(width: 920, height: 460)
+        .padding(40)
+        .background(Color(nsColor: CormacDesign.Color.appBackground))
+        .preferredColorScheme(.dark)
+}
