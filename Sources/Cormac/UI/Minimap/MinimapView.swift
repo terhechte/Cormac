@@ -86,14 +86,15 @@ private struct WorkspaceMinimapRow: View {
     let onSelectWorkspace: () -> Void
     let onSelectEntry: (WorkspaceEntry.ID) -> Void
 
-    static let rowHeight: CGFloat = 96
+    static let rowHeight: CGFloat = 130
     private static let metadataWidth: CGFloat = 230
     private static let rowInset: CGFloat = 12
     private static let tileSpacing: CGFloat = 10
 
     var body: some View {
-        HStack(alignment: .center, spacing: 0) {
+        VStack(alignment: .leading, spacing: 0) {
             metadataColumn
+                .padding(.vertical, 8)
             tileColumn
         }
         .padding(.horizontal, Self.rowInset)
@@ -109,9 +110,9 @@ private struct WorkspaceMinimapRow: View {
     }
 
     private var metadataColumn: some View {
-        HStack(spacing: 11) {
+        HStack(alignment: .center, spacing: 11) {
             numberPill
-            VStack(alignment: .leading, spacing: 4) {
+//            VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 8) {
                     accentSwatch
                     Text(String.sanitizedForAppKit(data.title))
@@ -119,23 +120,23 @@ private struct WorkspaceMinimapRow: View {
                         .foregroundStyle(titleColor)
                         .lineLimit(1)
                         .truncationMode(.tail)
+                    Text(data.workingDirectory)
+                        .font(.system(size: 13, design: .monospaced))
+                        .foregroundStyle(pathColor)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
                 }
-                Text(data.workingDirectory)
-                    .font(.system(size: 11, design: .monospaced))
-                    .foregroundStyle(pathColor)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-            }
+//            }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .frame(width: Self.metadataWidth, alignment: .leading)
+//        .frame(width: Self.metadataWidth, alignment: .leading)
     }
 
     private var numberPill: some View {
         Text(data.selector ?? "")
             .font(.system(size: 11, weight: .bold, design: .monospaced))
             .foregroundStyle(numberColor)
-            .frame(width: 24, height: 24)
+            .frame(width: 18, height: 18)
             .background(
                 Circle()
                     .fill(Color.black.opacity(0.78))
@@ -165,8 +166,7 @@ private struct WorkspaceMinimapRow: View {
                         .onTapGesture { onSelectEntry(tile.entryID) }
                 }
             }
-            .padding(.leading, Self.rowInset)
-            .padding(.vertical, 10)
+            .padding(.bottom, 10)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
@@ -247,8 +247,8 @@ private struct MinimapTile: View {
     private static let tileCornerRadius: CGFloat = 8
     private static let tileHorizontalInset: CGFloat = 12
     private static let tileBottomInset: CGFloat = 9
-    private static let letterPillHeight: CGFloat = 20
-    private static let letterPillMinWidth: CGFloat = 26
+    private static let letterPillHeight: CGFloat = 28
+    private static let letterPillMinWidth: CGFloat = 28
     static let topOverhang: CGFloat = 10
 
     var body: some View {
@@ -309,15 +309,16 @@ private struct MinimapTile: View {
 
     private func letterPill(letter: String) -> some View {
         Text(letter)
-            .font(.system(size: 11, weight: .bold, design: .monospaced))
+            .font(.system(size: 13, weight: .bold, design: .monospaced))
+            .multilineTextAlignment(.center)
             .foregroundStyle(letterColor)
             .padding(.horizontal, 6)
             .frame(minWidth: Self.letterPillMinWidth, minHeight: Self.letterPillHeight)
             .background(
-                Capsule(style: .continuous)
+                Circle()
                     .fill(Color(nsColor: CormacDesign.Color.minimapLetterPillBackground))
                     .overlay(
-                        Capsule(style: .continuous)
+                        Circle()
                             .stroke(letterPillBorderColor, lineWidth: 1)
                     )
             )
