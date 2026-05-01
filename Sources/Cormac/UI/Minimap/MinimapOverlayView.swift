@@ -202,7 +202,7 @@ final class WorkspaceMinimapOverlayView: NSView {
     static let verticalInset: CGFloat = 12
     static let rowSpacing: CGFloat = 10
     static let minimumWidth: CGFloat = 620
-    static let rowHeight: CGFloat = 96
+    static let rowHeight: CGFloat = 130
     private static let rowMetadataWidth: CGFloat = 230
     private static let rowTileTargetWidth: CGFloat = 154
     private static let rowTileSpacing: CGFloat = 10

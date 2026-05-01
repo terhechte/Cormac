@@ -249,16 +249,22 @@ private struct MinimapTile: View {
     private static let tileBottomInset: CGFloat = 9
     private static let letterPillHeight: CGFloat = 28
     private static let letterPillMinWidth: CGFloat = 28
+    private static let iconPillSize: CGFloat = 25
     static let topOverhang: CGFloat = 10
+    static let bottomOverhang: CGFloat = 7
 
     var body: some View {
-        ZStack(alignment: .top) {
-            tileBody
-                .padding(.top, Self.topOverhang)
-            if let letter = data.letter {
-                letterPill(letter: letter)
+        tileBody
+            .padding(.top, Self.topOverhang)
+            .padding(.bottom, Self.bottomOverhang)
+            .overlay(alignment: .top) {
+                if let letter = data.letter {
+                    letterPill(letter: letter)
+                }
             }
-        }
+            .overlay(alignment: .bottom) {
+                iconPill
+            }
     }
 
     private var tileBody: some View {
@@ -323,6 +329,33 @@ private struct MinimapTile: View {
                     )
             )
             .shadow(color: .black.opacity(0.30), radius: 5)
+    }
+
+    private var iconPill: some View {
+        Image(systemName: kindIconName)
+            .font(.system(size: 11, weight: .semibold))
+            .foregroundStyle(letterColor)
+            .frame(width: Self.iconPillSize, height: Self.iconPillSize)
+            .background(
+                Circle()
+                    .fill(Color(nsColor: CormacDesign.Color.minimapLetterPillBackground))
+                    .overlay(
+                        Circle()
+                            .stroke(letterPillBorderColor, lineWidth: 1)
+                    )
+            )
+            .shadow(color: .black.opacity(0.30), radius: 5)
+    }
+
+    private var kindIconName: String {
+        switch data.kind {
+        case .terminal: return "terminal"
+        case .webView: return "globe"
+        case .image: return "photo"
+        case .fileList: return "list.bullet"
+        case .gitDiff: return "arrow.triangle.branch"
+        case .codingAgent: return "sparkles"
+        }
     }
 
     private var hasResolvedAttention: Bool {
@@ -514,7 +547,7 @@ private struct PaneLabel: View {
             return Color(nsColor: CormacDesign.Color.vimModeAccent)
         }
         if !info.isAlive {
-            return Color(nsColor: .tertiaryLabelColor)
+            return Color(nsColor: .secondaryLabelColor)
         }
         return Color(nsColor: CormacDesign.Color.minimapPaneIdleText)
     }
@@ -531,7 +564,7 @@ private struct PaneLabel: View {
     @ViewBuilder
     private var attentionOverlay: some View {
         if info.hasAgentAttention {
-            RoundedRectangle(cornerRadius: CormacDesign.Radius.small)
+            RoundedRectangle(cornerRadius: CormacDesign.Radius.control)
                 .stroke(
                     Color(nsColor: CormacDesign.Color.agentAttentionBorder),
                     lineWidth: CormacDesign.AgentAttention.paneBorderWidth
