@@ -81,6 +81,11 @@
 		F08E207AF10B015F5D3CAED2 /* NoWorkspacesEmptyStateView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D6618A8157CB0C0FB2969BBE /* NoWorkspacesEmptyStateView.swift */; };
 		F1E9FC66E436531407B8F270 /* CormacShellIntegration.swift in Sources */ = {isa = PBXBuildFile; fileRef = F98725B9064D198177D35DD7 /* CormacShellIntegration.swift */; };
 		F5949114AA1543F4D8242F0B /* ImageContent.swift in Sources */ = {isa = PBXBuildFile; fileRef = 24DCD9A59AB08578056200B1 /* ImageContent.swift */; };
+		9C54824BDDAFD1A599C57E62 /* AgentControlCenterController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4318BBB3B8A3E0A50C517D6A /* AgentControlCenterController.swift */; };
+		B5243DD4FFDCA41A7BC19B0F /* BookmarkHUDView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4824D4B20CE62143EB1E0A9B /* BookmarkHUDView.swift */; };
+		A1957E1161823471EB579F20 /* PaneBookmarkStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A27BFC9559CC8DE5496354C /* PaneBookmarkStore.swift */; };
+		6C330167A736DB43775F5237 /* ClipboardRing.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8C7911D5429CFE85E2909003 /* ClipboardRing.swift */; };
+		5C5488B0ABA00FB42F3F7684 /* ClipboardRingController.swift in Sources */ = {isa = PBXBuildFile; fileRef = D84E0896A506BA5345F091FD /* ClipboardRingController.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -164,6 +169,11 @@
 		F3F763F9E30A19644344D57B /* KeyRecorderView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeyRecorderView.swift; sourceTree = "<group>"; };
 		F495AB212065E25EA7111AAD /* Workspace.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Workspace.swift; sourceTree = "<group>"; };
 		F98725B9064D198177D35DD7 /* CormacShellIntegration.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CormacShellIntegration.swift; sourceTree = "<group>"; };
+		4318BBB3B8A3E0A50C517D6A /* AgentControlCenterController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgentControlCenterController.swift; sourceTree = "<group>"; };
+		4824D4B20CE62143EB1E0A9B /* BookmarkHUDView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BookmarkHUDView.swift; sourceTree = "<group>"; };
+		1A27BFC9559CC8DE5496354C /* PaneBookmarkStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PaneBookmarkStore.swift; sourceTree = "<group>"; };
+		8C7911D5429CFE85E2909003 /* ClipboardRing.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClipboardRing.swift; sourceTree = "<group>"; };
+		D84E0896A506BA5345F091FD /* ClipboardRingController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClipboardRingController.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -232,6 +242,9 @@
 				36D41493C855491C8D1B6A19 /* Strip */,
 				C5E9A92A57CC04AD346DDCFD /* TabBar */,
 				782F4B44C28B35420B4E39CF /* Workspace */,
+							DB2817B8B031349D93CE9764 /* AgentCenter */,
+				9EC7034F9192AE8B2E93BA7E /* Bookmarks */,
+				4BCE6F10F1835DBF99DE7BF9 /* ClipboardRing */,
 			);
 			path = UI;
 			sourceTree = "<group>";
@@ -488,6 +501,32 @@
 			path = Sources;
 			sourceTree = "<group>";
 		};
+		DB2817B8B031349D93CE9764 /* AgentCenter */ = {
+			isa = PBXGroup;
+			children = (
+				4318BBB3B8A3E0A50C517D6A /* AgentControlCenterController.swift */,
+			);
+			path = AgentCenter;
+			sourceTree = "<group>";
+		};
+		9EC7034F9192AE8B2E93BA7E /* Bookmarks */ = {
+			isa = PBXGroup;
+			children = (
+				4824D4B20CE62143EB1E0A9B /* BookmarkHUDView.swift */,
+				1A27BFC9559CC8DE5496354C /* PaneBookmarkStore.swift */,
+			);
+			path = Bookmarks;
+			sourceTree = "<group>";
+		};
+		4BCE6F10F1835DBF99DE7BF9 /* ClipboardRing */ = {
+			isa = PBXGroup;
+			children = (
+				8C7911D5429CFE85E2909003 /* ClipboardRing.swift */,
+				D84E0896A506BA5345F091FD /* ClipboardRingController.swift */,
+			);
+			path = ClipboardRing;
+			sourceTree = "<group>";
+		};
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
@@ -704,6 +743,11 @@
 				95CCCC3BFD03EFE1E46F67D0 /* WorkspaceTabBar.swift in Sources */,
 				7AF8380321F0FB1538B71324 /* WorkspaceWindow.swift in Sources */,
 				C6DAB3E5135995A529CDB07D /* WorkspaceWindowController.swift in Sources */,
+							9C54824BDDAFD1A599C57E62 /* AgentControlCenterController.swift in Sources */,
+				B5243DD4FFDCA41A7BC19B0F /* BookmarkHUDView.swift in Sources */,
+				A1957E1161823471EB579F20 /* PaneBookmarkStore.swift in Sources */,
+				6C330167A736DB43775F5237 /* ClipboardRing.swift in Sources */,
+				5C5488B0ABA00FB42F3F7684 /* ClipboardRingController.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

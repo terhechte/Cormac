@@ -47,6 +47,11 @@ enum ShortcutCommand: String, CaseIterable {
     case toggleMinimap
     case toggleWorkspaceMinimap
     case toggleMaximizeActiveEntry
+    case openAgentControlCenter
+    case openClipboardRing
+    case markScrollbackPosition
+    case nextScrollbackBookmark
+    case previousScrollbackBookmark
     case resetState
     case openRecentFolders
     case openSettings
@@ -127,6 +132,16 @@ enum ShortcutCommand: String, CaseIterable {
             return "Toggle Workspace Minimap"
         case .toggleMaximizeActiveEntry:
             return "Toggle Maximize Card"
+        case .openAgentControlCenter:
+            return "Agent Control Center"
+        case .openClipboardRing:
+            return "Clipboard History"
+        case .markScrollbackPosition:
+            return "Mark Scrollback Position"
+        case .nextScrollbackBookmark:
+            return "Next Scrollback Bookmark"
+        case .previousScrollbackBookmark:
+            return "Previous Scrollback Bookmark"
         case .resetState:
             return "Reset Workspaces…"
         case .openRecentFolders:
@@ -162,7 +177,7 @@ enum ShortcutCommand: String, CaseIterable {
              .splitPaneHorizontal,
              .closeActivePane:
             return .split
-        case .toggleQuickTerminal, .toggleCommandPalette, .toggleWorkspaceSearch, .composeTerminalCommand, .toggleMinimap, .toggleWorkspaceMinimap, .toggleMaximizeActiveEntry:
+        case .toggleQuickTerminal, .toggleCommandPalette, .toggleWorkspaceSearch, .composeTerminalCommand, .toggleMinimap, .toggleWorkspaceMinimap, .toggleMaximizeActiveEntry, .openAgentControlCenter, .openClipboardRing, .markScrollbackPosition, .nextScrollbackBookmark, .previousScrollbackBookmark:
             return .view
         case .openSettings:
             return .app
@@ -335,6 +350,11 @@ final class ShortcutManager {
         .toggleMinimap: ShortcutBinding(keyEquivalent: ".", modifiers: [.command]),
         .toggleWorkspaceMinimap: ShortcutBinding(keyEquivalent: ".", modifiers: [.command, .shift]),
         .toggleMaximizeActiveEntry: ShortcutBinding(keyEquivalent: " ", modifiers: [.control]),
+        .openAgentControlCenter: ShortcutBinding(keyEquivalent: "a", modifiers: [.command, .shift]),
+        .openClipboardRing: ShortcutBinding(keyEquivalent: "v", modifiers: [.command, .shift]),
+        .markScrollbackPosition: ShortcutBinding(keyEquivalent: "b", modifiers: [.command, .control]),
+        .nextScrollbackBookmark: ShortcutBinding(keyEquivalent: "]", modifiers: [.command, .option]),
+        .previousScrollbackBookmark: ShortcutBinding(keyEquivalent: "[", modifiers: [.command, .option]),
         .resetState: ShortcutBinding(keyEquivalent: "", modifiers: []),
         .openRecentFolders: ShortcutBinding(keyEquivalent: "r", modifiers: [.command]),
         .openSettings: ShortcutBinding(keyEquivalent: ",", modifiers: [.command]),

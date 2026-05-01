@@ -293,7 +293,8 @@ final class WorkspaceSearchController: NSObject {
         webViewSnapshotProvider: ((SearchScope) async -> [WorkspaceWindowController.WebViewContentSnapshot])? = nil,
         onActivateTerminal: ((Workspace.ID, WorkspaceEntry.ID, PaneID) -> Void)? = nil,
         onActivateWebView: ((Workspace.ID, WorkspaceEntry.ID, PaneID, String?) -> Void)? = nil,
-        workspaceTitleLookup: ((Workspace.ID) -> String?)? = nil
+        workspaceTitleLookup: ((Workspace.ID) -> String?)? = nil,
+        onResumeSession: ((Conversation) -> Void)? = nil
     ) {
         guard let host else { return }
         viewModel.bind(
@@ -302,7 +303,8 @@ final class WorkspaceSearchController: NSObject {
             webViewSnapshotProvider: webViewSnapshotProvider,
             onActivateTerminal: onActivateTerminal,
             onActivateWebView: onActivateWebView,
-            workspaceTitleLookup: workspaceTitleLookup
+            workspaceTitleLookup: workspaceTitleLookup,
+            onResumeSession: onResumeSession
         )
 
         activeHost = host

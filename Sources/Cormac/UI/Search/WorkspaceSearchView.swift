@@ -38,6 +38,7 @@ final class WorkspaceSearchViewModel {
     @ObservationIgnored var onActivateTerminal: ((Workspace.ID, WorkspaceEntry.ID, PaneID) -> Void)?
     @ObservationIgnored var onActivateWebView: ((Workspace.ID, WorkspaceEntry.ID, PaneID, String?) -> Void)?
     @ObservationIgnored var workspaceTitleLookup: ((Workspace.ID) -> String?)?
+    @ObservationIgnored var onResumeSession: ((Conversation) -> Void)?
     @ObservationIgnored var onDismiss: (() -> Void)?
     /// Token bumped on each `show()` / scope change — async web-view
     /// reads check this before writing back, so late responses from a
@@ -50,7 +51,8 @@ final class WorkspaceSearchViewModel {
         webViewSnapshotProvider: ((SearchScope) async -> [WorkspaceWindowController.WebViewContentSnapshot])?,
         onActivateTerminal: ((Workspace.ID, WorkspaceEntry.ID, PaneID) -> Void)?,
         onActivateWebView: ((Workspace.ID, WorkspaceEntry.ID, PaneID, String?) -> Void)?,
-        workspaceTitleLookup: ((Workspace.ID) -> String?)?
+        workspaceTitleLookup: ((Workspace.ID) -> String?)?,
+        onResumeSession: ((Conversation) -> Void)?
     ) {
         self.workspace = workspace
         workspaceURL = workspace?.rootFolder
@@ -59,6 +61,7 @@ final class WorkspaceSearchViewModel {
         self.onActivateTerminal = onActivateTerminal
         self.onActivateWebView = onActivateWebView
         self.workspaceTitleLookup = workspaceTitleLookup
+        self.onResumeSession = onResumeSession
 
         scope = .thisWorkspace
         sources = SearchSources()
@@ -79,10 +82,35 @@ final class WorkspaceSearchViewModel {
         onActivateTerminal = nil
         onActivateWebView = nil
         workspaceTitleLookup = nil
+        onResumeSession = nil
         sessions = []
         terminalSnapshots = []
         webViewSnapshots = []
         results = []
+    }
+
+    /// Triggered by the right-click context menu on a session row.
+    /// Dismisses the modal first so the spawned terminal can take focus.
+    func resumeSession(_ conversation: Conversation) {
+        let resume = onResumeSession
+        let dismiss = onDismiss
+        dismiss?()
+        resume?(conversation)
+    }
+
+    /// Reveal in Finder — same as the default Enter behavior on a
+    /// session row, exposed as a context-menu item for discoverability.
+    func revealSession(_ match: SearchMatch) {
+        onDismiss?()
+        NSWorkspace.shared.activateFileViewerSelecting([match.conversation.sourcePath])
+    }
+
+    /// Open the source JSONL in the user's default app — also already
+    /// the secondary action (⌘↵), exposed in the context menu for users
+    /// who don't know the chord.
+    func openSessionFile(_ match: SearchMatch) {
+        onDismiss?()
+        NSWorkspace.shared.open(match.conversation.sourcePath)
     }
 
     func setScope(_ newScope: SearchScope) {
@@ -511,7 +539,29 @@ struct WorkspaceSearchView: View {
         switch row {
         case .header(let title):
             WorkspaceSearchGroupHeader(title: title)
-        case .session, .terminal, .webview:
+        case .session(let match):
+            WorkspaceSearchResultRow(row: row, isSelected: index == model.selection)
+                .contentShape(Rectangle())
+                .onTapGesture(count: 2) {
+                    model.selection = index
+                    model.runSelected()
+                }
+                .onTapGesture {
+                    model.selection = index
+                    model.updateKeyHint()
+                }
+                .contextMenu {
+                    Button("Resume in new terminal pane") {
+                        model.resumeSession(match.conversation)
+                    }
+                    Button("Reveal in Finder") {
+                        model.revealSession(match)
+                    }
+                    Button("Open Session File") {
+                        model.openSessionFile(match)
+                    }
+                }
+        case .terminal, .webview:
             WorkspaceSearchResultRow(row: row, isSelected: index == model.selection)
                 .contentShape(Rectangle())
                 .onTapGesture(count: 2) {

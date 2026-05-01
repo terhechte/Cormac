@@ -291,6 +291,18 @@ final class AgentAttentionCenter: NSObject, UNUserNotificationCenterDelegate {
         }
     }
 
+    /// Currently-pending events, oldest first. Used by the agent control
+    /// center modal to render the "needs attention" list.
+    func pendingEvents() -> [AgentAttentionEvent] {
+        activeEventsByID.values.sorted { $0.createdAt < $1.createdAt }
+    }
+
+    /// Look up a pending event by id. Used when the modal needs to act on
+    /// an event but state may have shifted since the snapshot was taken.
+    func pendingEvent(id: String) -> AgentAttentionEvent? {
+        activeEventsByID[id] ?? eventsByID[id]
+    }
+
     func entryState(workspaceID: Workspace.ID, entryID: WorkspaceEntry.ID) -> AgentEntryAttentionState {
         var state = AgentEntryAttentionState()
         for event in activeEventsByID.values {
@@ -452,7 +464,7 @@ final class AgentAttentionCenter: NSObject, UNUserNotificationCenterDelegate {
     }
 }
 
-private extension AgentAttentionEvent {
+extension AgentAttentionEvent {
     var isActionable: Bool {
         !(actions ?? []).isEmpty || allowsTextResponse == true || responseFilePath != nil
     }

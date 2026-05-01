@@ -6,6 +6,7 @@ import CormacGitDiff
 import CormacVimBindings
 import Foundation
 import GhosttyKit
+import GridLinked
 import SwiftUI
 
 @MainActor
@@ -76,6 +77,13 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
     private weak var workspaceMinimapPreviousResponder: NSResponder?
 
     let overlayHost = WorkspaceOverlayHost()
+
+    /// Lazily-installed transient HUD that surfaces scrollback-bookmark
+    /// captures and step-prev/next previews. Lives in the workspace
+    /// viewport above the strip but below the overlay host so ⌘K/⌘F still
+    /// take precedence.
+    private lazy var bookmarkHUDView = BookmarkHUDView()
+    private var bookmarkHUDInstalled = false
 
     /// Non-nil while ⌃Space is engaged — the active entry is drawn into
     /// this overlay full-viewport, chrome-less. Pane content views are
@@ -246,6 +254,147 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
         } else {
             enterMaximized()
         }
+    }
+
+    /// Capture the active terminal pane's current screen + scrollback as
+    /// a transient bookmark and surface a brief HUD confirming the save.
+    /// No-op (with a beep) when the active pane isn't a terminal.
+    func markScrollbackPosition() {
+        guard let pair = activeTerminalPaneAndID() else {
+            NSSound.beep()
+            return
+        }
+        guard let text = pair.terminal.surfaceView.readFullScreenText(), !text.isEmpty else {
+            NSSound.beep()
+            return
+        }
+        let bookmark = PaneBookmarkStore.shared.record(paneID: pair.paneID, fullText: text)
+        let total = PaneBookmarkStore.shared.bookmarks(for: pair.paneID).count
+        showBookmarkHUD(
+            title: "Bookmark saved",
+            counter: "\(total)/\(total)",
+            meta: bookmark.label,
+            text: bookmark.text
+        )
+    }
+
+    /// Step through the active pane's bookmark list. `delta` is +1 for
+    /// next, -1 for previous; the cursor wraps at both ends. Beeps when
+    /// the active pane has no bookmarks yet.
+    func stepScrollbackBookmark(by delta: Int) {
+        guard let pair = activeTerminalPaneAndID() else {
+            NSSound.beep()
+            return
+        }
+        guard let step = PaneBookmarkStore.shared.step(paneID: pair.paneID, by: delta) else {
+            NSSound.beep()
+            return
+        }
+        showBookmarkHUD(
+            title: step.bookmark.label,
+            counter: "\(step.index + 1)/\(step.total)",
+            meta: Self.bookmarkRelativeTime(step.bookmark.capturedAt),
+            text: step.bookmark.text
+        )
+    }
+
+    /// Insert `text` into the currently-focused terminal pane. Used by
+    /// the clipboard ring modal to "paste" the picked entry. No-op (with
+    /// a beep) when the active pane isn't a terminal.
+    func pasteIntoActivePane(_ text: String) {
+        guard let terminal = activeTerminalContent() else {
+            NSSound.beep()
+            return
+        }
+        terminal.focusThenInsertText(text)
+    }
+
+    /// Spawn a new terminal entry rooted at the conversation's recorded
+    /// workspace (or a sensible fallback) and pre-fill the surface with
+    /// the appropriate `<provider> resume` command. The user is expected
+    /// to review and press Return — we don't auto-submit so a stale
+    /// session id can't kick off the wrong agent silently.
+    func resumeAgentSession(_ conversation: Conversation) {
+        var configuration = GhosttySurfaceConfiguration()
+        let cwd: URL = {
+            if let workspace = conversation.workspace, FileManager.default.fileExists(atPath: workspace.path) {
+                return workspace
+            }
+            if let workspace, let folder = workspace.rootFolder {
+                return folder
+            }
+            return URL(fileURLWithPath: FileManager.default.currentDirectoryPath, isDirectory: true)
+        }()
+        configuration.workingDirectory = cwd.path
+        configuration.initialInput = Self.resumeCommandForProvider(
+            conversation.provider,
+            sessionID: conversation.externalID
+        )
+
+        insertNewTerminalEntry(position: .afterActive, inheritedConfiguration: configuration)
+    }
+
+    private static func resumeCommandForProvider(_ provider: Provider, sessionID: String?) -> String {
+        switch provider {
+        case .claudeCode:
+            if let id = sessionID, !id.isEmpty {
+                return "claude --resume \(id) "
+            }
+            return "claude --continue "
+        case .codex:
+            if let id = sessionID, !id.isEmpty {
+                return "codex resume \(id) "
+            }
+            return "codex resume "
+        case .openCode:
+            if let id = sessionID, !id.isEmpty {
+                return "opencode resume \(id) "
+            }
+            return "opencode resume "
+        case .piAgent:
+            if let id = sessionID, !id.isEmpty {
+                return "pi resume \(id) "
+            }
+            return "pi resume "
+        }
+    }
+
+    private func activeTerminalPaneAndID() -> (terminal: TerminalContent, paneID: PaneID)? {
+        guard let workspace,
+              let entryID = workspace.activeEntryID,
+              let entry = workspace.entry(with: entryID) else { return nil }
+        let paneID = workspace.activePaneID.flatMap { entry.splitTree.contains($0) ? $0 : nil }
+            ?? entry.splitTree.firstPaneID
+        guard let terminal = paneContentsByWorkspace[workspace.id]?[paneID] as? TerminalContent else {
+            return nil
+        }
+        return (terminal, paneID)
+    }
+
+    private func showBookmarkHUD(
+        title: String,
+        counter: String?,
+        meta: String,
+        text: String
+    ) {
+        installBookmarkHUDIfNeeded()
+        bookmarkHUDView.show(title: title, counter: counter, meta: meta, text: text)
+    }
+
+    private func installBookmarkHUDIfNeeded() {
+        guard !bookmarkHUDInstalled else { return }
+        bookmarkHUDInstalled = true
+        rootContentView.addSubview(bookmarkHUDView, positioned: .below, relativeTo: overlayHost)
+        NSLayoutConstraint.activate([
+            bookmarkHUDView.centerXAnchor.constraint(equalTo: workspaceViewport.centerXAnchor),
+            bookmarkHUDView.topAnchor.constraint(equalTo: workspaceViewport.topAnchor, constant: 24),
+        ])
+    }
+
+    private static func bookmarkRelativeTime(_ date: Date) -> String {
+        let formatter = RelativeDateTimeFormatter()
+        formatter.unitsStyle = .abbreviated
+        return formatter.localizedString(for: date, relativeTo: Date())
     }
 
     /// Force-present the composer with a stub configuration. Used only by
@@ -3258,6 +3407,10 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
         var paneContents = paneContentsByWorkspace[workspaceID] ?? [:]
         let removed = paneContents.removeValue(forKey: paneID)
         paneContentsByWorkspace[workspaceID] = paneContents
+        // Drop any captured scrollback bookmarks for the pane that's
+        // going away — they're identified by paneID and would otherwise
+        // leak across pane recycles in the same process.
+        PaneBookmarkStore.shared.clear(paneID: paneID)
         return removed
     }
 

@@ -244,9 +244,11 @@ final class GhosttySurfaceView: NSView {
 
         guard let cString = text.text else { return }
 
+        let value = String(cString: cString)
         let pasteboard = NSPasteboard.general
         pasteboard.clearContents()
-        pasteboard.setString(String(cString: cString), forType: .string)
+        pasteboard.setString(value, forType: .string)
+        ClipboardRing.shared.record(value)
     }
 
     /// Snapshot the full on-screen buffer (viewport + scrollback) as ANSI-stripped

@@ -584,6 +584,12 @@ final class GhosttyRuntime {
 
         pasteboard.clearContents()
         pasteboard.setString(stringValue, forType: .string)
+
+        // Cormac-side clipboard ring: only record writes to the standard
+        // pasteboard (selection clipboard would record every mouse drag).
+        if location == GHOSTTY_CLIPBOARD_STANDARD {
+            clipboardRingRecordFromAnyContext(stringValue)
+        }
     }
 
     fileprivate nonisolated static func closeSurface(_ userdata: UnsafeMutableRawPointer?, processAlive: Bool) {

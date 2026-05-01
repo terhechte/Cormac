@@ -20,6 +20,8 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate
     private let shortcutManager = ShortcutManager()
     private let commandPalette = CommandPaletteController()
     private let workspaceSearch = WorkspaceSearchController()
+    private let agentControlCenter = AgentControlCenterController()
+    private let clipboardRing = ClipboardRingController()
     private let statePersistence: WorkspaceStatePersistence
     private let options: CormacLaunchOptions
     /// False when `--state` was supplied: we treat that file as a read-only
@@ -461,6 +463,38 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate
             action: #selector(handleShortcutMenuItem(_:))
         ))
 
+        viewMenu.addItem(.separator())
+
+        viewMenu.addItem(shortcutManager.menuItem(
+            for: .openAgentControlCenter,
+            target: self,
+            action: #selector(handleShortcutMenuItem(_:))
+        ))
+
+        viewMenu.addItem(shortcutManager.menuItem(
+            for: .openClipboardRing,
+            target: self,
+            action: #selector(handleShortcutMenuItem(_:))
+        ))
+
+        viewMenu.addItem(shortcutManager.menuItem(
+            for: .markScrollbackPosition,
+            target: self,
+            action: #selector(handleShortcutMenuItem(_:))
+        ))
+
+        viewMenu.addItem(shortcutManager.menuItem(
+            for: .nextScrollbackBookmark,
+            target: self,
+            action: #selector(handleShortcutMenuItem(_:))
+        ))
+
+        viewMenu.addItem(shortcutManager.menuItem(
+            for: .previousScrollbackBookmark,
+            target: self,
+            action: #selector(handleShortcutMenuItem(_:))
+        ))
+
         let navigateMenuItem = NSMenuItem()
         mainMenu.addItem(navigateMenuItem)
         let navigateMenu = NSMenu(title: "Navigate")
@@ -663,6 +697,25 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate
         )
     }
 
+    private func showAgentControlCenter() {
+        guard let controller = activeController() else { return }
+        agentControlCenter.show(in: controller.overlayHost) { [weak self] event in
+            self?.focusAgentAttentionEvent(event)
+        }
+    }
+
+    private func showClipboardRing() {
+        guard let controller = activeController() else { return }
+        clipboardRing.show(in: controller.overlayHost) { [weak controller] entry in
+            // Push the chosen text to the system pasteboard so the
+            // surface's existing paste path can pick it up cleanly.
+            let pasteboard = NSPasteboard.general
+            pasteboard.clearContents()
+            pasteboard.setString(entry.text, forType: .string)
+            controller?.pasteIntoActivePane(entry.text)
+        }
+    }
+
     private func showWorkspaceSearch() {
         let controller = activeController()
         workspaceSearch.show(
@@ -698,6 +751,9 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate
             },
             workspaceTitleLookup: { [weak controller] workspaceID in
                 controller?.workspaceTitle(for: workspaceID)
+            },
+            onResumeSession: { [weak controller] conversation in
+                controller?.resumeAgentSession(conversation)
             }
         )
     }
@@ -778,6 +834,16 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate
             activeController()?.toggleWorkspaceMinimap()
         case .toggleMaximizeActiveEntry:
             activeController()?.toggleMaximizeActiveEntry()
+        case .openAgentControlCenter:
+            showAgentControlCenter()
+        case .openClipboardRing:
+            showClipboardRing()
+        case .markScrollbackPosition:
+            activeController()?.markScrollbackPosition()
+        case .nextScrollbackBookmark:
+            activeController()?.stepScrollbackBookmark(by: 1)
+        case .previousScrollbackBookmark:
+            activeController()?.stepScrollbackBookmark(by: -1)
         case .resetState:
             activeController()?.resetState(nil)
         case .openRecentFolders:
