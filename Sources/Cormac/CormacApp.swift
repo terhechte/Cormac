@@ -165,6 +165,8 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate
             }
         case AppPreferences.Key.cliAgentNotificationHooksEnabled.rawValue:
             AgentHookBridge.shared.handleEnabledPreferenceChange()
+        case AppPreferences.Key.cliAgentNotificationHooksAutoInstall.rawValue:
+            AgentHookBridge.shared.handleAutoInstallPreferenceChange()
         default:
             break
         }

@@ -97,11 +97,11 @@ struct CormacAgentHook {
         ].compactMap { $0?.nilIfEmpty }.first ?? "Waiting for input."
         let eventID = UUID().uuidString
         let mode = responseMode(eventName: eventName, kind: kind, toolName: toolName)
-        let responseURL = mode == nil
-            ? nil
-            : supportURL()
+        let responseURL = responseModeBlocks(mode)
+            ? supportURL()
                 .appendingPathComponent("responses", isDirectory: true)
                 .appendingPathComponent("\(eventID).json")
+            : nil
 
         let event: [String: Any] = compactDictionary([
             "id": eventID,
@@ -152,6 +152,9 @@ struct CormacAgentHook {
         guard cliNotificationHooksEnabled() else {
             return
         }
+        guard autoInstallEnabled() else {
+            return
+        }
         let agent = rawAgent.lowercased()
         switch agent {
         case "claude":
@@ -185,20 +188,6 @@ struct CormacAgentHook {
         var hooks = settings["hooks"] as? [String: Any] ?? [:]
 
         upsertHook(
-            event: "PermissionRequest",
-            matcher: "*",
-            agent: "claude",
-            commandEvent: "PermissionRequest",
-            hooks: &hooks
-        )
-        upsertHook(
-            event: "PermissionDenied",
-            matcher: "*",
-            agent: "claude",
-            commandEvent: "PermissionDenied",
-            hooks: &hooks
-        )
-        upsertHook(
             event: "PreToolUse",
             matcher: "AskUserQuestion|ExitPlanMode",
             agent: "claude",
@@ -207,16 +196,9 @@ struct CormacAgentHook {
         )
         upsertHook(
             event: "Notification",
-            matcher: "permission_prompt|elicitation_dialog|idle_prompt",
+            matcher: nil,
             agent: "claude",
             commandEvent: "Notification",
-            hooks: &hooks
-        )
-        upsertHook(
-            event: "Elicitation",
-            matcher: "*",
-            agent: "claude",
-            commandEvent: "Elicitation",
             hooks: &hooks
         )
         upsertHook(
@@ -406,20 +388,39 @@ struct CormacAgentHook {
         question["multiSelect"] as? Bool == true
     }
 
+    /// Controls what kind of decision flow the helper participates in.
+    /// `nil` means the helper doesn't block on a response file (the event
+    /// is informational only — Cormac may still surface a floating window
+    /// via a non-decision-bearing action). `notification` is the
+    /// informational variant for Claude Code's Notification hook, where
+    /// the actual permission decision happens inside Claude's TUI.
     private static func responseMode(eventName: String, kind: String, toolName: String?) -> String? {
         switch eventName {
         case "PermissionRequest":
             return "permission"
         case "Stop" where kind == "question":
             return "continuation"
-        case "Elicitation":
-            return "elicitation"
+        case "Notification" where kind == "permission" || kind == "question" || kind == "idle":
+            return "notification"
         case "PreToolUse" where toolName == "AskUserQuestion":
             return "askUserQuestion"
         case "PreToolUse" where toolName == "ExitPlanMode":
             return "exitPlanMode"
         default:
             return nil
+        }
+    }
+
+    /// Whether this response mode requires a file-based response from
+    /// Cormac. Non-blocking modes (today: `notification`) still surface a
+    /// Cormac action button for UX, but the helper doesn't poll for a
+    /// reply — Claude's own TUI handles the decision.
+    private static func responseModeBlocks(_ mode: String?) -> Bool {
+        switch mode {
+        case "permission", "continuation", "askUserQuestion", "exitPlanMode":
+            return true
+        default:
+            return false
         }
     }
 
@@ -455,11 +456,13 @@ struct CormacAgentHook {
                 ["id": "allow", "label": "Approve", "style": "primary"],
                 ["id": "deny", "label": "Revise", "style": "destructive"],
             ]
-        case "elicitation":
+        case "notification":
+            // Claude's TUI owns the actual decision for Notification hooks
+            // (the hook output schema can't approve/deny a tool call). We
+            // surface a single dismiss action so the floating window has
+            // something to close it with.
             return [
-                ["id": "accept", "label": "Accept", "style": "primary"],
-                ["id": "decline", "label": "Decline", "style": "destructive"],
-                ["id": "cancel", "label": "Cancel", "style": "secondary"],
+                ["id": "dismiss", "label": "Got it", "style": "primary"],
             ]
         default:
             return nil
@@ -473,7 +476,7 @@ struct CormacAgentHook {
         toolInput: [String: Any]
     ) -> Bool? {
         switch responseMode(eventName: eventName, kind: kind, toolName: toolName) {
-        case "continuation", "elicitation", "exitPlanMode":
+        case "continuation", "exitPlanMode":
             return true
         case "askUserQuestion":
             guard let question = firstQuestion(in: toolInput),
@@ -494,8 +497,6 @@ struct CormacAgentHook {
             return "Answer:"
         case "exitPlanMode":
             return "Revision request:"
-        case "elicitation":
-            return "Response:"
         default:
             return nil
         }
@@ -535,8 +536,6 @@ struct CormacAgentHook {
             return askUserQuestionOutput(actionID: actionID, text: text, payload: payload)
         case "exitPlanMode":
             return exitPlanModeOutput(actionID: actionID, text: text, payload: payload)
-        case "elicitation":
-            return elicitationOutput(actionID: actionID, text: text, payload: payload)
         default:
             return nil
         }
@@ -607,32 +606,6 @@ struct CormacAgentHook {
             hookOutput["permissionDecisionReason"] = "Revise the plan before continuing."
         }
         return jsonString(["hookSpecificOutput": hookOutput])
-    }
-
-    private static func elicitationOutput(actionID: String, text: String?, payload: [String: Any]) -> String? {
-        let contentKey = firstRequestedSchemaStringKey(in: payload) ?? "response"
-        let content: [String: Any] = text.map { [contentKey: $0] } ?? [:]
-        return jsonString([
-            "hookSpecificOutput": [
-                "hookEventName": "Elicitation",
-                "action": actionID,
-                "content": content,
-            ],
-        ])
-    }
-
-    private static func firstRequestedSchemaStringKey(in payload: [String: Any]) -> String? {
-        guard let schema = payload["requested_schema"] as? [String: Any],
-              let properties = schema["properties"] as? [String: Any] else {
-            return nil
-        }
-        for (key, value) in properties {
-            guard let field = value as? [String: Any] else { continue }
-            if (field["type"] as? String) == "string" {
-                return key
-            }
-        }
-        return properties.keys.sorted().first
     }
 
     private static func prettyJSONString(_ object: [String: Any]) -> String? {
@@ -842,6 +815,19 @@ struct CormacAgentHook {
             return !["0", "false", "no", "off"].contains(raw)
         }
         return true
+    }
+
+    /// Whether the user has opted in to Cormac modifying their global
+    /// Claude/Codex config files. Gates the `--install` path even when
+    /// the master toggle is on. Defaults to `false` if unset.
+    private static func autoInstallEnabled() -> Bool {
+        let stateURL = supportURL().appendingPathComponent("state.json")
+        if let data = try? Data(contentsOf: stateURL),
+           let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+           let enabled = object["cliAgentNotificationHooksAutoInstall"] as? Bool {
+            return enabled
+        }
+        return false
     }
 
     private static func supportURL() -> URL {

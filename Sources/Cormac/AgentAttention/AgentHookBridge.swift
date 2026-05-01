@@ -51,19 +51,60 @@ final class AgentHookBridge: @unchecked Sendable {
 
     func synchronizeEnabledState() {
         let enabled = AppPreferences.cliAgentNotificationHooksEnabled()
+        let autoInstall = AppPreferences.cliAgentNotificationHooksAutoInstall()
         do {
             try FileManager.default.createDirectory(at: supportURL, withIntermediateDirectories: true)
             let payload: [String: Any] = [
                 "cliAgentNotificationHooksEnabled": enabled,
+                "cliAgentNotificationHooksAutoInstall": autoInstall,
             ]
             let data = try JSONSerialization.data(withJSONObject: payload, options: [.prettyPrinted, .sortedKeys])
             try data.write(to: stateURL, options: .atomic)
         } catch {}
     }
 
+    /// Install the Claude/Codex hook entries directly via the helper.
+    /// Idempotent — the helper's upsert collapses repeats. Called on app
+    /// launch and whenever a relevant preference flips on, so we don't
+    /// depend on the wrapper trampoline (PATH order, shell aliases,
+    /// `path_helper` rewriting `$PATH`) to wire things up. Gated on
+    /// BOTH the master enable toggle and the auto-install opt-in —
+    /// modifying user-global config is invasive enough that the user
+    /// has to explicitly opt in.
+    func installEnabledHooks() {
+        guard AppPreferences.cliAgentNotificationHooksEnabled() else { return }
+        guard AppPreferences.cliAgentNotificationHooksAutoInstall() else { return }
+        guard let helperURL else { return }
+        synchronizeEnabledState()
+        for agent in ["claude", "codex"] {
+            let process = Process()
+            process.executableURL = helperURL
+            process.arguments = ["--install", agent]
+            do {
+                try process.run()
+                process.waitUntilExit()
+            } catch {}
+        }
+    }
+
     func handleEnabledPreferenceChange() {
         synchronizeEnabledState()
-        if !AppPreferences.cliAgentNotificationHooksEnabled() {
+        if AppPreferences.cliAgentNotificationHooksEnabled() {
+            installEnabledHooks()
+        } else {
+            removeInstalledHooks()
+        }
+    }
+
+    /// React to the auto-install opt-in flipping. Turning it on installs
+    /// the hooks immediately (assuming the master toggle is also on).
+    /// Turning it off uninstalls them — keeping the user's global config
+    /// clean if they decide they don't want Cormac touching it anymore.
+    func handleAutoInstallPreferenceChange() {
+        synchronizeEnabledState()
+        if AppPreferences.cliAgentNotificationHooksAutoInstall() {
+            installEnabledHooks()
+        } else {
             removeInstalledHooks()
         }
     }

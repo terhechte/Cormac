@@ -140,11 +140,58 @@ final class AgentAttentionCenter: NSObject, UNUserNotificationCenterDelegate {
 
     func start() {
         AgentHookBridge.shared.synchronizeEnabledState()
+        AgentHookBridge.shared.installEnabledHooks()
         if Self.canUseUserNotifications {
             UNUserNotificationCenter.current().delegate = self
-            UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in }
+            UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .badge, .sound]) { _, _ in }
         }
         startWatchingHookInbox()
+        installBecomeActiveDrain()
+    }
+
+    /// Surface authorization status for system banners — used by the
+    /// settings panel so the user knows whether banners will actually
+    /// show.
+    enum NotificationAuthorizationState: Sendable {
+        case unsupported
+        case notDetermined
+        case denied
+        case authorized
+        case provisional
+
+        var displaySummary: String {
+            switch self {
+            case .unsupported:
+                return "System banners are unavailable when Cormac runs outside a signed .app bundle."
+            case .notDetermined:
+                return "Banner permission has not been requested yet — open Cormac once with hooks enabled."
+            case .denied:
+                return "System banners are blocked. Enable them in System Settings → Notifications → Cormac."
+            case .authorized:
+                return "System banners are enabled."
+            case .provisional:
+                return "System banners are running in provisional mode."
+            }
+        }
+    }
+
+    func notificationAuthorizationState() async -> NotificationAuthorizationState {
+        guard Self.canUseUserNotifications else { return .unsupported }
+        let settings = await UNUserNotificationCenter.current().notificationSettings()
+        switch settings.authorizationStatus {
+        case .notDetermined:
+            return .notDetermined
+        case .denied:
+            return .denied
+        case .authorized:
+            return .authorized
+        case .provisional:
+            return .provisional
+        case .ephemeral:
+            return .authorized
+        @unknown default:
+            return .notDetermined
+        }
     }
 
     func submit(
@@ -159,7 +206,12 @@ final class AgentAttentionCenter: NSObject, UNUserNotificationCenterDelegate {
         }
         pruneFingerprints()
         let fingerprint = Self.fingerprint(for: event)
-        if let lastSeen = recentFingerprints[fingerprint],
+        // Dedup window: drop a duplicate fingerprint we've seen recently.
+        // Skip dedup when the caller passes a `responseHandler` — those
+        // are blocking continuations (ACP permission requests, hook
+        // decisions) and silently dropping them strands the caller.
+        if responseHandler == nil,
+           let lastSeen = recentFingerprints[fingerprint],
            Date().timeIntervalSince(lastSeen) < 20 {
             if event.source == .hook {
                 respondToHook(event: event, response: AgentAttentionResponse(actionID: "fallback", text: nil))
@@ -175,11 +227,22 @@ final class AgentAttentionCenter: NSObject, UNUserNotificationCenterDelegate {
         postAttentionChange()
 
         if event.isActionable {
-            if forceFloatingWindow {
-                AgentAttentionFloatingWindowManager.shared.present(event)
-            } else if NSApp.isActive, event.source == .hook {
-                respondToHook(event: event, response: AgentAttentionResponse(actionID: "fallback", text: nil))
-            } else if !NSApp.isActive {
+            // ACP: the conversation card already renders an inline
+            // approval; the floating window is only useful when Cormac
+            // isn't frontmost. Hook: there's no inline UI — the agent
+            // lives inside the terminal pane — so always surface the
+            // floating window for actionable events. `forceFloatingWindow`
+            // (test prompt) overrides regardless of source.
+            let shouldPresentFloatingWindow: Bool = {
+                if forceFloatingWindow { return true }
+                switch event.source {
+                case .acp:
+                    return !NSApp.isActive
+                case .hook, .terminal:
+                    return true
+                }
+            }()
+            if shouldPresentFloatingWindow {
                 AgentAttentionFloatingWindowManager.shared.present(event)
             }
         }
@@ -288,6 +351,18 @@ final class AgentAttentionCenter: NSObject, UNUserNotificationCenterDelegate {
             }
         }
         completionHandler()
+    }
+
+    private func installBecomeActiveDrain() {
+        NotificationCenter.default.addObserver(
+            forName: NSApplication.didBecomeActiveNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.drainHookInbox()
+            }
+        }
     }
 
     private func startWatchingHookInbox() {

@@ -22,6 +22,17 @@ final class AppPreferences {
         return defaults.bool(forKey: Key.cliAgentNotificationHooksEnabled.rawValue)
     }
 
+    /// Whether Cormac is allowed to write hook entries into the user's
+    /// global Claude Code (`~/.claude/settings.json`) and Codex
+    /// (`~/.codex/hooks.json`) configs at app launch. Defaults to `false`
+    /// — modifying user-global config is invasive enough to warrant
+    /// explicit opt-in. When disabled, the user can still install the
+    /// hooks manually; the inbox watcher and floating-window UI work
+    /// regardless.
+    nonisolated static func cliAgentNotificationHooksAutoInstall(in defaults: UserDefaults = .standard) -> Bool {
+        defaults.bool(forKey: Key.cliAgentNotificationHooksAutoInstall.rawValue)
+    }
+
     enum Key: String {
         case entryDefaultWidth = "Cormac.preferences.entryDefaultWidth"
         case quickTerminalDefaultHeight = "Cormac.preferences.quickTerminalDefaultHeight"
@@ -32,6 +43,7 @@ final class AppPreferences {
         case skipCloseConfirmation = "Cormac.preferences.skipCloseConfirmation"
         case vimBindingsEnabled = "Cormac.preferences.vimBindingsEnabled"
         case cliAgentNotificationHooksEnabled = "Cormac.preferences.cliAgentNotificationHooksEnabled"
+        case cliAgentNotificationHooksAutoInstall = "Cormac.preferences.cliAgentNotificationHooksAutoInstall"
     }
 
     private let defaults: UserDefaults
@@ -156,6 +168,16 @@ final class AppPreferences {
         set {
             defaults.set(newValue, forKey: Key.cliAgentNotificationHooksEnabled.rawValue)
             post(.cliAgentNotificationHooksEnabled)
+        }
+    }
+
+    var cliAgentNotificationHooksAutoInstall: Bool {
+        get {
+            Self.cliAgentNotificationHooksAutoInstall(in: defaults)
+        }
+        set {
+            defaults.set(newValue, forKey: Key.cliAgentNotificationHooksAutoInstall.rawValue)
+            post(.cliAgentNotificationHooksAutoInstall)
         }
     }
 
