@@ -247,6 +247,36 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
         web.scrollToMatch(query)
     }
 
+    func handleBrowserControlRequest(_ request: CormacControlRequest) async -> CormacControlResponse {
+        let command = request.command
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .lowercased()
+            .replacingOccurrences(of: "-", with: "_")
+
+        do {
+            switch command {
+            case "open", "open_browser", "new", "new_browser":
+                return try await openBrowserCard(for: request)
+            case "close", "close_browser", "close_tab":
+                return try await closeBrowserCard(for: request)
+            case "switch", "switch_browser", "switch_tab":
+                return try await switchBrowserCard(for: request)
+            case "list", "tabs", "browsers":
+                return browserListResult(for: request)
+            case "done":
+                return .success(CormacBrowserToolResult(message: request.arguments["message"] ?? "Done"))
+            default:
+                guard let target = browserTarget(for: request) else {
+                    return .failure("No browser card is available. Run `cormac-browser open [url]` first.")
+                }
+                let result = try await performBrowserCommand(command, request: request, target: target)
+                return .success(enrich(result, with: target))
+            }
+        } catch {
+            return .failure(error.localizedDescription)
+        }
+    }
+
     /// Toggle "maximize card" mode (⌃Space): the active entry takes over
     /// the workspace viewport with no card chrome and other cards hidden
     /// behind it. Same shortcut restores the normal strip view. Pane
@@ -1255,8 +1285,9 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
         case atEnd
     }
 
-    func insertNewWebViewEntry(url: URL?, position: InsertPosition = .afterActive) {
-        guard let workspace else { return }
+    @discardableResult
+    func insertNewWebViewEntry(url: URL?, position: InsertPosition = .afterActive) -> WorkspaceEntry.ID? {
+        guard let workspace else { return nil }
         let workspaceID = workspace.id
         var newEntry: WorkspaceEntry = url.map { WorkspaceEntry.webView(url: $0) } ?? .blankWebView()
         newEntry.width = AppPreferences.shared.entryDefaultWidth
@@ -1302,6 +1333,7 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
                 (self?.paneContentsByWorkspace[workspaceID]?[paneID] as? WebViewContent)?.focusAddressBar()
             }
         }
+        return newEntry.id
     }
 
     func insertNewImageEntry(url: URL?, position: InsertPosition = .afterActive) {
@@ -2580,6 +2612,15 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
         entryID: WorkspaceEntry.ID
     ) -> ACPAgentContent {
         let workingDirectory = workspaceWorkingDirectory(for: workspaceID).path
+        var configuration = configuration
+        configuration.client.environment.merge(
+            AgentHookBridge.shared.environmentVariables(
+                workspaceID: workspaceID,
+                entryID: entryID,
+                paneID: nil,
+                terminalRole: "coding-agent"
+            )
+        ) { _, new in new }
         let content = ACPAgentContent(configuration: configuration, workingDirectory: workingDirectory)
         content.onTitleChange = { [weak self] newTitle in
             self?.handleEntryTitleChange(newTitle, entryID: entryID, in: workspaceID)
@@ -4301,6 +4342,316 @@ private struct ACPPastConversationListView: View {
             RoundedRectangle(cornerRadius: 10, style: .continuous)
                 .stroke(Color(nsColor: .separatorColor).opacity(0.55), lineWidth: 1)
         )
+    }
+}
+
+private struct BrowserControlTarget {
+    var workspaceID: Workspace.ID
+    var entryID: WorkspaceEntry.ID
+    var paneID: PaneID
+    var entryIndex: Int
+    var browserIndex: Int
+    var web: WebViewContent
+    var entryTitle: String
+}
+
+private extension WorkspaceWindowController {
+    func openBrowserCard(for request: CormacControlRequest) async throws -> CormacControlResponse {
+        if let workspaceID = workspaceID(for: request) {
+            activateWorkspace(workspaceID)
+        }
+        let url = request.arguments["url"].flatMap(WebViewContent.resolveURL(from:))
+        guard let newEntryID = insertNewWebViewEntry(url: url, position: .afterActive),
+              let target = browserTarget(entryID: newEntryID, workspaceID: store.activeWorkspaceID)
+        else {
+            return .failure("Could not open a browser card.")
+        }
+        let result = enrich(
+            CormacBrowserToolResult(
+                message: "Opened browser card",
+                url: url?.absoluteString,
+                title: target.entryTitle
+            ),
+            with: target
+        )
+        return .success(result)
+    }
+
+    func closeBrowserCard(for request: CormacControlRequest) async throws -> CormacControlResponse {
+        guard let target = browserTarget(for: request) else {
+            return .failure("No browser card is available to close.")
+        }
+        closeEntry(target.entryID, in: target.workspaceID)
+        return .success(
+            CormacBrowserToolResult(
+                message: "Closed browser card",
+                workspaceID: target.workspaceID.uuidString,
+                entryID: target.entryID.uuidString,
+                paneID: target.paneID.uuidString,
+                title: target.entryTitle
+            )
+        )
+    }
+
+    func switchBrowserCard(for request: CormacControlRequest) async throws -> CormacControlResponse {
+        guard let target = browserTargetForSwitch(request) else {
+            return .failure("No matching browser card is available.")
+        }
+        focusPane(entryID: target.entryID, paneID: target.paneID, in: target.workspaceID)
+        return .success(enrich(await target.web.browserState(), with: target))
+    }
+
+    func browserListResult(for request: CormacControlRequest) -> CormacControlResponse {
+        let workspaceID = workspaceID(for: request)
+        let summaries = browserTargets(workspaceID: workspaceID).map { target in
+            CormacBrowserCardSummary(
+                index: target.browserIndex,
+                workspaceID: target.workspaceID.uuidString,
+                entryID: target.entryID.uuidString,
+                paneID: target.paneID.uuidString,
+                title: target.entryTitle,
+                url: target.web.currentPageURL?.absoluteString,
+                isActive: store.workspace(with: target.workspaceID)?.activeEntryID == target.entryID
+            )
+        }
+        return .success(CormacBrowserToolResult(message: "Browser cards", browsers: summaries))
+    }
+
+    func performBrowserCommand(
+        _ command: String,
+        request: CormacControlRequest,
+        target: BrowserControlTarget
+    ) async throws -> CormacBrowserToolResult {
+        let arguments = request.arguments
+        switch command {
+        case "state", "status":
+            return await target.web.browserState(
+                maxElements: intArgument("max_elements", "max-elements", in: arguments) ?? 120,
+                maxTextLength: intArgument("max_text", "max-text", in: arguments) ?? 8_000
+            )
+        case "navigate", "open_url":
+            guard let rawURL = arguments["url"],
+                  let url = WebViewContent.resolveURL(from: rawURL) else {
+                throw NSError(domain: "CormacBrowserTool", code: 1, userInfo: [NSLocalizedDescriptionKey: "navigate requires a URL."])
+            }
+            return await target.web.browserNavigate(to: url)
+        case "search":
+            guard let query = arguments["query"], !query.isEmpty else {
+                throw NSError(domain: "CormacBrowserTool", code: 1, userInfo: [NSLocalizedDescriptionKey: "search requires a query."])
+            }
+            return await target.web.browserSearch(query: query, engine: arguments["engine"])
+        case "go_back", "back":
+            return await target.web.browserGoBack()
+        case "wait":
+            return await target.web.browserWait(seconds: doubleArgument("seconds", in: arguments) ?? 1)
+        case "click":
+            return try await target.web.browserClick(index: requiredIntArgument("index", in: arguments))
+        case "input", "type":
+            return try await target.web.browserInput(
+                index: requiredIntArgument("index", in: arguments),
+                text: arguments["text"] ?? ""
+            )
+        case "upload_file":
+            return await target.web.browserUploadFile(
+                index: try requiredIntArgument("index", in: arguments),
+                path: arguments["path"] ?? ""
+            )
+        case "scroll":
+            return await target.web.browserScroll(
+                direction: arguments["direction"] ?? "down",
+                amount: intArgument("amount", in: arguments)
+            )
+        case "find_text":
+            guard let text = arguments["text"], !text.isEmpty else {
+                throw NSError(domain: "CormacBrowserTool", code: 1, userInfo: [NSLocalizedDescriptionKey: "find_text requires text."])
+            }
+            return await target.web.browserFindText(text)
+        case "send_keys":
+            guard let keys = arguments["keys"], !keys.isEmpty else {
+                throw NSError(domain: "CormacBrowserTool", code: 1, userInfo: [NSLocalizedDescriptionKey: "send_keys requires keys."])
+            }
+            return try await target.web.browserSendKeys(keys)
+        case "evaluate":
+            guard let script = arguments["script"], !script.isEmpty else {
+                throw NSError(domain: "CormacBrowserTool", code: 1, userInfo: [NSLocalizedDescriptionKey: "evaluate requires JavaScript."])
+            }
+            return try await target.web.browserEvaluate(script)
+        case "extract":
+            return await target.web.browserExtract(
+                selector: arguments["selector"],
+                includeHTML: boolArgument("html", in: arguments),
+                maxTextLength: intArgument("max_text", "max-text", in: arguments) ?? 12_000
+            )
+        case "screenshot":
+            return try await target.web.browserScreenshot(to: arguments["path"] ?? defaultBrowserScreenshotPath())
+        case "dropdown_options":
+            return try await target.web.browserDropdownOptions(index: requiredIntArgument("index", in: arguments))
+        case "select_dropdown":
+            return try await target.web.browserSelectDropdown(
+                index: requiredIntArgument("index", in: arguments),
+                value: arguments["value"] ?? arguments["option"] ?? ""
+            )
+        default:
+            throw NSError(domain: "CormacBrowserTool", code: 1, userInfo: [NSLocalizedDescriptionKey: "Unsupported browser command: \(command)."])
+        }
+    }
+
+    func browserTarget(for request: CormacControlRequest) -> BrowserControlTarget? {
+        let workspaceID = workspaceID(for: request)
+        if let explicitEntryID = entryIDArgument(in: request.arguments),
+           let target = browserTarget(entryID: explicitEntryID, workspaceID: workspaceID) {
+            return target
+        }
+        if let requestEntryID = request.entryID.flatMap(UUID.init(uuidString:)),
+           let target = browserTarget(entryID: requestEntryID, workspaceID: workspaceID) {
+            return target
+        }
+        if let requestEntryID = request.entryID.flatMap(UUID.init(uuidString:)),
+           let target = nearestBrowserTarget(to: requestEntryID, workspaceID: workspaceID) {
+            return target
+        }
+        if let activeEntryID = store.workspace(with: workspaceID ?? store.activeWorkspaceID ?? UUID())?.activeEntryID,
+           let target = browserTarget(entryID: activeEntryID, workspaceID: workspaceID) {
+            return target
+        }
+        if let activeEntryID = store.workspace(with: workspaceID ?? store.activeWorkspaceID ?? UUID())?.activeEntryID,
+           let target = nearestBrowserTarget(to: activeEntryID, workspaceID: workspaceID) {
+            return target
+        }
+        return browserTargets(workspaceID: workspaceID).first
+    }
+
+    func browserTargetForSwitch(_ request: CormacControlRequest) -> BrowserControlTarget? {
+        let workspaceID = workspaceID(for: request)
+        if let explicitEntryID = entryIDArgument(in: request.arguments) {
+            return browserTarget(entryID: explicitEntryID, workspaceID: workspaceID)
+        }
+        if let rawIndex = request.arguments["index"], let index = Int(rawIndex) {
+            return browserTargets(workspaceID: workspaceID).first { $0.browserIndex == index }
+        }
+        if let target = request.arguments["target"] {
+            if let entryID = UUID(uuidString: target) {
+                return browserTarget(entryID: entryID, workspaceID: workspaceID)
+            }
+            if let index = Int(target) {
+                return browserTargets(workspaceID: workspaceID).first { $0.browserIndex == index }
+            }
+        }
+        return browserTarget(for: request)
+    }
+
+    func browserTarget(entryID: WorkspaceEntry.ID, workspaceID: Workspace.ID?) -> BrowserControlTarget? {
+        browserTargets(workspaceID: workspaceID).first { $0.entryID == entryID }
+    }
+
+    func nearestBrowserTarget(to entryID: WorkspaceEntry.ID, workspaceID: Workspace.ID?) -> BrowserControlTarget? {
+        guard let workspace = workspace(for: workspaceID),
+              let anchorIndex = workspace.entries.firstIndex(where: { $0.id == entryID }) else {
+            return nil
+        }
+        let targets = browserTargets(workspaceID: workspace.id)
+        guard !targets.isEmpty else { return nil }
+        return targets.min { lhs, rhs in
+            abs(lhs.entryIndex - anchorIndex) < abs(rhs.entryIndex - anchorIndex)
+        }
+    }
+
+    func browserTargets(workspaceID: Workspace.ID?) -> [BrowserControlTarget] {
+        let workspaces: [Workspace]
+        if let workspace = workspace(for: workspaceID) {
+            workspaces = [workspace]
+        } else {
+            workspaces = store.workspaces
+        }
+
+        var targets: [BrowserControlTarget] = []
+        for workspace in workspaces {
+            let panes = paneContentsByWorkspace[workspace.id] ?? [:]
+            for (entryIndex, entry) in workspace.entries.enumerated() {
+                guard case .webView = entry.kind else { continue }
+                guard let paneID = entry.splitTree.allPaneIDs().first(where: { panes[$0] is WebViewContent }),
+                      let web = panes[paneID] as? WebViewContent else { continue }
+                targets.append(
+                    BrowserControlTarget(
+                        workspaceID: workspace.id,
+                        entryID: entry.id,
+                        paneID: paneID,
+                        entryIndex: entryIndex,
+                        browserIndex: targets.count,
+                        web: web,
+                        entryTitle: entry.title
+                    )
+                )
+            }
+        }
+        return targets
+    }
+
+    func workspaceID(for request: CormacControlRequest) -> Workspace.ID? {
+        if let raw = request.arguments["workspace-id"] ?? request.arguments["workspace_id"],
+           let id = UUID(uuidString: raw),
+           store.workspace(with: id) != nil {
+            return id
+        }
+        if let raw = request.workspaceID,
+           let id = UUID(uuidString: raw),
+           store.workspace(with: id) != nil {
+            return id
+        }
+        return store.activeWorkspaceID
+    }
+
+    func workspace(for workspaceID: Workspace.ID?) -> Workspace? {
+        if let workspaceID {
+            return store.workspace(with: workspaceID)
+        }
+        return store.activeWorkspace
+    }
+
+    func enrich(_ result: CormacBrowserToolResult, with target: BrowserControlTarget) -> CormacBrowserToolResult {
+        var result = result
+        result.workspaceID = target.workspaceID.uuidString
+        result.entryID = target.entryID.uuidString
+        result.paneID = target.paneID.uuidString
+        if result.url == nil { result.url = target.web.currentPageURL?.absoluteString }
+        if result.title == nil { result.title = target.entryTitle }
+        return result
+    }
+
+    func entryIDArgument(in arguments: [String: String]) -> WorkspaceEntry.ID? {
+        (arguments["entry-id"] ?? arguments["entry_id"] ?? arguments["tab"] ?? arguments["browser"])
+            .flatMap(UUID.init(uuidString:))
+    }
+
+    func intArgument(_ keys: String..., in arguments: [String: String]) -> Int? {
+        for key in keys {
+            if let raw = arguments[key], let value = Int(raw) {
+                return value
+            }
+        }
+        return nil
+    }
+
+    func requiredIntArgument(_ key: String, in arguments: [String: String]) throws -> Int {
+        if let raw = arguments[key], let value = Int(raw) {
+            return value
+        }
+        throw NSError(domain: "CormacBrowserTool", code: 1, userInfo: [NSLocalizedDescriptionKey: "\(key) must be an integer."])
+    }
+
+    func doubleArgument(_ key: String, in arguments: [String: String]) -> Double? {
+        arguments[key].flatMap(Double.init)
+    }
+
+    func boolArgument(_ key: String, in arguments: [String: String]) -> Bool {
+        guard let raw = arguments[key]?.lowercased() else { return false }
+        return ["1", "true", "yes", "on"].contains(raw)
+    }
+
+    func defaultBrowserScreenshotPath() -> String {
+        FileManager.default.temporaryDirectory
+            .appendingPathComponent("cormac-browser-\(UUID().uuidString).png")
+            .path
     }
 }
 

@@ -73,7 +73,29 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate
         AgentAttentionCenter.shared.onActivate = { [weak self] event in
             self?.focusAgentAttentionEvent(event)
         }
+        AgentAttentionCenter.shared.onControlRequest = { [weak self] request in
+            await self?.handleControlRequest(request) ?? .failure("No Cormac window is available.")
+        }
         AgentAttentionCenter.shared.start()
+    }
+
+    private func handleControlRequest(_ request: CormacControlRequest) async -> CormacControlResponse {
+        guard request.kind == "browser" else {
+            return .failure("Unsupported Cormac control kind: \(request.kind).")
+        }
+        guard let controller = controller(for: request) else {
+            return .failure("No Cormac window is available.")
+        }
+        return await controller.handleBrowserControlRequest(request)
+    }
+
+    private func controller(for request: CormacControlRequest) -> WorkspaceWindowController? {
+        if let workspaceRaw = request.workspaceID,
+           let workspaceID = UUID(uuidString: workspaceRaw),
+           let controller = controllers.values.first(where: { $0.containsWorkspace(workspaceID) }) {
+            return controller
+        }
+        return activeController()
     }
 
     private func focusAgentAttentionEvent(_ event: AgentAttentionEvent) {

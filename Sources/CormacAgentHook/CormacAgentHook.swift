@@ -5,6 +5,16 @@ import Foundation
 struct CormacAgentHook {
     static func main() {
         let args = Array(CommandLine.arguments.dropFirst())
+        if let controlIndex = args.firstIndex(of: "--control") {
+            let kind = args.indices.contains(controlIndex + 1) ? args[controlIndex + 1] : ""
+            let controlArgs = Array(args.dropFirst(controlIndex + 2))
+            runControl(kind: kind, args: controlArgs)
+            return
+        }
+        if URL(fileURLWithPath: CommandLine.arguments.first ?? "").lastPathComponent == "cormac-browser" {
+            runControl(kind: "browser", args: args)
+            return
+        }
         if let installIndex = args.firstIndex(of: "--install") {
             let agent = args.indices.contains(installIndex + 1) ? args[installIndex + 1] : ""
             installHooks(for: agent)
@@ -17,6 +27,285 @@ struct CormacAgentHook {
         }
 
         captureHookEvent(args: args)
+    }
+
+    private struct ParsedControlArgs {
+        var options: [String: String] = [:]
+        var positionals: [String] = []
+    }
+
+    private static func runControl(kind: String, args: [String]) {
+        guard kind == "browser" else {
+            printControlFailure("Unsupported Cormac control kind: \(kind)")
+            exit(2)
+        }
+
+        guard let rawCommand = args.first else {
+            print(browserControlHelp)
+            return
+        }
+
+        if ["help", "--help", "-h"].contains(rawCommand) {
+            print(browserControlHelp)
+            return
+        }
+        let command = normalizedControlCommand(rawCommand)
+
+        let parsed = parseControlArgs(Array(args.dropFirst()))
+        let timeout = parsed.options["timeout"].flatMap(Double.init) ?? 30
+
+        if handleLocalBrowserCommand(command: command, parsed: parsed) {
+            return
+        }
+
+        var arguments = browserArguments(command: command, parsed: parsed)
+        for key in ["workspace-id", "workspace_id", "entry-id", "entry_id", "pane-id", "pane_id"] {
+            if let value = parsed.options[key] {
+                arguments[key] = value
+            }
+        }
+
+        let eventID = UUID().uuidString
+        let responseURL = controlResponseURL(for: eventID)
+        let request = compactDictionary([
+            "id": eventID,
+            "kind": "browser",
+            "command": command,
+            "arguments": arguments,
+            "workspaceID": parsed.options["workspace-id"] ?? parsed.options["workspace_id"] ?? ProcessInfo.processInfo.environment["CORMAC_WORKSPACE_ID"],
+            "entryID": parsed.options["entry-id"] ?? parsed.options["entry_id"] ?? ProcessInfo.processInfo.environment["CORMAC_ENTRY_ID"],
+            "paneID": parsed.options["pane-id"] ?? parsed.options["pane_id"] ?? ProcessInfo.processInfo.environment["CORMAC_PANE_ID"],
+            "cwd": ProcessInfo.processInfo.environment["PWD"],
+            "responseFilePath": responseURL.path,
+            "createdAt": ISO8601DateFormatter().string(from: Date()),
+        ])
+
+        do {
+            let inboxURL = controlInboxURL()
+            try FileManager.default.createDirectory(at: inboxURL, withIntermediateDirectories: true)
+            try FileManager.default.createDirectory(at: responseURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+            let tempURL = inboxURL.appendingPathComponent(".\(eventID).tmp")
+            let finalURL = inboxURL.appendingPathComponent("\(eventID).json")
+            let encoded = try JSONSerialization.data(withJSONObject: request, options: [.prettyPrinted, .sortedKeys])
+            try encoded.write(to: tempURL, options: .atomic)
+            try FileManager.default.moveItem(at: tempURL, to: finalURL)
+        } catch {
+            printControlFailure("Could not send request to Cormac: \(error.localizedDescription)")
+            exit(1)
+        }
+
+        guard let response = waitForResponse(at: responseURL, timeout: timeout) else {
+            printControlFailure("Timed out waiting for Cormac after \(Int(timeout))s.")
+            exit(1)
+        }
+
+        if let output = prettyJSONString(response) {
+            print(output)
+        }
+        if (response["ok"] as? Bool) == false {
+            exit(1)
+        }
+    }
+
+    private static func handleLocalBrowserCommand(command: String, parsed: ParsedControlArgs) -> Bool {
+        switch command {
+        case "done":
+            let message = parsed.options["message"] ?? parsed.positionals.joined(separator: " ")
+            printControlSuccess(["message": message.isEmpty ? "Done" : message])
+            return true
+        case "read_file":
+            guard let path = parsed.options["path"] ?? parsed.positionals.first else {
+                printControlFailure("read_file requires a path.")
+                exit(2)
+            }
+            do {
+                let url = URL(fileURLWithPath: (path as NSString).expandingTildeInPath)
+                let text = try String(contentsOf: url, encoding: .utf8)
+                printControlSuccess(["message": "Read file", "text": text, "value": url.path])
+            } catch {
+                printControlFailure(error.localizedDescription)
+                exit(1)
+            }
+            return true
+        case "write_file":
+            guard let path = parsed.options["path"] ?? parsed.positionals.first else {
+                printControlFailure("write_file requires a path.")
+                exit(2)
+            }
+            let content = parsed.options["content"] ?? Array(parsed.positionals.dropFirst()).joined(separator: " ")
+            do {
+                let url = URL(fileURLWithPath: (path as NSString).expandingTildeInPath)
+                try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+                try content.write(to: url, atomically: true, encoding: .utf8)
+                printControlSuccess(["message": "Wrote file", "value": url.path])
+            } catch {
+                printControlFailure(error.localizedDescription)
+                exit(1)
+            }
+            return true
+        case "replace_file":
+            guard let path = parsed.options["path"] ?? parsed.positionals.first else {
+                printControlFailure("replace_file requires a path.")
+                exit(2)
+            }
+            guard let oldText = parsed.options["old"] ?? parsed.options["old-text"] ?? parsed.options["old_text"],
+                  let newText = parsed.options["new"] ?? parsed.options["new-text"] ?? parsed.options["new_text"] else {
+                printControlFailure("replace_file requires --old and --new.")
+                exit(2)
+            }
+            do {
+                let url = URL(fileURLWithPath: (path as NSString).expandingTildeInPath)
+                var text = try String(contentsOf: url, encoding: .utf8)
+                text = text.replacingOccurrences(of: oldText, with: newText)
+                try text.write(to: url, atomically: true, encoding: .utf8)
+                printControlSuccess(["message": "Replaced file text", "value": url.path])
+            } catch {
+                printControlFailure(error.localizedDescription)
+                exit(1)
+            }
+            return true
+        default:
+            return false
+        }
+    }
+
+    private static func browserArguments(command: String, parsed: ParsedControlArgs) -> [String: String] {
+        var out = parsed.options
+        switch command {
+        case "open", "open_browser", "new", "new_browser", "navigate", "open_url":
+            if out["url"] == nil, let first = parsed.positionals.first {
+                out["url"] = first
+            }
+        case "search":
+            if out["query"] == nil {
+                out["query"] = parsed.positionals.joined(separator: " ")
+            }
+        case "wait":
+            if out["seconds"] == nil, let first = parsed.positionals.first {
+                out["seconds"] = first
+            }
+        case "click", "dropdown_options":
+            if out["index"] == nil, let first = parsed.positionals.first {
+                out["index"] = first
+            }
+        case "input", "type":
+            if out["index"] == nil, let first = parsed.positionals.first {
+                out["index"] = first
+            }
+            if out["text"] == nil {
+                out["text"] = Array(parsed.positionals.dropFirst()).joined(separator: " ")
+            }
+        case "upload_file":
+            if out["index"] == nil, let first = parsed.positionals.first {
+                out["index"] = first
+            }
+            if out["path"] == nil, parsed.positionals.count > 1 {
+                out["path"] = parsed.positionals[1]
+            }
+        case "scroll":
+            if out["direction"] == nil, let first = parsed.positionals.first {
+                out["direction"] = first
+            }
+            if out["amount"] == nil, parsed.positionals.count > 1 {
+                out["amount"] = parsed.positionals[1]
+            }
+        case "find_text":
+            if out["text"] == nil {
+                out["text"] = parsed.positionals.joined(separator: " ")
+            }
+        case "send_keys":
+            if out["keys"] == nil {
+                out["keys"] = parsed.positionals.joined(separator: " ")
+            }
+        case "evaluate":
+            if out["script"] == nil {
+                if let path = out["file"] {
+                    out["script"] = try? String(contentsOfFile: (path as NSString).expandingTildeInPath, encoding: .utf8)
+                } else {
+                    out["script"] = parsed.positionals.joined(separator: " ")
+                }
+            }
+        case "switch", "switch_browser", "switch_tab":
+            if out["target"] == nil, let first = parsed.positionals.first {
+                out["target"] = first
+            }
+        case "extract":
+            if out["selector"] == nil, let first = parsed.positionals.first {
+                out["selector"] = first
+            }
+        case "screenshot":
+            if out["path"] == nil, let first = parsed.positionals.first {
+                out["path"] = first
+            }
+        case "select_dropdown":
+            if out["index"] == nil, let first = parsed.positionals.first {
+                out["index"] = first
+            }
+            if out["value"] == nil, parsed.positionals.count > 1 {
+                out["value"] = Array(parsed.positionals.dropFirst()).joined(separator: " ")
+            }
+        case "done":
+            if out["message"] == nil {
+                out["message"] = parsed.positionals.joined(separator: " ")
+            }
+        default:
+            break
+        }
+        out.removeValue(forKey: "timeout")
+        return out
+    }
+
+    private static func parseControlArgs(_ args: [String]) -> ParsedControlArgs {
+        var parsed = ParsedControlArgs()
+        var index = 0
+        while index < args.count {
+            let arg = args[index]
+            if arg.hasPrefix("--") {
+                let key = String(arg.dropFirst(2))
+                if index + 1 < args.count, !args[index + 1].hasPrefix("--") {
+                    parsed.options[key] = args[index + 1]
+                    index += 2
+                } else {
+                    parsed.options[key] = "true"
+                    index += 1
+                }
+            } else {
+                parsed.positionals.append(arg)
+                index += 1
+            }
+        }
+        return parsed
+    }
+
+    private static func normalizedControlCommand(_ raw: String) -> String {
+        raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            .lowercased()
+            .replacingOccurrences(of: "-", with: "_")
+    }
+
+    private static var browserControlHelp: String {
+        """
+        cormac-browser: control Cormac browser cards from an agent terminal.
+
+        Card commands:
+          cormac-browser open [url]                 Open a browser card next to the current card
+          cormac-browser close                      Close the current/nearest browser card
+          cormac-browser list                       List browser cards
+          cormac-browser switch <index|entry-id>    Focus a browser card
+
+        Browser-use commands:
+          state, search, navigate, go_back, wait, click, input, upload_file,
+          scroll, find_text, send_keys, evaluate, extract, screenshot,
+          dropdown_options, select_dropdown, read_file, write_file,
+          replace_file, done
+
+        Examples:
+          cormac-browser open https://example.com
+          cormac-browser state
+          cormac-browser click 3
+          cormac-browser input 5 "hello"
+          cormac-browser evaluate "document.title"
+        """
     }
 
     private static func captureHookEvent(args: [String]) {
@@ -502,8 +791,8 @@ struct CormacAgentHook {
         }
     }
 
-    private static func waitForResponse(at url: URL) -> [String: Any]? {
-        let deadline = Date().addingTimeInterval(600)
+    private static func waitForResponse(at url: URL, timeout: TimeInterval = 600) -> [String: Any]? {
+        let deadline = Date().addingTimeInterval(timeout)
         while Date() < deadline {
             if let data = try? Data(contentsOf: url),
                let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
@@ -513,6 +802,44 @@ struct CormacAgentHook {
             usleep(200_000)
         }
         return nil
+    }
+
+    private static func controlInboxURL() -> URL {
+        if let raw = ProcessInfo.processInfo.environment["CORMAC_CONTROL_INBOX"], !raw.isEmpty {
+            return URL(fileURLWithPath: raw, isDirectory: true)
+        }
+        return controlSupportURL().appendingPathComponent("inbox", isDirectory: true)
+    }
+
+    private static func controlResponseURL(for id: String) -> URL {
+        if let raw = ProcessInfo.processInfo.environment["CORMAC_CONTROL_RESPONSE_DIR"], !raw.isEmpty {
+            return URL(fileURLWithPath: raw, isDirectory: true).appendingPathComponent("\(id).json")
+        }
+        return controlSupportURL()
+            .appendingPathComponent("responses", isDirectory: true)
+            .appendingPathComponent("\(id).json")
+    }
+
+    private static func controlSupportURL() -> URL {
+        if let override = ProcessInfo.processInfo.environment["CORMAC_CONTROL_SUPPORT"],
+           !override.isEmpty {
+            return URL(fileURLWithPath: override, isDirectory: true)
+        }
+        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
+            ?? FileManager.default.temporaryDirectory
+        return base
+            .appendingPathComponent("Cormac", isDirectory: true)
+            .appendingPathComponent("AgentTools", isDirectory: true)
+    }
+
+    private static func printControlSuccess(_ result: [String: Any]) {
+        let payload: [String: Any] = ["ok": true, "result": result]
+        print(jsonString(payload) ?? #"{"ok":true}"#)
+    }
+
+    private static func printControlFailure(_ message: String) {
+        let payload: [String: Any] = ["ok": false, "error": message]
+        print(jsonString(payload) ?? #"{"ok":false}"#)
     }
 
     private static func hookOutput(

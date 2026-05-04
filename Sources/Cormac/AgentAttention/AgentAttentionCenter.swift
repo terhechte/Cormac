@@ -108,6 +108,108 @@ struct AgentAttentionResponse: Sendable {
     var text: String?
 }
 
+struct CormacControlRequest: Codable, Sendable {
+    var id: String
+    var kind: String
+    var command: String
+    var arguments: [String: String]
+    var workspaceID: String?
+    var entryID: String?
+    var paneID: String?
+    var cwd: String?
+    var responseFilePath: String?
+    var createdAt: Date
+}
+
+struct CormacControlResponse: Codable, Sendable {
+    var ok: Bool
+    var error: String?
+    var result: CormacBrowserToolResult?
+
+    static func success(_ result: CormacBrowserToolResult) -> CormacControlResponse {
+        CormacControlResponse(ok: true, error: nil, result: result)
+    }
+
+    static func failure(_ message: String) -> CormacControlResponse {
+        CormacControlResponse(ok: false, error: message, result: nil)
+    }
+}
+
+struct CormacBrowserToolResult: Codable, Sendable {
+    var message: String?
+    var workspaceID: String?
+    var entryID: String?
+    var paneID: String?
+    var url: String?
+    var title: String?
+    var text: String?
+    var html: String?
+    var value: String?
+    var screenshotPath: String?
+    var elements: [CormacBrowserElement]?
+    var options: [CormacBrowserDropdownOption]?
+    var browsers: [CormacBrowserCardSummary]?
+
+    init(
+        message: String? = nil,
+        workspaceID: String? = nil,
+        entryID: String? = nil,
+        paneID: String? = nil,
+        url: String? = nil,
+        title: String? = nil,
+        text: String? = nil,
+        html: String? = nil,
+        value: String? = nil,
+        screenshotPath: String? = nil,
+        elements: [CormacBrowserElement]? = nil,
+        options: [CormacBrowserDropdownOption]? = nil,
+        browsers: [CormacBrowserCardSummary]? = nil
+    ) {
+        self.message = message
+        self.workspaceID = workspaceID
+        self.entryID = entryID
+        self.paneID = paneID
+        self.url = url
+        self.title = title
+        self.text = text
+        self.html = html
+        self.value = value
+        self.screenshotPath = screenshotPath
+        self.elements = elements
+        self.options = options
+        self.browsers = browsers
+    }
+}
+
+struct CormacBrowserElement: Codable, Sendable {
+    var index: Int
+    var tag: String
+    var type: String?
+    var role: String?
+    var text: String
+    var placeholder: String?
+    var value: String?
+    var href: String?
+    var isEnabled: Bool
+}
+
+struct CormacBrowserDropdownOption: Codable, Sendable {
+    var index: Int
+    var value: String
+    var label: String
+    var isSelected: Bool
+}
+
+struct CormacBrowserCardSummary: Codable, Sendable {
+    var index: Int
+    var workspaceID: String
+    var entryID: String
+    var paneID: String?
+    var title: String
+    var url: String?
+    var isActive: Bool
+}
+
 struct AgentEntryAttentionState: Sendable {
     var hasEntryAttention = false
     var paneIDs: Set<PaneID> = []
@@ -124,6 +226,7 @@ final class AgentAttentionCenter: NSObject, UNUserNotificationCenterDelegate {
     nonisolated static let didChange = Notification.Name("Cormac.AgentAttentionCenter.didChange")
 
     var onActivate: ((AgentAttentionEvent) -> Void)?
+    var onControlRequest: ((CormacControlRequest) async -> CormacControlResponse)?
 
     private var eventsByID: [String: AgentAttentionEvent] = [:]
     private var activeEventsByID: [String: AgentAttentionEvent] = [:]
@@ -131,6 +234,8 @@ final class AgentAttentionCenter: NSObject, UNUserNotificationCenterDelegate {
     private var recentFingerprints: [String: Date] = [:]
     private var inboxSource: DispatchSourceFileSystemObject?
     private var inboxFileDescriptor: CInt = -1
+    private var controlInboxSource: DispatchSourceFileSystemObject?
+    private var controlInboxFileDescriptor: CInt = -1
     private let decoder = JSONDecoder()
 
     private override init() {
@@ -141,11 +246,13 @@ final class AgentAttentionCenter: NSObject, UNUserNotificationCenterDelegate {
     func start() {
         AgentHookBridge.shared.synchronizeEnabledState()
         AgentHookBridge.shared.installEnabledHooks()
+        CormacControlBridge.shared.prepareIfNeeded()
         if Self.canUseUserNotifications {
             UNUserNotificationCenter.current().delegate = self
             UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .badge, .sound]) { _, _ in }
         }
         startWatchingHookInbox()
+        startWatchingControlInbox()
         installBecomeActiveDrain()
     }
 
@@ -373,6 +480,7 @@ final class AgentAttentionCenter: NSObject, UNUserNotificationCenterDelegate {
         ) { [weak self] _ in
             MainActor.assumeIsolated {
                 self?.drainHookInbox()
+                self?.drainControlInbox()
             }
         }
     }
@@ -421,6 +529,75 @@ final class AgentAttentionCenter: NSObject, UNUserNotificationCenterDelegate {
             try? FileManager.default.removeItem(at: url)
             submit(event)
         }
+    }
+
+    private func startWatchingControlInbox() {
+        let inboxURL = CormacControlBridge.shared.inboxURL
+        try? FileManager.default.createDirectory(at: inboxURL, withIntermediateDirectories: true)
+        drainControlInbox()
+
+        if controlInboxFileDescriptor >= 0 {
+            close(controlInboxFileDescriptor)
+            controlInboxFileDescriptor = -1
+        }
+
+        controlInboxFileDescriptor = open(inboxURL.path, O_EVTONLY)
+        guard controlInboxFileDescriptor >= 0 else { return }
+
+        let source = DispatchSource.makeFileSystemObjectSource(
+            fileDescriptor: controlInboxFileDescriptor,
+            eventMask: [.write, .extend, .attrib, .rename],
+            queue: .main
+        )
+        source.setEventHandler { [weak self] in
+            self?.drainControlInbox()
+        }
+        source.setCancelHandler { [fd = controlInboxFileDescriptor] in
+            if fd >= 0 { close(fd) }
+        }
+        source.resume()
+        controlInboxSource = source
+    }
+
+    private func drainControlInbox() {
+        let inboxURL = CormacControlBridge.shared.inboxURL
+        let urls = (try? FileManager.default.contentsOfDirectory(
+            at: inboxURL,
+            includingPropertiesForKeys: nil
+        )) ?? []
+
+        for url in urls where url.pathExtension == "json" {
+            guard let data = try? Data(contentsOf: url),
+                  let request = try? decoder.decode(CormacControlRequest.self, from: data) else {
+                try? FileManager.default.removeItem(at: url)
+                continue
+            }
+            try? FileManager.default.removeItem(at: url)
+
+            Task { @MainActor in
+                let response = await self.handleControlRequest(request)
+                self.writeControlResponse(response, for: request)
+            }
+        }
+    }
+
+    private func handleControlRequest(_ request: CormacControlRequest) async -> CormacControlResponse {
+        guard let onControlRequest else {
+            return .failure("Cormac control tools are not ready.")
+        }
+        return await onControlRequest(request)
+    }
+
+    private func writeControlResponse(_ response: CormacControlResponse, for request: CormacControlRequest) {
+        guard let responseFilePath = request.responseFilePath else { return }
+        do {
+            let url = URL(fileURLWithPath: responseFilePath)
+            try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            let encoder = JSONEncoder()
+            encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+            let data = try encoder.encode(response)
+            try data.write(to: url, options: .atomic)
+        } catch {}
     }
 
     private func pruneFingerprints() {

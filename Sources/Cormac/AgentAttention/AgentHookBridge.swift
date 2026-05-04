@@ -24,28 +24,30 @@ final class AgentHookBridge: @unchecked Sendable {
 
     var environmentVariables: [String: String] {
         synchronizeEnabledState()
-        guard AppPreferences.cliAgentNotificationHooksEnabled() else {
-            return [:]
-        }
-        prepareIfNeeded()
+        var env = CormacControlBridge.shared.environmentVariables
 
-        var env: [String: String] = [
-            "CORMAC_AGENT_HOOK_INBOX": inboxURL.path,
-            "CORMAC_AGENT_WRAPPER_DIR": wrapperDirectoryURL.path,
-            "CORMAC_AGENT_NOTIFICATION_HOOKS_ENABLED": "1",
-        ]
-        if let helperURL {
-            env["CORMAC_AGENT_HOOK_HELPER"] = helperURL.path
+        var pathPrefixes: [String] = []
+        if CormacControlBridge.shared.helperURL != nil {
+            pathPrefixes.append(CormacControlBridge.shared.wrapperDirectoryURL.path)
         }
 
-        if helperURL != nil {
-            let currentPath = ProcessInfo.processInfo.environment["PATH"] ?? "/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin"
-            if currentPath.split(separator: ":").first == Substring(wrapperDirectoryURL.path) {
-                env["PATH"] = currentPath
-            } else {
-                env["PATH"] = "\(wrapperDirectoryURL.path):\(currentPath)"
+        if AppPreferences.cliAgentNotificationHooksEnabled() {
+            prepareIfNeeded()
+
+            env["CORMAC_AGENT_HOOK_INBOX"] = inboxURL.path
+            env["CORMAC_AGENT_WRAPPER_DIR"] = wrapperDirectoryURL.path
+            env["CORMAC_AGENT_NOTIFICATION_HOOKS_ENABLED"] = "1"
+            if let helperURL {
+                env["CORMAC_AGENT_HOOK_HELPER"] = helperURL.path
+                pathPrefixes.append(wrapperDirectoryURL.path)
             }
         }
+
+        if !pathPrefixes.isEmpty {
+            let currentPath = ProcessInfo.processInfo.environment["PATH"] ?? "/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+            env["PATH"] = Self.pathByPrepending(pathPrefixes, to: currentPath)
+        }
+
         return env
     }
 
@@ -195,6 +197,96 @@ final class AgentHookBridge: @unchecked Sendable {
         fi
 
         exec "$real_command" "$@"
+        """
+        try script.write(to: url, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes(
+            [.posixPermissions: 0o755],
+            ofItemAtPath: url.path
+        )
+    }
+
+    private static func pathByPrepending(_ prefixes: [String], to path: String) -> String {
+        var parts: [String] = []
+        for prefix in prefixes where !prefix.isEmpty && !parts.contains(prefix) {
+            parts.append(prefix)
+        }
+        for rawPart in path.split(separator: ":").map(String.init) where !rawPart.isEmpty && !parts.contains(rawPart) {
+            parts.append(rawPart)
+        }
+        return parts.joined(separator: ":")
+    }
+}
+
+final class CormacControlBridge: @unchecked Sendable {
+    static let shared = CormacControlBridge()
+
+    let supportURL: URL
+    let inboxURL: URL
+    let responseURL: URL
+    let wrapperDirectoryURL: URL
+
+    private let lock = NSLock()
+    private var prepared = false
+
+    private init() {
+        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
+            ?? FileManager.default.temporaryDirectory
+        supportURL = base
+            .appendingPathComponent("Cormac", isDirectory: true)
+            .appendingPathComponent("AgentTools", isDirectory: true)
+        inboxURL = supportURL.appendingPathComponent("inbox", isDirectory: true)
+        responseURL = supportURL.appendingPathComponent("responses", isDirectory: true)
+        wrapperDirectoryURL = supportURL.appendingPathComponent("bin", isDirectory: true)
+    }
+
+    var environmentVariables: [String: String] {
+        prepareIfNeeded()
+        var env: [String: String] = [
+            "CORMAC_CONTROL_INBOX": inboxURL.path,
+            "CORMAC_CONTROL_RESPONSE_DIR": responseURL.path,
+            "CORMAC_CONTROL_BIN": wrapperDirectoryURL.path,
+        ]
+        if let helperURL {
+            env["CORMAC_CONTROL_HELPER"] = helperURL.path
+        }
+        return env
+    }
+
+    var helperURL: URL? {
+        guard let executableDir = Bundle.main.executableURL?.deletingLastPathComponent() else { return nil }
+        let candidate = executableDir.appendingPathComponent("CormacAgentHook")
+        guard FileManager.default.isExecutableFile(atPath: candidate.path) else { return nil }
+        return candidate
+    }
+
+    func prepareIfNeeded() {
+        lock.lock()
+        defer { lock.unlock() }
+        guard !prepared else { return }
+        prepared = true
+
+        do {
+            try FileManager.default.createDirectory(at: inboxURL, withIntermediateDirectories: true)
+            try FileManager.default.createDirectory(at: responseURL, withIntermediateDirectories: true)
+            try FileManager.default.createDirectory(at: wrapperDirectoryURL, withIntermediateDirectories: true)
+            try writeBrowserWrapper()
+        } catch {
+            // Control tools are opportunistic; terminals should still open
+            // normally if the helper wrapper cannot be prepared.
+        }
+    }
+
+    private func writeBrowserWrapper() throws {
+        let url = wrapperDirectoryURL.appendingPathComponent("cormac-browser")
+        let helper = helperURL?.path ?? ""
+        let script = """
+        #!/bin/sh
+        helper="${CORMAC_CONTROL_HELPER:-\(helper)}"
+        if [ -z "$helper" ] || [ ! -x "$helper" ]; then
+          echo "cormac-browser: CormacAgentHook helper not found" >&2
+          exit 127
+        fi
+        exec "$helper" --control browser "$@"
         """
         try script.write(to: url, atomically: true, encoding: .utf8)
         try FileManager.default.setAttributes(

@@ -139,7 +139,11 @@ public actor ACPAgentSessionController {
         self.eventSink = eventSink
         let permissionBroker = ACPPermissionBroker(eventSink: eventSink)
         self.permissionBroker = permissionBroker
-        self.delegate = ACPHostDelegate(rootPath: workingDirectory, permissionBroker: permissionBroker)
+        self.delegate = ACPHostDelegate(
+            rootPath: workingDirectory,
+            permissionBroker: permissionBroker,
+            hostEnvironment: configuration.client.environment
+        )
     }
 
     public func start() async {
@@ -509,14 +513,16 @@ private extension ACPAgentPermissionRequest {
 private actor ACPHostDelegate: ClientDelegate {
     private let rootPath: String
     private let permissionBroker: ACPPermissionBroker
+    private let hostEnvironment: [String: String]
     private let fs = FileSystemDelegate()
     #if os(macOS)
     private let terminal = TerminalDelegate()
     #endif
 
-    init(rootPath: String, permissionBroker: ACPPermissionBroker) {
+    init(rootPath: String, permissionBroker: ACPPermissionBroker, hostEnvironment: [String: String]) {
         self.rootPath = URL(fileURLWithPath: rootPath).standardizedFileURL.path
         self.permissionBroker = permissionBroker
+        self.hostEnvironment = hostEnvironment
     }
 
     func handleFileReadRequest(_ path: String, sessionId: String, line: Int?, limit: Int?) async throws -> ReadTextFileResponse {
@@ -532,7 +538,15 @@ private actor ACPHostDelegate: ClientDelegate {
     func handleTerminalCreate(command: String, sessionId: String, args: [String]?, cwd: String?, env: [EnvVariable]?, outputByteLimit: Int?) async throws -> CreateTerminalResponse {
         if let cwd { try ensureAllowed(cwd) }
         #if os(macOS)
-        return try await terminal.handleTerminalCreate(command: command, sessionId: sessionId, args: args, cwd: cwd ?? rootPath, env: env, outputByteLimit: outputByteLimit)
+        let mergedEnv = mergedTerminalEnvironment(env)
+        return try await terminal.handleTerminalCreate(
+            command: resolvedHostCommand(command),
+            sessionId: sessionId,
+            args: args,
+            cwd: cwd ?? rootPath,
+            env: mergedEnv,
+            outputByteLimit: outputByteLimit
+        )
         #else
         throw CocoaError(.featureUnsupported)
         #endif
@@ -579,5 +593,25 @@ private actor ACPHostDelegate: ClientDelegate {
         guard standardized == rootPath || standardized.hasPrefix(rootPath + "/") else {
             throw CocoaError(.fileReadNoPermission)
         }
+    }
+
+    private func mergedTerminalEnvironment(_ env: [EnvVariable]?) -> [EnvVariable]? {
+        var merged = hostEnvironment
+        for envVar in env ?? [] {
+            merged[envVar.name] = envVar.value
+        }
+        guard !merged.isEmpty else { return env }
+        return merged
+            .sorted { $0.key < $1.key }
+            .map { EnvVariable(name: $0.key, value: $0.value) }
+    }
+
+    private func resolvedHostCommand(_ command: String) -> String {
+        guard command == "cormac-browser",
+              let bin = hostEnvironment["CORMAC_CONTROL_BIN"]?.nilIfEmpty else {
+            return command
+        }
+        let candidate = URL(fileURLWithPath: bin, isDirectory: true).appendingPathComponent(command).path
+        return FileManager.default.isExecutableFile(atPath: candidate) ? candidate : command
     }
 }
