@@ -25,7 +25,7 @@ final class CommandRouter {
         if section == nil || section == .action || section == .open {
             let workspaceCount = controller?.workspaceCount ?? 0
             for shortcut in ShortcutCommand.allCases {
-                if let requiredIndex = workspaceShortcutIndex(shortcut),
+                if let requiredIndex = shortcut.workspaceShortcutIndex,
                    requiredIndex >= workspaceCount {
                     continue
                 }
@@ -110,24 +110,6 @@ final class CommandRouter {
             return lhs.0.title < rhs.0.title
         }
         return scored.map(\.0)
-    }
-
-    /// If `command` is one of the nine `activateWorkspaceN` shortcuts,
-    /// return its zero-based workspace index; otherwise nil. Used to hide
-    /// `Go to Workspace 3` when only two workspaces exist.
-    private func workspaceShortcutIndex(_ command: ShortcutCommand) -> Int? {
-        switch command {
-        case .activateWorkspace1: return 0
-        case .activateWorkspace2: return 1
-        case .activateWorkspace3: return 2
-        case .activateWorkspace4: return 3
-        case .activateWorkspace5: return 4
-        case .activateWorkspace6: return 5
-        case .activateWorkspace7: return 6
-        case .activateWorkspace8: return 7
-        case .activateWorkspace9: return 8
-        default: return nil
-        }
     }
 
     private func isOpenAction(_ command: ShortcutCommand) -> Bool {

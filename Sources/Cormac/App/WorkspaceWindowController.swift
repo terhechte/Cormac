@@ -9,6 +9,12 @@ import GhosttyKit
 import GridLinked
 import SwiftUI
 
+enum ImageZoomDirection {
+    case zoomIn
+    case zoomOut
+    case reset
+}
+
 @MainActor
 final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSMenuItemValidation {
     private let runtime: GhosttyRuntime
@@ -546,12 +552,32 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
     }
 
     private func activeTerminalContent() -> TerminalContent? {
+        activePaneContent() as? TerminalContent
+    }
+
+    /// Currently focused pane's content, regardless of kind. Used by
+    /// content-scoped shortcut dispatch (e.g. image-zoom) so the global
+    /// key monitor can decide whether to consume an event or let it
+    /// pass through to the underlying content.
+    func activePaneContent() -> (any WorkspaceEntryContent)? {
         guard let workspace else { return nil }
         let entryID = workspace.activeEntryID ?? workspace.entries.first?.id
         guard let entryID, let entry = workspace.entry(with: entryID) else { return nil }
         let paneID = workspace.activePaneID.flatMap { entry.splitTree.contains($0) ? $0 : nil }
             ?? entry.splitTree.firstPaneID
-        return paneContentsByWorkspace[workspace.id]?[paneID] as? TerminalContent
+        return paneContentsByWorkspace[workspace.id]?[paneID]
+    }
+
+    /// Forward an image-zoom command to the active pane if it's an
+    /// `ImageContent`. No-ops otherwise; callers should already have
+    /// gated dispatch on `activePaneContent() is ImageContent`.
+    func zoomActiveImage(_ direction: ImageZoomDirection) {
+        guard let image = activePaneContent() as? ImageContent else { return }
+        switch direction {
+        case .zoomIn: image.zoomIn()
+        case .zoomOut: image.zoomOut()
+        case .reset: image.zoomReset()
+        }
     }
 
     private func workspaceWorkingDirectory(for workspaceID: Workspace.ID) -> URL {

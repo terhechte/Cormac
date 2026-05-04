@@ -311,292 +311,95 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate
 
     // MARK: - Menus
 
+    /// Build the main menu by walking `ShortcutCommand.allCases` grouped
+    /// by `menuPlacement`. Adding a new command places it in the right
+    /// menu automatically — no second edit to `configureMenus` needed.
+    /// Edit / Quit are still added manually because they aren't
+    /// `ShortcutCommand`s (Copy/Paste forward to Ghostty).
     private func configureMenus() {
         let mainMenu = NSMenu()
         NSApp.mainMenu = mainMenu
 
-        let appMenuItem = NSMenuItem()
-        mainMenu.addItem(appMenuItem)
-        let appMenu = NSMenu()
-        appMenuItem.submenu = appMenu
-        appMenu.addItem(shortcutManager.menuItem(
-            for: .openSettings,
-            target: self,
-            action: #selector(handleShortcutMenuItem(_:))
-        ))
-        appMenu.addItem(.separator())
-        appMenu.addItem(withTitle: "Quit Cormac", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        // Group every command by its placement.menu, sorted by order.
+        var grouped: [ShortcutMenuPlacement.Menu: [(ShortcutCommand, ShortcutMenuPlacement)]] = [:]
+        for command in ShortcutCommand.allCases {
+            guard let placement = command.menuPlacement else { continue }
+            grouped[placement.menu, default: []].append((command, placement))
+        }
+        for key in grouped.keys {
+            grouped[key]?.sort { $0.1.order < $1.1.order }
+        }
 
-        let fileMenuItem = NSMenuItem()
-        mainMenu.addItem(fileMenuItem)
-        let fileMenu = NSMenu(title: "File")
-        fileMenuItem.submenu = fileMenu
+        // Top-level menu items, in display order. We rely on this exact
+        // order to insert Edit between File and View.
+        let menuOrder: [(ShortcutMenuPlacement.Menu, String, NSMenu)] = [
+            (.app, "", NSMenu()),
+            (.file, "File", NSMenu(title: "File")),
+            (.view, "View", NSMenu(title: "View")),
+            (.navigate, "Navigate", NSMenu(title: "Navigate")),
+        ]
 
-        fileMenu.addItem(shortcutManager.menuItem(
-            for: .newWorkspace,
-            target: self,
-            action: #selector(handleShortcutMenuItem(_:))
-        ))
+        var navigateMenuRef: NSMenu?
+        workspaceMenuItems.removeAll()
 
-        fileMenu.addItem(.separator())
+        for (menuKind, _, menu) in menuOrder {
+            let menuItem = NSMenuItem()
+            menuItem.submenu = menu
+            mainMenu.addItem(menuItem)
 
-        fileMenu.addItem(shortcutManager.menuItem(
-            for: .newEntryAfterActive,
-            target: self,
-            action: #selector(handleShortcutMenuItem(_:))
-        ))
+            let entries = grouped[menuKind] ?? []
+            populate(menu: menu, with: entries)
 
-        fileMenu.addItem(shortcutManager.menuItem(
-            for: .newEntryAtEnd,
-            target: self,
-            action: #selector(handleShortcutMenuItem(_:))
-        ))
+            if menuKind == .navigate {
+                navigateMenuRef = menu
+            }
+        }
 
-        fileMenu.addItem(shortcutManager.menuItem(
-            for: .openWebViewEntry,
-            target: self,
-            action: #selector(handleShortcutMenuItem(_:))
-        ))
+        // App menu finishing touches: Quit lives below the placed items.
+        if let appMenu = mainMenu.items.first?.submenu {
+            appMenu.addItem(.separator())
+            appMenu.addItem(withTitle: "Quit Cormac", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        }
 
-        fileMenu.addItem(shortcutManager.menuItem(
-            for: .openImageEntry,
-            target: self,
-            action: #selector(handleShortcutMenuItem(_:))
-        ))
-
-        fileMenu.addItem(shortcutManager.menuItem(
-            for: .openFileListEntry,
-            target: self,
-            action: #selector(handleShortcutMenuItem(_:))
-        ))
-
-        fileMenu.addItem(shortcutManager.menuItem(
-            for: .openGitDiffEntry,
-            target: self,
-            action: #selector(handleShortcutMenuItem(_:))
-        ))
-
-        fileMenu.addItem(shortcutManager.menuItem(
-            for: .openCodingAgentEntry,
-            target: self,
-            action: #selector(handleShortcutMenuItem(_:))
-        ))
-
-        fileMenu.addItem(.separator())
-
-        fileMenu.addItem(shortcutManager.menuItem(
-            for: .closeActiveEntry,
-            target: self,
-            action: #selector(handleShortcutMenuItem(_:))
-        ))
-
-        fileMenu.addItem(shortcutManager.menuItem(
-            for: .closeActiveWorkspace,
-            target: self,
-            action: #selector(handleShortcutMenuItem(_:))
-        ))
-
-        fileMenu.addItem(.separator())
-
-        fileMenu.addItem(shortcutManager.menuItem(
-            for: .openRecentFolders,
-            target: self,
-            action: #selector(handleShortcutMenuItem(_:))
-        ))
-
-        fileMenu.addItem(shortcutManager.menuItem(
-            for: .resetState,
-            target: self,
-            action: #selector(handleShortcutMenuItem(_:))
-        ))
-
+        // Edit menu (forwards Copy/Paste to Ghostty surfaces) is inserted
+        // between File and View. Not driven by ShortcutCommand because
+        // its actions live on `GhosttySurfaceView`, not the dispatch
+        // table.
         let editMenuItem = NSMenuItem()
-        mainMenu.addItem(editMenuItem)
         let editMenu = NSMenu(title: "Edit")
         editMenuItem.submenu = editMenu
         editMenu.addItem(withTitle: "Copy", action: #selector(GhosttySurfaceView.copy(_:)), keyEquivalent: "c")
         editMenu.addItem(withTitle: "Paste", action: #selector(GhosttySurfaceView.paste(_:)), keyEquivalent: "v")
+        // mainMenu order so far: [App, File, View, Navigate].
+        // Insert Edit at index 2 (between File and View) so the rendered
+        // bar reads App | File | Edit | View | Navigate.
+        mainMenu.insertItem(editMenuItem, at: 2)
 
-        let viewMenuItem = NSMenuItem()
-        mainMenu.addItem(viewMenuItem)
-        let viewMenu = NSMenu(title: "View")
-        viewMenuItem.submenu = viewMenu
-        viewMenu.addItem(shortcutManager.menuItem(
-            for: .toggleQuickTerminal,
-            target: self,
-            action: #selector(handleShortcutMenuItem(_:))
-        ))
+        navigateMenuRef?.delegate = self
+    }
 
-        viewMenu.addItem(shortcutManager.menuItem(
-            for: .toggleCommandPalette,
-            target: self,
-            action: #selector(handleShortcutMenuItem(_:))
-        ))
-
-        viewMenu.addItem(shortcutManager.menuItem(
-            for: .toggleWorkspaceSearch,
-            target: self,
-            action: #selector(handleShortcutMenuItem(_:))
-        ))
-
-        viewMenu.addItem(shortcutManager.menuItem(
-            for: .composeTerminalCommand,
-            target: self,
-            action: #selector(handleShortcutMenuItem(_:))
-        ))
-
-        viewMenu.addItem(shortcutManager.menuItem(
-            for: .toggleMinimap,
-            target: self,
-            action: #selector(handleShortcutMenuItem(_:))
-        ))
-
-        viewMenu.addItem(shortcutManager.menuItem(
-            for: .toggleWorkspaceMinimap,
-            target: self,
-            action: #selector(handleShortcutMenuItem(_:))
-        ))
-
-        viewMenu.addItem(shortcutManager.menuItem(
-            for: .toggleMaximizeActiveEntry,
-            target: self,
-            action: #selector(handleShortcutMenuItem(_:))
-        ))
-
-        viewMenu.addItem(.separator())
-
-        viewMenu.addItem(shortcutManager.menuItem(
-            for: .openAgentControlCenter,
-            target: self,
-            action: #selector(handleShortcutMenuItem(_:))
-        ))
-
-        viewMenu.addItem(shortcutManager.menuItem(
-            for: .openClipboardRing,
-            target: self,
-            action: #selector(handleShortcutMenuItem(_:))
-        ))
-
-        viewMenu.addItem(shortcutManager.menuItem(
-            for: .markScrollbackPosition,
-            target: self,
-            action: #selector(handleShortcutMenuItem(_:))
-        ))
-
-        viewMenu.addItem(shortcutManager.menuItem(
-            for: .nextScrollbackBookmark,
-            target: self,
-            action: #selector(handleShortcutMenuItem(_:))
-        ))
-
-        viewMenu.addItem(shortcutManager.menuItem(
-            for: .previousScrollbackBookmark,
-            target: self,
-            action: #selector(handleShortcutMenuItem(_:))
-        ))
-
-        let navigateMenuItem = NSMenuItem()
-        mainMenu.addItem(navigateMenuItem)
-        let navigateMenu = NSMenu(title: "Navigate")
-        navigateMenuItem.submenu = navigateMenu
-
-        navigateMenu.addItem(shortcutManager.menuItem(
-            for: .focusNextEntry,
-            target: self,
-            action: #selector(handleShortcutMenuItem(_:))
-        ))
-
-        navigateMenu.addItem(shortcutManager.menuItem(
-            for: .focusPreviousEntry,
-            target: self,
-            action: #selector(handleShortcutMenuItem(_:))
-        ))
-
-        navigateMenu.addItem(.separator())
-
-        navigateMenu.addItem(shortcutManager.menuItem(
-            for: .moveActiveEntryRight,
-            target: self,
-            action: #selector(handleShortcutMenuItem(_:))
-        ))
-
-        navigateMenu.addItem(shortcutManager.menuItem(
-            for: .moveActiveEntryLeft,
-            target: self,
-            action: #selector(handleShortcutMenuItem(_:))
-        ))
-
-        navigateMenu.addItem(.separator())
-
-        navigateMenu.addItem(shortcutManager.menuItem(
-            for: .focusNextPane,
-            target: self,
-            action: #selector(handleShortcutMenuItem(_:))
-        ))
-
-        navigateMenu.addItem(shortcutManager.menuItem(
-            for: .focusPreviousPane,
-            target: self,
-            action: #selector(handleShortcutMenuItem(_:))
-        ))
-
-        navigateMenu.addItem(.separator())
-
-        navigateMenu.addItem(shortcutManager.menuItem(
-            for: .splitPaneVertical,
-            target: self,
-            action: #selector(handleShortcutMenuItem(_:))
-        ))
-
-        navigateMenu.addItem(shortcutManager.menuItem(
-            for: .splitPaneHorizontal,
-            target: self,
-            action: #selector(handleShortcutMenuItem(_:))
-        ))
-
-        navigateMenu.addItem(shortcutManager.menuItem(
-            for: .closeActivePane,
-            target: self,
-            action: #selector(handleShortcutMenuItem(_:))
-        ))
-
-        navigateMenu.addItem(.separator())
-
-        navigateMenu.addItem(shortcutManager.menuItem(
-            for: .activateNextWorkspace,
-            target: self,
-            action: #selector(handleShortcutMenuItem(_:))
-        ))
-
-        navigateMenu.addItem(shortcutManager.menuItem(
-            for: .activatePreviousWorkspace,
-            target: self,
-            action: #selector(handleShortcutMenuItem(_:))
-        ))
-
-        navigateMenu.addItem(.separator())
-
-        workspaceMenuItems.removeAll()
-        for command in [
-            ShortcutCommand.activateWorkspace1,
-            .activateWorkspace2,
-            .activateWorkspace3,
-            .activateWorkspace4,
-            .activateWorkspace5,
-            .activateWorkspace6,
-            .activateWorkspace7,
-            .activateWorkspace8,
-            .activateWorkspace9,
-        ] {
+    /// Insert one `NSMenuItem` per command in `entries`, with separators
+    /// between adjacent entries whose `group` differs. `entries` must be
+    /// pre-sorted by `order`.
+    private func populate(menu: NSMenu, with entries: [(ShortcutCommand, ShortcutMenuPlacement)]) {
+        var lastGroup: Int?
+        for (command, placement) in entries {
+            if let last = lastGroup, last != placement.group {
+                menu.addItem(.separator())
+            }
             let item = shortcutManager.menuItem(
                 for: command,
                 target: self,
                 action: #selector(handleShortcutMenuItem(_:))
             )
-            workspaceMenuItems.append(item)
-            navigateMenu.addItem(item)
+            menu.addItem(item)
+            // Track `Go to Workspace N` so menuNeedsUpdate can hide the
+            // ones past the current workspace count.
+            if command.workspaceShortcutIndex != nil {
+                workspaceMenuItems.append(item)
+            }
+            lastGroup = placement.group
         }
-        navigateMenu.delegate = self
     }
 
     // MARK: - NSMenuDelegate
@@ -614,14 +417,37 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate
 
     private func installShortcutMonitor() {
         eventMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
-            guard let self, let command = self.shortcutManager.command(for: event) else {
-                return event
-            }
-
+            guard let self else { return event }
+            // `assumeIsolated` requires its return type be Sendable; NSEvent
+            // isn't, so we use a Bool flag and decide what to return outside
+            // the bridge.
+            var consumed = false
             MainActor.assumeIsolated {
+                guard let command = self.shortcutManager.command(for: event) else { return }
+                // Some commands are scoped to a specific content type —
+                // e.g. image-zoom only applies when the active pane is an
+                // ImageContent. Without this filter, ⌘= would steal
+                // Ghostty's font-size shortcut on terminals.
+                guard self.shouldDispatch(command) else { return }
                 self.performShortcut(command)
+                consumed = true
             }
-            return nil
+            return consumed ? nil : event
+        }
+    }
+
+    /// Whether the shortcut monitor should consume `command` right now.
+    /// Returning false lets the originating event pass through to the
+    /// normal responder chain.
+    private func shouldDispatch(_ command: ShortcutCommand) -> Bool {
+        guard command.isContentScoped else { return true }
+        switch command {
+        case .zoomImageIn, .zoomImageOut, .zoomImageReset:
+            return activeController()?.activePaneContent() is ImageContent
+        default:
+            // Content-scoped command without a routing rule yet — fall
+            // through. Add the case above when introducing the command.
+            return true
         }
     }
 
@@ -633,33 +459,28 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate
         performShortcut(command)
     }
 
-    /// `Go to Workspace N` items are always present in the main menu (they
-    /// bind a fixed ⌘1..⌘9 shortcut each), but N may exceed the current
-    /// workspace count. Grey them out so users don't think ⌘5 is hot.
+    /// Validates menu items registered against `ShortcutCommand`s.
+    /// Two reasons we say "false" here:
+    ///   1. `Go to Workspace N` items are always present so their `⌘N`
+    ///      key equivalents stay bound, but N may exceed the current
+    ///      workspace count.
+    ///   2. Content-scoped commands (e.g. image zoom) should be greyed
+    ///      out — and the matching key equivalent should fall through —
+    ///      when the active pane isn't of the right kind.
     func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
         guard let rawValue = menuItem.representedObject as? String,
               let command = ShortcutCommand(rawValue: rawValue) else {
             return true
         }
-        if let index = workspaceShortcutIndex(command) {
+        if let index = command.workspaceShortcutIndex {
             let count = activeController()?.workspaceCount ?? 0
             return index < count
         }
-        return true
-    }
-
-    private func workspaceShortcutIndex(_ command: ShortcutCommand) -> Int? {
         switch command {
-        case .activateWorkspace1: return 0
-        case .activateWorkspace2: return 1
-        case .activateWorkspace3: return 2
-        case .activateWorkspace4: return 3
-        case .activateWorkspace5: return 4
-        case .activateWorkspace6: return 5
-        case .activateWorkspace7: return 6
-        case .activateWorkspace8: return 7
-        case .activateWorkspace9: return 8
-        default: return nil
+        case .zoomImageIn, .zoomImageOut, .zoomImageReset:
+            return activeController()?.activePaneContent() is ImageContent
+        default:
+            return true
         }
     }
 
@@ -844,6 +665,12 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate
             activeController()?.stepScrollbackBookmark(by: 1)
         case .previousScrollbackBookmark:
             activeController()?.stepScrollbackBookmark(by: -1)
+        case .zoomImageIn:
+            activeController()?.zoomActiveImage(.zoomIn)
+        case .zoomImageOut:
+            activeController()?.zoomActiveImage(.zoomOut)
+        case .zoomImageReset:
+            activeController()?.zoomActiveImage(.reset)
         case .resetState:
             activeController()?.resetState(nil)
         case .openRecentFolders:
