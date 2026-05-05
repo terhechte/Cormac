@@ -99,16 +99,14 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate
     }
 
     private func focusAgentAttentionEvent(_ event: AgentAttentionEvent) {
-        NSApp.activate(ignoringOtherApps: true)
-
         guard let workspaceRaw = event.workspaceID,
               let workspaceID = UUID(uuidString: workspaceRaw),
               let controller = controllers.values.first(where: { $0.containsWorkspace(workspaceID) }) else {
-            activeController()?.window?.makeKeyAndOrderFront(nil)
+            activateCormacWindow(activeController()?.window)
             return
         }
 
-        controller.window?.makeKeyAndOrderFront(nil)
+        activateCormacWindow(controller.window)
         if let entryRaw = event.entryID,
            let entryID = UUID(uuidString: entryRaw) {
             if let paneRaw = event.paneID,
@@ -117,6 +115,26 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate
             } else {
                 controller.focusEntry(entryID, in: workspaceID)
             }
+        }
+        activateCormacWindow(controller.window)
+    }
+
+    private func activateCormacWindow(_ window: NSWindow?) {
+        activateRunningApplication()
+        NSApp.activate(ignoringOtherApps: true)
+        window?.makeKeyAndOrderFront(nil)
+        DispatchQueue.main.async {
+            self.activateRunningApplication()
+            NSApp.activate(ignoringOtherApps: true)
+            window?.makeKeyAndOrderFront(nil)
+        }
+    }
+
+    private func activateRunningApplication() {
+        if #available(macOS 14.0, *) {
+            NSRunningApplication.current.activate(options: [.activateAllWindows])
+        } else {
+            NSRunningApplication.current.activate(options: [.activateAllWindows, .activateIgnoringOtherApps])
         }
     }
 
@@ -191,6 +209,8 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate
             AgentHookBridge.shared.handleEnabledPreferenceChange()
         case AppPreferences.Key.cliAgentNotificationHooksAutoInstall.rawValue:
             AgentHookBridge.shared.handleAutoInstallPreferenceChange()
+        case AppPreferences.Key.agentBrowserSkillAutoInstall.rawValue:
+            CormacControlBridge.shared.handleBrowserSkillPreferenceChange()
         default:
             break
         }

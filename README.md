@@ -7,6 +7,8 @@
 - `Vendor/ghostty`: source checkout of [ghostty-org/ghostty](https://github.com/ghostty-org/ghostty)
 - `Vendor/ghostty/macos/GhosttyKit.xcframework`: native macOS Ghostty binary built from that source
 - `Sources/Cormac`: the minimal AppKit host application
+- `Sources/CormacACP`: Agent Client Protocol card support
+- `Sources/CormacAgentHook`: helper used by terminal-agent notification hooks
 - `Scripts/build-ghosttykit.sh`: helper to rebuild the local Ghostty xcframework
 - `Scripts/make-app-bundle.sh`: packages the SwiftPM executable as `Build/Cormac.app` with Ghostty resources
 
@@ -41,6 +43,50 @@ open Build/Cormac.app
 ```
 
 Running the bundled app gives Ghostty access to its `terminfo` database and shell-integration resources. The package intentionally starts as a single-window, single-surface terminal so it stays small and easy to customize. The host runtime and surface view live in `Sources/Cormac/GhosttyRuntime.swift` and `Sources/Cormac/GhosttySurfaceView.swift`.
+
+## Agent Integration
+
+Cormac supports two different ways to work with AI coding agents.
+
+### Terminal Agent Hooks
+
+Terminal cards can run any CLI tool, but Cormac's notification hook integration is currently implemented for `claude` and `codex` when they are launched by command name from a Cormac terminal. Enable it in `Settings > Agent Alerts > Enable CLI notification hooks`, then open a new terminal card and run:
+
+```bash
+claude
+codex
+```
+
+New terminal cards get Cormac-specific environment variables and wrapper directories prepended to `PATH`. The agent wrapper installs Cormac hooks into the agent's normal config, then launches the real CLI outside the wrapper path. Existing terminal cards keep their old environment, so open a fresh terminal after changing the setting.
+
+Cormac also installs a `cormac-browser` wrapper for browser-card control inside Cormac's Application Support directory and exposes it to new terminal/ACP agent sessions through their environment. The command is a shell executable, so agents should invoke it through Bash:
+
+```bash
+cormac-browser open https://slashdot.org
+cormac-browser state
+cormac-browser close
+```
+
+ACP coding-agent cards receive this environment directly and do not require personal skill files. Terminal-launched CLI agents can optionally discover the command through `cormac-browser` skills; that write is disabled by default and must be enabled in `Settings > Agent Alerts > Browser Tool Discovery`. When enabled, Cormac writes only under agent config directories that already exist: `~/.claude/skills/cormac-browser/SKILL.md`, `~/.codex/skills/cormac-browser/SKILL.md`, and `~/.config/opencode/skills/cormac-browser/SKILL.md`.
+
+The helper can surface permission prompts, questions, idle/replied events, denied requests, and stop events as notifications and in-app attention highlights. By default Cormac uses macOS banners; enable `Settings > Agent Alerts > Use Cormac floating notifications instead of macOS banners` to show Cormac's own floating windows for both terminal hooks and ACP cards. Informational floating notifications offer `OK` to dismiss or `Open` to bring Cormac forward, select the originating workspace/card/pane, and scroll the card strip to it. Use `Settings > Agent Alerts > Show Test Prompt` to verify the floating prompt UI.
+
+Current limits:
+
+- Only `claude` and `codex` have built-in wrappers.
+- Running an agent through an absolute path, alias, script, `npx`, or another wrapper can bypass Cormac's wrapper.
+- Other CLI agents still run normally, but they will not produce Cormac agent notifications until Cormac has hook support for them.
+
+### ACP Coding Agent Cards
+
+ACP cards run agents through the Agent Client Protocol instead of a terminal shell.
+
+1. Open `Settings > Coding Agents`.
+2. Click `Refresh Registry` to install from the ACP registry, or `Add Existing...` to point at an ACP executable.
+3. Create a card with `File > New Coding Agent...` or the command palette entry `New Coding Agent...`.
+4. Pick the configured client.
+
+The card launches the ACP client over stdio, creates or loads an ACP session, and renders the transcript natively. Permission requests appear both inside the card and through Cormac's agent attention system. Agent replies can produce a notification/highlight when the turn completes, using either macOS banners or Cormac floating notifications depending on the Agent Alerts delivery setting.
 
 ## Vim Bindings
 

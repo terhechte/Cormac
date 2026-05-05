@@ -51,6 +51,10 @@ final class GhosttySurfaceView: NSView {
         true
     }
 
+    override var mouseDownCanMoveWindow: Bool {
+        false
+    }
+
     override func becomeFirstResponder() -> Bool {
         let accepted = super.becomeFirstResponder()
         if accepted {

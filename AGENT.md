@@ -8,6 +8,7 @@ Cormac is a macOS AppKit application that hosts `libghostty` to drive terminals,
 
 - Executable target: `Cormac` (Swift package, minimum macOS 13)
 - Library target: `GridLinked` (AI-session indexer used by the ⌘F search)
+- Library target: `CormacACP` (Agent Client Protocol cards and client settings)
 - Binary target: `GhosttyKit.xcframework` (vendored at `Vendor/ghostty/macos/`)
 - Main app sources: `Sources/Cormac`
 - GridLinked sources: `Sources/GridLinked`
@@ -95,6 +96,7 @@ CormacApp                        (main entry, parses CLI flags)
     ShortcutManager              (user key bindings, menu item generation)
     CommandPaletteController     (⌘K palette — in-window overlay)
     WorkspaceSearchController    (⌘F content search — in-window overlay)
+    AgentAttentionCenter.shared  (agent notifications, highlights, hook inbox)
     WorkspaceStatePersistence    (debounced state.json writes)
     [WorkspaceWindowController]  (one per window)
       WorkspaceStore             (workspaces, active id, observer list)
@@ -104,7 +106,7 @@ CormacApp                        (main entry, parses CLI flags)
           EntryContainerView     (one per WorkspaceEntry: header + SplitTreeView)
             SplitTreeView        (renders a SplitTree; one leaf = one pane)
               <WorkspaceEntryContent>
-                 TerminalContent / WebViewContent / ImageContent / FileListContent
+                 TerminalContent / WebViewContent / ImageContent / FileListContent / ACPAgentContent
       QuickTerminalPanel         (slide-up ⌘` drawer, per workspace, with ✕ close)
       MinimapOverlayView         (bottom hover / pinned minimap, keyboard nav)
       MaximizedEntryOverlay      (⌃Space: single-card full-viewport mode)
@@ -118,6 +120,7 @@ Conceptual rules:
 - **Many** entries per workspace, arranged left-to-right in a scrollable strip.
 - **Many** panes per entry, arranged by a `SplitTree` (split rectangles, no tabs inside a pane).
 - Content type per leaf can be terminal, web view, image, or file list — terminals are just one kind.
+- Coding-agent entries are native ACP cards; terminal cards can also run CLI agents with optional notification hooks.
 - **One** pane content view exists per pane; maximized mode **reparents** it rather than copying (see Maximize below).
 
 ## Ghostty Runtime Layer
@@ -148,12 +151,92 @@ Host notifications emitted by the runtime (all declared in `GhosttyRuntime.swift
 
 `AppDelegate.installGhosttyActionObservers()` is the single consumer of these notifications today — it routes them into `WorkspaceWindowController` methods (new tab → insert a terminal entry, new split → split the active pane, close → close entry / window / quick terminal as appropriate).
 
+## Agent Integration / Attention
+
+Cormac has two agent surfaces that share the same attention/notification system:
+
+1. **Terminal agent hooks** — a normal Ghostty terminal card running a CLI agent such as Claude Code or Codex.
+2. **ACP coding-agent cards** — native cards backed by Agent Client Protocol sessions.
+
+Shared attention infrastructure lives in `Sources/Cormac/AgentAttention`:
+
+- `AgentAttentionCenter.swift` — the central `@MainActor` event bus. It stores active events, posts `AgentAttentionCenter.didChange`, sends `UNUserNotificationCenter` notifications unless custom delivery is enabled, opens floating windows when appropriate, routes activation through `onActivate`, and clears highlights when a card/pane is focused.
+- `AgentAttentionFloatingWindow.swift` — non-activating floating prompt/window used for actionable permission/question events, custom non-actionable notifications, and the Settings test prompt.
+- `AgentHookBridge.swift` — prepares the terminal hook environment, wrapper binaries, `cormac-browser` control wrapper, optional browser discovery skills, inbox paths, and persisted hook-enabled state.
+- `Sources/CormacAgentHook/CormacAgentHook.swift` — bundled command-line helper invoked by Claude/Codex hook configs. It converts hook JSON on stdin into `AgentAttentionEvent` JSON files in the inbox and waits for response files when the hook is actionable.
+
+`AppDelegate.installAgentAttentionHandling()` starts the center at launch and sets `onActivate` so notification clicks focus the matching workspace/card/pane. `WorkspaceWindowController` observes `AgentAttentionCenter.didChange` and applies highlights to workspace tabs, cards, panes, maximized overlays, and minimaps.
+
+Delivery mode is controlled by `AppPreferences.agentCustomNotificationsEnabled` (`Settings > Agent Alerts > Use Cormac floating notifications instead of macOS banners`). When false, informational events use macOS banners and actionable events may also open the floating response window. When true, both terminal-hook and ACP attention events skip `UNUserNotificationCenter` and open Cormac floating windows instead. Informational custom windows show the agent's best available message (`detail` for ACP replies, `message` for hook events), include the working path when available, and provide `OK` / `Open`: `OK` only clears the notification, while `Open` activates Cormac, selects the originating workspace/card/pane, scrolls the strip to that card, clears the attention event, and closes the prompt.
+
+### Terminal CLI Hooks
+
+`GhosttySurfaceConfiguration.init()` seeds every new terminal surface with Ghostty shell-integration env plus `AgentHookBridge.shared.environmentVariables`. `WorkspaceWindowController.makeTerminalContent(...)` then merges per-pane IDs:
+
+- `CORMAC_WORKSPACE_ID`
+- `CORMAC_ENTRY_ID`
+- `CORMAC_PANE_ID`
+- `CORMAC_TERMINAL_ROLE=entry`
+
+Quick terminals get the workspace ID and `CORMAC_TERMINAL_ROLE=quick-terminal`, but no entry/pane ID.
+
+`CormacControlBridge` is always prepared for new terminal/ACP agent sessions, independent of the notification-hooks setting:
+
+- Creates `~/Library/Application Support/Cormac/AgentTools/inbox`.
+- Creates `~/Library/Application Support/Cormac/AgentTools/responses`.
+- Creates `~/Library/Application Support/Cormac/AgentTools/bin/cormac-browser`.
+- Prepends that control bin directory to `PATH`.
+- Sets `CORMAC_CONTROL_INBOX`, `CORMAC_CONTROL_RESPONSE_DIR`, `CORMAC_CONTROL_BIN`, and `CORMAC_CONTROL_HELPER`.
+
+ACP coding-agent cards get the control environment directly and do not need a filesystem skill. Terminal-launched CLI agents can optionally use personal skills for discovery; `Settings > Agent Alerts > Browser Tool Discovery` controls whether Cormac may write `cormac-browser` skills, and the default is off. When enabled, Cormac writes only under agent config directories that already exist: `~/.claude/skills/cormac-browser/SKILL.md`, `~/.codex/skills/cormac-browser/SKILL.md`, and `~/.config/opencode/skills/cormac-browser/SKILL.md`. If an agent says "I don't see a tool called cormac-browser", the session either predates the env install, was not launched from Cormac, or does not have the optional skill loaded. Start a new Cormac terminal/coding-agent card and retry `command -v cormac-browser`.
+
+When `Settings > Agent Alerts > Enable CLI notification hooks` is on, `AgentHookBridge`:
+
+- Creates `~/Library/Application Support/Cormac/AgentHooks/inbox`.
+- Creates `~/Library/Application Support/Cormac/AgentHooks/bin`.
+- Writes wrapper scripts named `claude` and `codex`.
+- Prepends that wrapper directory to `PATH`.
+- Sets `CORMAC_AGENT_HOOK_INBOX`, `CORMAC_AGENT_WRAPPER_DIR`, `CORMAC_AGENT_NOTIFICATION_HOOKS_ENABLED=1`, and `CORMAC_AGENT_HOOK_HELPER` when the bundled helper exists.
+
+The wrappers install hooks opportunistically on first run, then remove the wrapper directory from `PATH` and `exec` the real CLI. Built-in hook support is currently limited to:
+
+- Claude Code: `PermissionRequest`, `PermissionDenied`, `PreToolUse` for `AskUserQuestion` / `ExitPlanMode`, `Notification` for permission/elicitation/idle prompts, `Elicitation`, and `Stop`.
+- Codex: `PermissionRequest` and `Stop`, plus enabling `codex_hooks = true` in `~/.codex/config.toml`.
+
+Important limitations:
+
+- Existing terminal surfaces do not receive new hook env after the setting changes; users need a new terminal card.
+- Launching an agent by absolute path, alias, shell function, package runner, or nested wrapper can bypass Cormac's `PATH` wrapper.
+- Other terminal agents run normally but will not produce Cormac notifications until a wrapper/config mapping is added.
+- Many hook-install and inbox failures are currently swallowed to avoid breaking shells; add diagnostics before changing behavior that could block terminal startup.
+
+### ACP Coding-Agent Cards
+
+ACP support lives in `Sources/CormacACP` and is documented separately in `ACP.md`.
+
+- `ACPClientStore` persists configured clients at `~/Library/Application Support/Cormac/acp-clients.json`.
+- `ACPClientsSettingsViewController` backs `Settings > Coding Agents`, including registry refresh and manually added executables.
+- `ACPAgentSessionController` launches the selected client over stdio, initializes ACP, creates/loads a session, listens for `session/update`, and reduces ACP protocol updates into `ACPAgentEvent` values.
+- `ACPAgentContent` renders the native transcript and exposes `onPermissionRequest` / `onAgentResponse` callbacks.
+- `WorkspaceWindowController.makeCodingAgentContent(...)` converts those callbacks into `AgentAttentionEvent` values with workspace/card context.
+
+Permission flow:
+
+1. ACP client calls `session/request_permission`.
+2. `ACPHostDelegate.handlePermissionRequest` forwards it to `ACPPermissionBroker`.
+3. The broker emits `.permissionRequest`.
+4. `ACPAgentContent.presentPermissionRequest` shows the in-card approval UI and calls `onPermissionRequest`.
+5. `WorkspaceWindowController` submits an `.acp` `AgentAttentionEvent` with one button per ACP permission option.
+6. Resolving the Cormac attention event calls back into `ACPAgentContent.resolvePermissionRequest(...)`, then resumes the broker continuation.
+
+Reply/done notifications are currently inferred in `ACPAgentContent`: assistant chunks received while the session is marked busy are buffered, and `onAgentResponse` emits an `.idle` attention event when busy flips back to false. If you need stronger semantics, prefer extending `ACPAgentSessionController` to emit an explicit event based on `SessionPromptResponse.stopReason`.
+
 ## Model Layer (`Sources/Cormac/Model`)
 
 All model types are `Codable` and (where possible) `Sendable` value types so `WorkspaceStateSnapshot` can round-trip cleanly.
 
 - `Workspace.swift` — `Workspace { id, title, rootFolder, accentColor, entries, activeEntryID, activePaneID, quickTerminal, paneHistories }`. Custom `Decodable` tolerates missing `paneHistories` on older snapshots.
-- `WorkspaceEntry.swift` — `WorkspaceEntry { id, title, kind, splitTree, width }`. `kind` is `.terminal | .webView(URL) | .image(URL) | .fileList(URL)`.
+- `WorkspaceEntry.swift` — `WorkspaceEntry { id, title, kind, splitTree, width }`. `kind` includes terminal, web view, image, file list, git diff, and ACP coding-agent cards.
 - `SplitTree.swift` — indirect enum `leaf(PaneID) | split(axis, [Child{tree, ratio}])`. Contains navigation helpers (`nextPaneID(after:)`, `splitLeaf`, flattening, ratio math).
 - `WorkspaceAccentColor.swift` — preset palette + custom hex colors used by tab pills and strip accents.
 - `PaneHistory.swift` — captured scrollback for a pane, surfaced as a "Session History" button until the entry closes.
@@ -203,7 +286,7 @@ Each subfolder is a self-contained feature; files mostly correspond 1:1 to types
   3. GridLinked cached AI-coding-agent sessions.
   Also presents through `WorkspaceOverlayHost`.
 - `Minimap/MinimapOverlayView.swift` — bottom hover / pinned minimap. See § Minimap below.
-- `Settings/SettingsWindowController.swift` + `GeneralSettingsViewController` / `TerminalSettingsViewController` / `ShortcutsSettingsViewController` + `KeyRecorderView.swift` — segmented settings window with live key-recording. **Toolbar delegate is wired before `window.toolbar = toolbar` is assigned** — reversing that order leaves the toolbar empty on first show.
+- `Settings/SettingsWindowController.swift` + `GeneralSettingsViewController` / `TerminalSettingsViewController` / `AgentAlertsSettingsViewController` / `ACPClientsSettingsViewController` / `ShortcutsSettingsViewController` + `KeyRecorderView.swift` — segmented settings window with live key-recording, CLI hook toggles, and ACP client management. **Toolbar delegate is wired before `window.toolbar = toolbar` is assigned** — reversing that order leaves the toolbar empty on first show.
 
 ## Overlay Host (Palette & Search)
 

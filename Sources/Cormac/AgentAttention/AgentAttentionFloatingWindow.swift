@@ -15,6 +15,9 @@ final class AgentAttentionFloatingWindowManager {
         controller.onAction = { eventID, actionID, text in
             AgentAttentionCenter.shared.resolve(eventID: eventID, actionID: actionID, text: text)
         }
+        controller.onOpen = { eventID in
+            AgentAttentionCenter.shared.openNotification(eventID: eventID)
+        }
         controller.onDismiss = { eventID in
             AgentAttentionCenter.shared.dismissFloatingWindow(eventID: eventID)
         }
@@ -52,6 +55,7 @@ final class AgentAttentionFloatingWindowManager {
 @MainActor
 private final class AgentAttentionFloatingWindowController: NSWindowController, NSWindowDelegate {
     var onAction: ((String, String, String?) -> Void)?
+    var onOpen: ((String) -> Void)?
     var onDismiss: ((String) -> Void)?
 
     private let event: AgentAttentionEvent
@@ -146,7 +150,7 @@ private final class AgentAttentionFloatingWindowController: NSWindowController, 
         scroll.drawsBackground = false
         scroll.borderType = .bezelBorder
         scroll.translatesAutoresizingMaskIntoConstraints = false
-        scroll.heightAnchor.constraint(equalToConstant: event.allowsTextResponse == true ? 230 : 310).isActive = true
+        scroll.heightAnchor.constraint(equalToConstant: scrollHeight).isActive = true
         scroll.widthAnchor.constraint(equalToConstant: 480).isActive = true
 
         let promptView = NSTextView()
@@ -188,6 +192,9 @@ private final class AgentAttentionFloatingWindowController: NSWindowController, 
         let actions = event.actions ?? []
         if actions.isEmpty, event.allowsTextResponse == true {
             buttons.addArrangedSubview(makeButton(action: AgentAttentionAction(id: "submit", label: "Submit", style: .primary)))
+        } else if actions.isEmpty {
+            buttons.addArrangedSubview(makeButton(action: AgentAttentionAction(id: Self.okActionID, label: "OK", style: .secondary)))
+            buttons.addArrangedSubview(makeButton(action: AgentAttentionAction(id: Self.openActionID, label: "Open", style: .primary)))
         } else {
             for action in actions {
                 buttons.addArrangedSubview(makeButton(action: action))
@@ -204,6 +211,13 @@ private final class AgentAttentionFloatingWindowController: NSWindowController, 
         return root
     }
 
+    private var scrollHeight: CGFloat {
+        if event.allowsTextResponse == true {
+            return 230
+        }
+        return event.isActionable ? 310 : 340
+    }
+
     private func makeButton(action: AgentAttentionAction) -> NSButton {
         let button = AgentActionButton(title: action.label, target: self, action: #selector(actionButtonPressed(_:)))
         button.actionID = action.id
@@ -214,6 +228,9 @@ private final class AgentAttentionFloatingWindowController: NSWindowController, 
     }
 
     private func fullPromptText() -> String {
+        if !event.isActionable {
+            return notificationPromptText()
+        }
         var parts = [event.message]
         if let detail = event.detail, !detail.isEmpty {
             parts.append(detail)
@@ -227,10 +244,67 @@ private final class AgentAttentionFloatingWindowController: NSWindowController, 
         return parts.joined(separator: "\n\n")
     }
 
+    private func notificationPromptText() -> String {
+        let primaryText: String?
+        switch event.source {
+        case .acp:
+            primaryText = event.detail?.nilIfEmpty ?? event.message.nilIfEmpty
+        case .hook, .terminal:
+            primaryText = event.message.nilIfEmpty ?? event.detail?.nilIfEmpty
+        }
+        var parts = [
+            primaryText ?? fallbackAttentionMessage(),
+        ]
+        if let cwd = event.cwd?.nilIfEmpty {
+            parts.append("Path: \(cwd)")
+        }
+        return parts.joined(separator: "\n\n")
+    }
+
+    private func fallbackAttentionMessage() -> String {
+        if let cwd = event.cwd?.nilIfEmpty {
+            return "\(event.agent) in \(cwd) needs your attention."
+        }
+        return "\(event.agent) needs your attention."
+    }
+
     @objc private func actionButtonPressed(_ sender: AgentActionButton) {
+        if shouldOpenAndActivate(actionID: sender.actionID) {
+            onOpen?(event.id)
+            return
+        }
+        if shouldDismissOnly(actionID: sender.actionID) {
+            onDismiss?(event.id)
+            return
+        }
         let text = textView.string.trimmingCharacters(in: .whitespacesAndNewlines)
         onAction?(event.id, sender.actionID ?? "submit", text.isEmpty ? nil : text)
     }
+
+    private func shouldOpenAndActivate(actionID: String?) -> Bool {
+        guard let actionID else { return false }
+        if actionID == Self.openActionID { return true }
+        return actionID == "open" && isHookNotificationActionPair
+    }
+
+    private func shouldDismissOnly(actionID: String?) -> Bool {
+        guard let actionID else { return false }
+        if actionID == Self.okActionID { return true }
+        return actionID == "ok" && isHookNotificationActionPair
+    }
+
+    private var isHookNotificationActionPair: Bool {
+        guard event.source == .hook,
+              event.responseFilePath == nil,
+              let actions = event.actions,
+              actions.count == 2 else {
+            return false
+        }
+        return Set(actions.map { $0.id.lowercased() }) == ["ok", "open"]
+    }
+
+    private static let okActionID = "__cormac_ok"
+    private static let openActionID = "__cormac_open"
 }
 
 private final class AgentAttentionPanel: NSPanel {
@@ -240,4 +314,10 @@ private final class AgentAttentionPanel: NSPanel {
 
 private final class AgentActionButton: NSButton {
     var actionID: String?
+}
+
+private extension String {
+    var nilIfEmpty: String? {
+        isEmpty ? nil : self
+    }
 }

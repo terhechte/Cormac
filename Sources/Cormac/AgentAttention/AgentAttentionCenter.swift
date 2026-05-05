@@ -333,7 +333,11 @@ final class AgentAttentionCenter: NSObject, UNUserNotificationCenterDelegate {
         }
         postAttentionChange()
 
-        if event.isActionable {
+        let useCustomNotifications = AppPreferences.shared.agentCustomNotificationsEnabled
+
+        if useCustomNotifications {
+            AgentAttentionFloatingWindowManager.shared.present(event)
+        } else if event.isActionable {
             // ACP: the conversation card already renders an inline
             // approval; the floating window is only useful when Cormac
             // isn't frontmost. Hook: there's no inline UI — the agent
@@ -354,7 +358,7 @@ final class AgentAttentionCenter: NSObject, UNUserNotificationCenterDelegate {
             }
         }
 
-        if Self.canUseUserNotifications {
+        if !useCustomNotifications, Self.canUseUserNotifications {
             let content = UNMutableNotificationContent()
             content.title = event.title
             content.body = event.message
@@ -368,6 +372,14 @@ final class AgentAttentionCenter: NSObject, UNUserNotificationCenterDelegate {
             )
             UNUserNotificationCenter.current().add(request)
         }
+    }
+
+    func openNotification(eventID: String) {
+        guard let event = eventsByID[eventID] ?? activeEventsByID[eventID] else { return }
+        activeEventsByID.removeValue(forKey: eventID)
+        AgentAttentionFloatingWindowManager.shared.dismiss(eventID: eventID)
+        postAttentionChange()
+        onActivate?(event)
     }
 
     func resolve(eventID: String, actionID: String, text: String?) {
@@ -385,7 +397,11 @@ final class AgentAttentionCenter: NSObject, UNUserNotificationCenterDelegate {
 
     func dismissFloatingWindow(eventID: String) {
         guard let event = eventsByID[eventID] ?? activeEventsByID[eventID] else { return }
-        if event.source == .hook {
+        if !event.isActionable {
+            activeEventsByID.removeValue(forKey: eventID)
+            AgentAttentionFloatingWindowManager.shared.dismiss(eventID: eventID)
+            postAttentionChange()
+        } else if event.source == .hook {
             resolve(eventID: eventID, actionID: "fallback", text: nil)
         } else {
             AgentAttentionFloatingWindowManager.shared.dismiss(eventID: eventID)

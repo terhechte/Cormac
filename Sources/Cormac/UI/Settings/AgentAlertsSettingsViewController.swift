@@ -13,6 +13,16 @@ final class AgentAlertsSettingsViewController: NSViewController {
         target: nil,
         action: nil
     )
+    private let agentBrowserSkillCheckbox = NSButton(
+        checkboxWithTitle: "Install cormac-browser skills for local CLI agents",
+        target: nil,
+        action: nil
+    )
+    private let customNotificationsCheckbox = NSButton(
+        checkboxWithTitle: "Use Cormac floating notifications instead of macOS banners",
+        target: nil,
+        action: nil
+    )
     private let testButton = NSButton(title: "Show Test Prompt", target: nil, action: nil)
     private let testStatusLabel = NSTextField.cormacLabel("", style: .caption, color: .secondaryLabelColor)
     private let bannerStatusLabel = NSTextField.cormacLabel("Checking system banner permission…", style: .caption, color: .secondaryLabelColor)
@@ -23,17 +33,29 @@ final class AgentAlertsSettingsViewController: NSViewController {
         root.autoresizingMask = [.width, .height]
         view = root
 
+        let scrollView = NSScrollView(frame: root.bounds)
+        scrollView.autoresizingMask = [.width, .height]
+        scrollView.hasVerticalScroller = true
+        scrollView.drawsBackground = false
+        scrollView.borderType = .noBorder
+        root.addSubview(scrollView)
+
+        let documentView = AgentAlertsSettingsDocumentView(frame: NSRect(x: 0, y: 0, width: 640, height: 920))
+        documentView.autoresizingMask = [.width]
+        scrollView.documentView = documentView
+
         let stack = NSStackView()
         stack.orientation = .vertical
         stack.alignment = .leading
         stack.spacing = 14
         stack.translatesAutoresizingMaskIntoConstraints = false
-        root.addSubview(stack)
+        documentView.addSubview(stack)
 
         NSLayoutConstraint.activate([
-            stack.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 24),
-            stack.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -24),
-            stack.topAnchor.constraint(equalTo: root.topAnchor, constant: 24),
+            stack.leadingAnchor.constraint(equalTo: documentView.leadingAnchor, constant: 24),
+            stack.trailingAnchor.constraint(lessThanOrEqualTo: documentView.trailingAnchor, constant: -24),
+            stack.topAnchor.constraint(equalTo: documentView.topAnchor, constant: 24),
+            stack.bottomAnchor.constraint(lessThanOrEqualTo: documentView.bottomAnchor, constant: -24),
         ])
 
         let title = NSTextField.cormacLabel("Notification Hooks", style: .titleSmall)
@@ -72,11 +94,51 @@ final class AgentAlertsSettingsViewController: NSViewController {
 
         updateAutoInstallEnabled()
 
+        let browserDivider = NSBox()
+        browserDivider.boxType = .separator
+        browserDivider.translatesAutoresizingMaskIntoConstraints = false
+        browserDivider.widthAnchor.constraint(equalToConstant: 520).isActive = true
+        stack.addArrangedSubview(browserDivider)
+
+        let browserTitle = NSTextField.cormacLabel("Browser Tool Discovery", style: .titleSmall)
+        stack.addArrangedSubview(browserTitle)
+
+        agentBrowserSkillCheckbox.state = AppPreferences.shared.agentBrowserSkillAutoInstall ? .on : .off
+        agentBrowserSkillCheckbox.target = self
+        agentBrowserSkillCheckbox.action = #selector(agentBrowserSkillCheckboxChanged(_:))
+        stack.addArrangedSubview(agentBrowserSkillCheckbox)
+
+        let browserNote = CormacSettingsControls.noteLabel(
+            "Off by default. ACP coding-agent cards receive cormac-browser through Cormac's session environment and do not need this. When enabled, Cormac writes SKILL.md only under existing agent config directories: ~/.claude, ~/.codex, and ~/.config/opencode.",
+            maxWidth: 520
+        )
+        stack.addArrangedSubview(browserNote)
+
         let divider = NSBox()
         divider.boxType = .separator
         divider.translatesAutoresizingMaskIntoConstraints = false
         divider.widthAnchor.constraint(equalToConstant: 520).isActive = true
         stack.addArrangedSubview(divider)
+
+        let deliveryTitle = NSTextField.cormacLabel("Notification Delivery", style: .titleSmall)
+        stack.addArrangedSubview(deliveryTitle)
+
+        customNotificationsCheckbox.state = AppPreferences.shared.agentCustomNotificationsEnabled ? .on : .off
+        customNotificationsCheckbox.target = self
+        customNotificationsCheckbox.action = #selector(customNotificationsCheckboxChanged(_:))
+        stack.addArrangedSubview(customNotificationsCheckbox)
+
+        let deliveryNote = CormacSettingsControls.noteLabel(
+            "When enabled, both terminal hooks and ACP coding-agent cards use Cormac's floating notification windows for agent replies, questions, and permission prompts. Cormac will not post macOS notification banners.",
+            maxWidth: 520
+        )
+        stack.addArrangedSubview(deliveryNote)
+
+        let deliveryDivider = NSBox()
+        deliveryDivider.boxType = .separator
+        deliveryDivider.translatesAutoresizingMaskIntoConstraints = false
+        deliveryDivider.widthAnchor.constraint(equalToConstant: 520).isActive = true
+        stack.addArrangedSubview(deliveryDivider)
 
         let bannerTitle = NSTextField.cormacLabel("System Banner Permission", style: .titleSmall)
         stack.addArrangedSubview(bannerTitle)
@@ -123,6 +185,11 @@ final class AgentAlertsSettingsViewController: NSViewController {
     }
 
     private func refreshBannerStatus() {
+        if AppPreferences.shared.agentCustomNotificationsEnabled {
+            bannerStatusLabel.stringValue = "System banners are not used while Cormac floating notifications are enabled."
+            openSystemSettingsButton.isHidden = true
+            return
+        }
         Task { @MainActor [weak self] in
             let state = await AgentAttentionCenter.shared.notificationAuthorizationState()
             self?.bannerStatusLabel.stringValue = state.displaySummary
@@ -145,6 +212,15 @@ final class AgentAlertsSettingsViewController: NSViewController {
 
     @objc private func autoInstallCheckboxChanged(_ sender: NSButton) {
         AppPreferences.shared.cliAgentNotificationHooksAutoInstall = sender.state == .on
+    }
+
+    @objc private func agentBrowserSkillCheckboxChanged(_ sender: NSButton) {
+        AppPreferences.shared.agentBrowserSkillAutoInstall = sender.state == .on
+    }
+
+    @objc private func customNotificationsCheckboxChanged(_ sender: NSButton) {
+        AppPreferences.shared.agentCustomNotificationsEnabled = sender.state == .on
+        refreshBannerStatus()
     }
 
     private func updateAutoInstallEnabled() {
@@ -201,4 +277,8 @@ final class AgentAlertsSettingsViewController: NSViewController {
             forceFloatingWindow: true
         )
     }
+}
+
+private final class AgentAlertsSettingsDocumentView: NSView {
+    override var isFlipped: Bool { true }
 }

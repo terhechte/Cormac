@@ -748,10 +748,11 @@ struct CormacAgentHook {
         case "notification":
             // Claude's TUI owns the actual decision for Notification hooks
             // (the hook output schema can't approve/deny a tool call). We
-            // surface a single dismiss action so the floating window has
-            // something to close it with.
+            // surface local-only actions for either clearing the prompt or
+            // jumping back to the originating terminal card.
             return [
-                ["id": "dismiss", "label": "Got it", "style": "primary"],
+                ["id": "ok", "label": "OK", "style": "secondary"],
+                ["id": "open", "label": "Open", "style": "primary"],
             ]
         default:
             return nil

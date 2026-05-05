@@ -33,6 +33,23 @@ final class AppPreferences {
         defaults.bool(forKey: Key.cliAgentNotificationHooksAutoInstall.rawValue)
     }
 
+    /// Whether Cormac is allowed to write browser discovery skills into
+    /// existing local agent config directories, such as `~/.claude`,
+    /// `~/.codex`, and `~/.config/opencode`. Defaults to `false`; ACP
+    /// coding-agent cards receive the browser control environment directly
+    /// and do not need this filesystem write.
+    nonisolated static func agentBrowserSkillAutoInstall(in defaults: UserDefaults = .standard) -> Bool {
+        defaults.bool(forKey: Key.agentBrowserSkillAutoInstall.rawValue)
+    }
+
+    /// When true, agent attention events use Cormac's own floating windows
+    /// instead of posting through `UNUserNotificationCenter`. Defaults to
+    /// false so existing installs keep using macOS notification banners until
+    /// the user explicitly switches delivery modes.
+    nonisolated static func agentCustomNotificationsEnabled(in defaults: UserDefaults = .standard) -> Bool {
+        defaults.bool(forKey: Key.agentCustomNotificationsEnabled.rawValue)
+    }
+
     enum Key: String {
         case entryDefaultWidth = "Cormac.preferences.entryDefaultWidth"
         case quickTerminalDefaultHeight = "Cormac.preferences.quickTerminalDefaultHeight"
@@ -44,6 +61,8 @@ final class AppPreferences {
         case vimBindingsEnabled = "Cormac.preferences.vimBindingsEnabled"
         case cliAgentNotificationHooksEnabled = "Cormac.preferences.cliAgentNotificationHooksEnabled"
         case cliAgentNotificationHooksAutoInstall = "Cormac.preferences.cliAgentNotificationHooksAutoInstall"
+        case agentBrowserSkillAutoInstall = "Cormac.preferences.agentBrowserSkillAutoInstall"
+        case agentCustomNotificationsEnabled = "Cormac.preferences.agentCustomNotificationsEnabled"
     }
 
     private let defaults: UserDefaults
@@ -178,6 +197,26 @@ final class AppPreferences {
         set {
             defaults.set(newValue, forKey: Key.cliAgentNotificationHooksAutoInstall.rawValue)
             post(.cliAgentNotificationHooksAutoInstall)
+        }
+    }
+
+    var agentBrowserSkillAutoInstall: Bool {
+        get {
+            Self.agentBrowserSkillAutoInstall(in: defaults)
+        }
+        set {
+            defaults.set(newValue, forKey: Key.agentBrowserSkillAutoInstall.rawValue)
+            post(.agentBrowserSkillAutoInstall)
+        }
+    }
+
+    var agentCustomNotificationsEnabled: Bool {
+        get {
+            Self.agentCustomNotificationsEnabled(in: defaults)
+        }
+        set {
+            defaults.set(newValue, forKey: Key.agentCustomNotificationsEnabled.rawValue)
+            post(.agentCustomNotificationsEnabled)
         }
     }
 

@@ -220,15 +220,23 @@ final class AgentHookBridge: @unchecked Sendable {
 final class CormacControlBridge: @unchecked Sendable {
     static let shared = CormacControlBridge()
 
+    private struct BrowserSkillInstallTarget {
+        let name: String
+        let configDirectoryURL: URL
+        let skillURL: URL
+    }
+
     let supportURL: URL
     let inboxURL: URL
     let responseURL: URL
     let wrapperDirectoryURL: URL
+    private let browserSkillInstallTargets: [BrowserSkillInstallTarget]
 
     private let lock = NSLock()
     private var prepared = false
 
     private init() {
+        let homeURL = FileManager.default.homeDirectoryForCurrentUser
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
             ?? FileManager.default.temporaryDirectory
         supportURL = base
@@ -237,6 +245,17 @@ final class CormacControlBridge: @unchecked Sendable {
         inboxURL = supportURL.appendingPathComponent("inbox", isDirectory: true)
         responseURL = supportURL.appendingPathComponent("responses", isDirectory: true)
         wrapperDirectoryURL = supportURL.appendingPathComponent("bin", isDirectory: true)
+
+        let claudeDirectoryURL = homeURL.appendingPathComponent(".claude", isDirectory: true)
+        let codexDirectoryURL = homeURL.appendingPathComponent(".codex", isDirectory: true)
+        let openCodeDirectoryURL = homeURL
+            .appendingPathComponent(".config", isDirectory: true)
+            .appendingPathComponent("opencode", isDirectory: true)
+        browserSkillInstallTargets = [
+            Self.browserSkillTarget(name: "Claude Code", configDirectoryURL: claudeDirectoryURL),
+            Self.browserSkillTarget(name: "Codex", configDirectoryURL: codexDirectoryURL),
+            Self.browserSkillTarget(name: "OpenCode", configDirectoryURL: openCodeDirectoryURL),
+        ]
     }
 
     var environmentVariables: [String: String] {
@@ -270,10 +289,18 @@ final class CormacControlBridge: @unchecked Sendable {
             try FileManager.default.createDirectory(at: responseURL, withIntermediateDirectories: true)
             try FileManager.default.createDirectory(at: wrapperDirectoryURL, withIntermediateDirectories: true)
             try writeBrowserWrapper()
+            try writeBrowserSkillsIfAllowed()
         } catch {
             // Control tools are opportunistic; terminals should still open
             // normally if the helper wrapper cannot be prepared.
         }
+    }
+
+    func handleBrowserSkillPreferenceChange() {
+        guard AppPreferences.agentBrowserSkillAutoInstall() else { return }
+        do {
+            try writeBrowserSkillsToExistingAgentDirectories()
+        } catch {}
     }
 
     private func writeBrowserWrapper() throws {
@@ -293,5 +320,72 @@ final class CormacControlBridge: @unchecked Sendable {
             [.posixPermissions: 0o755],
             ofItemAtPath: url.path
         )
+    }
+
+    private static func browserSkillTarget(name: String, configDirectoryURL: URL) -> BrowserSkillInstallTarget {
+        let skillURL = configDirectoryURL
+            .appendingPathComponent("skills", isDirectory: true)
+            .appendingPathComponent("cormac-browser", isDirectory: true)
+            .appendingPathComponent("SKILL.md")
+        return BrowserSkillInstallTarget(name: name, configDirectoryURL: configDirectoryURL, skillURL: skillURL)
+    }
+
+    private func writeBrowserSkillsIfAllowed() throws {
+        guard AppPreferences.agentBrowserSkillAutoInstall() else { return }
+        try writeBrowserSkillsToExistingAgentDirectories()
+    }
+
+    private func writeBrowserSkillsToExistingAgentDirectories() throws {
+        for target in browserSkillInstallTargets where directoryExists(at: target.configDirectoryURL) {
+            try writeBrowserSkill(to: target)
+        }
+    }
+
+    private func writeBrowserSkill(to target: BrowserSkillInstallTarget) throws {
+        let text = """
+        ---
+        name: cormac-browser
+        description: Control Cormac's in-app browser cards. Use when the user asks to open a website in Cormac, use cormac-browser, browse with Cormac, inspect a webpage, click/type/scroll in a browser card, or close a browser card.
+        allowed-tools: Bash(cormac-browser *)
+        ---
+
+        # Cormac Browser
+
+        `cormac-browser` is a shell command available in Cormac-launched terminal sessions. It may not appear as a native \(target.name) tool. Use shell execution to run it.
+
+        Before the first use in a session, check that it is available:
+
+        ```bash
+        command -v cormac-browser
+        ```
+
+        If it is missing, tell the user to open a new Cormac terminal or coding-agent card so the Cormac environment is refreshed.
+
+        ## Common Commands
+
+        ```bash
+        cormac-browser open https://slashdot.org
+        cormac-browser close
+        cormac-browser list
+        cormac-browser state
+        cormac-browser navigate https://example.com
+        cormac-browser search "query"
+        cormac-browser click 3
+        cormac-browser input 5 "text"
+        cormac-browser scroll down
+        cormac-browser find_text "text"
+        cormac-browser evaluate "document.title"
+        cormac-browser screenshot /tmp/cormac-browser.png
+        ```
+
+        The command prints JSON. Inspect `ok`, `error`, and `result`. Report failures plainly instead of claiming the command is not a tool.
+        """
+        try FileManager.default.createDirectory(at: target.skillURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try text.write(to: target.skillURL, atomically: true, encoding: .utf8)
+    }
+
+    private func directoryExists(at url: URL) -> Bool {
+        var isDirectory = ObjCBool(false)
+        return FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirectory) && isDirectory.boolValue
     }
 }
