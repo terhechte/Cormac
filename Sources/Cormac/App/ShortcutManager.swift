@@ -64,6 +64,8 @@ enum ShortcutCommand: String, CaseIterable {
     case toggleQuickTerminal
     case toggleCommandPalette
     case toggleWorkspaceSearch
+    case toggleFileNavigatorSidebar
+    case toggleWorkNotesSidebar
     case composeTerminalCommand
     case toggleMinimap
     case toggleWorkspaceMinimap
@@ -148,6 +150,10 @@ enum ShortcutCommand: String, CaseIterable {
             return "Command Palette"
         case .toggleWorkspaceSearch:
             return "Search Workspace…"
+        case .toggleFileNavigatorSidebar:
+            return "Toggle File Navigator"
+        case .toggleWorkNotesSidebar:
+            return "Toggle Work Notes"
         case .composeTerminalCommand:
             return "Command Composer…"
         case .toggleMinimap:
@@ -207,7 +213,7 @@ enum ShortcutCommand: String, CaseIterable {
              .splitPaneHorizontal,
              .closeActivePane:
             return .split
-        case .toggleQuickTerminal, .toggleCommandPalette, .toggleWorkspaceSearch, .composeTerminalCommand, .toggleMinimap, .toggleWorkspaceMinimap, .toggleMaximizeActiveEntry, .openAgentControlCenter, .openClipboardRing, .markScrollbackPosition, .nextScrollbackBookmark, .previousScrollbackBookmark, .zoomImageIn, .zoomImageOut, .zoomImageReset:
+        case .toggleQuickTerminal, .toggleCommandPalette, .toggleWorkspaceSearch, .toggleFileNavigatorSidebar, .toggleWorkNotesSidebar, .composeTerminalCommand, .toggleMinimap, .toggleWorkspaceMinimap, .toggleMaximizeActiveEntry, .openAgentControlCenter, .openClipboardRing, .markScrollbackPosition, .nextScrollbackBookmark, .previousScrollbackBookmark, .zoomImageIn, .zoomImageOut, .zoomImageReset:
             return .view
         case .openSettings:
             return .app
@@ -253,14 +259,18 @@ enum ShortcutCommand: String, CaseIterable {
             return .init(menu: .view, order: 1, group: 0)
         case .toggleWorkspaceSearch:
             return .init(menu: .view, order: 2, group: 0)
-        case .composeTerminalCommand:
+        case .toggleFileNavigatorSidebar:
             return .init(menu: .view, order: 3, group: 0)
-        case .toggleMinimap:
+        case .toggleWorkNotesSidebar:
             return .init(menu: .view, order: 4, group: 0)
-        case .toggleWorkspaceMinimap:
+        case .composeTerminalCommand:
             return .init(menu: .view, order: 5, group: 0)
-        case .toggleMaximizeActiveEntry:
+        case .toggleMinimap:
             return .init(menu: .view, order: 6, group: 0)
+        case .toggleWorkspaceMinimap:
+            return .init(menu: .view, order: 7, group: 0)
+        case .toggleMaximizeActiveEntry:
+            return .init(menu: .view, order: 8, group: 0)
         case .openAgentControlCenter:
             return .init(menu: .view, order: 10, group: 1)
         case .openClipboardRing:
@@ -573,6 +583,10 @@ final class ShortcutManager {
             return ShortcutBinding(keyEquivalent: "k", modifiers: [.command])
         case .toggleWorkspaceSearch:
             return ShortcutBinding(keyEquivalent: "f", modifiers: [.command])
+        case .toggleFileNavigatorSidebar:
+            return ShortcutBinding(keyEquivalent: "0", modifiers: [.command, .shift])
+        case .toggleWorkNotesSidebar:
+            return ShortcutBinding(keyEquivalent: "0", modifiers: [.command, .option])
         case .composeTerminalCommand:
             return ShortcutBinding(keyEquivalent: "j", modifiers: [.command])
         case .toggleMinimap:

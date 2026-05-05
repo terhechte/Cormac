@@ -24,6 +24,15 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
     private let workspaceViewport = NSView()
     private let tabBarView = WorkspaceTabBarView()
     private let indexingIndicator = IndexingIndicatorView()
+    private let fileNavigatorSidebar = WorkspaceFileNavigatorSidebarView()
+    private let workNotesSidebar = WorkspaceNotesSidebarView()
+    private let fileNavigatorToggleButton = NSButton()
+    private let workNotesToggleButton = NSButton()
+    private var fileNavigatorWidthConstraint: NSLayoutConstraint?
+    private var workNotesWidthConstraint: NSLayoutConstraint?
+    private var isFileNavigatorVisible = true
+    private var isWorkNotesVisible = false
+    private var inMemoryWorkspaceNotes: [Workspace.ID: String] = [:]
     private var indexingObserverToken: UUID?
 
     private var storeObserverToken: WorkspaceStore.ChangeToken?
@@ -104,6 +113,8 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
     private static let workspaceMinimapBottomOffset: CGFloat = 14
     private static let minimapRefreshInterval: TimeInterval = 0.333
     private static let minimapAutoHideDelay: TimeInterval = 0.4
+    private static let fileNavigatorSidebarWidth: CGFloat = 272
+    private static let workNotesSidebarWidth: CGFloat = 320
 
     init(runtime: GhosttyRuntime, store: WorkspaceStore) {
         self.runtime = runtime
@@ -177,6 +188,14 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
         }
         tabBarView.onReorderWorkspace = { [weak self] workspaceID, targetIndex in
             self?.store.moveWorkspace(workspaceID, to: targetIndex)
+        }
+
+        fileNavigatorSidebar.onOpenFile = { url in
+            NSWorkspace.shared.open(url)
+        }
+        workNotesSidebar.onTextChange = { [weak self] text in
+            guard let self, let workspaceID = self.store.activeWorkspaceID else { return }
+            self.inMemoryWorkspaceNotes[workspaceID] = text
         }
 
         storeObserverToken = store.addObserver { [weak self] _ in
@@ -1096,6 +1115,14 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
             // focused, because QuickTerminalPanel isn't in the entry walk).
             restoreFocusToActiveEntry(in: workspace.id)
         }
+    }
+
+    @objc func toggleFileNavigatorSidebar(_ sender: Any?) {
+        setFileNavigatorVisible(!isFileNavigatorVisible, animated: true)
+    }
+
+    @objc func toggleWorkNotesSidebar(_ sender: Any?) {
+        setWorkNotesVisible(!isWorkNotesVisible, animated: true)
     }
 
     /// Called from the surface-close notification handler when the quick
@@ -2201,31 +2228,84 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
         rootContentView.layer?.backgroundColor = CormacDesign.Color.appBackground.cgColor
         window.contentView = rootContentView
 
+        configureSidebarToggleButton(
+            fileNavigatorToggleButton,
+            symbolName: "sidebar.left",
+            accessibilityLabel: "Toggle File Navigator",
+            action: #selector(toggleFileNavigatorSidebar(_:))
+        )
+        configureSidebarToggleButton(
+            workNotesToggleButton,
+            symbolName: "sidebar.right",
+            accessibilityLabel: "Toggle Work Notes",
+            action: #selector(toggleWorkNotesSidebar(_:))
+        )
+        rootContentView.addSubview(fileNavigatorToggleButton)
+        rootContentView.addSubview(workNotesToggleButton)
+
         tabBarView.translatesAutoresizingMaskIntoConstraints = false
         rootContentView.addSubview(tabBarView)
+
+        fileNavigatorSidebar.translatesAutoresizingMaskIntoConstraints = false
+        rootContentView.addSubview(fileNavigatorSidebar)
+
+        workNotesSidebar.translatesAutoresizingMaskIntoConstraints = false
+        rootContentView.addSubview(workNotesSidebar)
 
         workspaceViewport.translatesAutoresizingMaskIntoConstraints = false
         workspaceViewport.wantsLayer = true
         workspaceViewport.layer?.backgroundColor = CormacDesign.Color.appBackground.cgColor
         rootContentView.addSubview(workspaceViewport)
 
+        let fileNavigatorWidthConstraint = fileNavigatorSidebar.widthAnchor.constraint(
+            equalToConstant: Self.fileNavigatorSidebarWidth
+        )
+        let workNotesWidthConstraint = workNotesSidebar.widthAnchor.constraint(
+            equalToConstant: isWorkNotesVisible ? Self.workNotesSidebarWidth : 0
+        )
+        self.fileNavigatorWidthConstraint = fileNavigatorWidthConstraint
+        self.workNotesWidthConstraint = workNotesWidthConstraint
+
         let constraints = [
-            tabBarView.leadingAnchor.constraint(equalTo: rootContentView.leadingAnchor, constant: 72),
-            tabBarView.trailingAnchor.constraint(equalTo: rootContentView.trailingAnchor, constant: -12),
+            fileNavigatorToggleButton.leadingAnchor.constraint(equalTo: rootContentView.leadingAnchor, constant: 72),
+            fileNavigatorToggleButton.topAnchor.constraint(equalTo: rootContentView.topAnchor, constant: 7),
+            fileNavigatorToggleButton.widthAnchor.constraint(equalToConstant: 24),
+            fileNavigatorToggleButton.heightAnchor.constraint(equalToConstant: 22),
+
+            workNotesToggleButton.trailingAnchor.constraint(equalTo: rootContentView.trailingAnchor, constant: -12),
+            workNotesToggleButton.topAnchor.constraint(equalTo: rootContentView.topAnchor, constant: 7),
+            workNotesToggleButton.widthAnchor.constraint(equalToConstant: 24),
+            workNotesToggleButton.heightAnchor.constraint(equalToConstant: 22),
+
+            tabBarView.leadingAnchor.constraint(equalTo: fileNavigatorToggleButton.trailingAnchor, constant: 8),
+            tabBarView.trailingAnchor.constraint(equalTo: workNotesToggleButton.leadingAnchor, constant: -8),
             tabBarView.topAnchor.constraint(equalTo: rootContentView.topAnchor, constant: 4),
             tabBarView.heightAnchor.constraint(equalToConstant: 34),
-            workspaceViewport.leadingAnchor.constraint(equalTo: rootContentView.leadingAnchor),
-            workspaceViewport.trailingAnchor.constraint(equalTo: rootContentView.trailingAnchor),
+
+            fileNavigatorSidebar.leadingAnchor.constraint(equalTo: rootContentView.leadingAnchor),
+            fileNavigatorSidebar.topAnchor.constraint(equalTo: tabBarView.bottomAnchor, constant: 6),
+            fileNavigatorSidebar.bottomAnchor.constraint(equalTo: rootContentView.bottomAnchor),
+            fileNavigatorWidthConstraint,
+
+            workNotesSidebar.trailingAnchor.constraint(equalTo: rootContentView.trailingAnchor),
+            workNotesSidebar.topAnchor.constraint(equalTo: tabBarView.bottomAnchor, constant: 6),
+            workNotesSidebar.bottomAnchor.constraint(equalTo: rootContentView.bottomAnchor),
+            workNotesWidthConstraint,
+
+            workspaceViewport.leadingAnchor.constraint(equalTo: fileNavigatorSidebar.trailingAnchor),
+            workspaceViewport.trailingAnchor.constraint(equalTo: workNotesSidebar.leadingAnchor),
             workspaceViewport.bottomAnchor.constraint(equalTo: rootContentView.bottomAnchor),
             workspaceViewport.topAnchor.constraint(equalTo: tabBarView.bottomAnchor, constant: 6),
         ]
         NSLayoutConstraint.activate(constraints)
+        setFileNavigatorVisible(isFileNavigatorVisible, animated: false)
+        setWorkNotesVisible(isWorkNotesVisible, animated: false)
 
         indexingIndicator.translatesAutoresizingMaskIntoConstraints = false
         indexingIndicator.isHidden = true
         rootContentView.addSubview(indexingIndicator, positioned: .above, relativeTo: workspaceViewport)
         NSLayoutConstraint.activate([
-            indexingIndicator.trailingAnchor.constraint(equalTo: rootContentView.trailingAnchor, constant: -12),
+            indexingIndicator.trailingAnchor.constraint(equalTo: workspaceViewport.trailingAnchor, constant: -12),
             indexingIndicator.bottomAnchor.constraint(equalTo: rootContentView.bottomAnchor, constant: -10),
         ])
 
@@ -2249,6 +2329,71 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
         }
     }
 
+    private func configureSidebarToggleButton(
+        _ button: NSButton,
+        symbolName: String,
+        accessibilityLabel: String,
+        action: Selector
+    ) {
+        button.translatesAutoresizingMaskIntoConstraints = false
+        button.image = NSImage(systemSymbolName: symbolName, accessibilityDescription: accessibilityLabel)
+        button.imagePosition = .imageOnly
+        button.bezelStyle = .texturedRounded
+        button.isBordered = false
+        button.focusRingType = .none
+        button.controlSize = .small
+        button.toolTip = accessibilityLabel
+        button.target = self
+        button.action = action
+    }
+
+    private func setFileNavigatorVisible(_ visible: Bool, animated: Bool) {
+        isFileNavigatorVisible = visible
+        fileNavigatorWidthConstraint?.constant = visible ? Self.fileNavigatorSidebarWidth : 0
+        fileNavigatorSidebar.isHidden = !visible
+        fileNavigatorToggleButton.contentTintColor = visible ? .controlAccentColor : .secondaryLabelColor
+        relayoutSidebars(animated: animated)
+    }
+
+    private func setWorkNotesVisible(_ visible: Bool, animated: Bool) {
+        isWorkNotesVisible = visible
+        workNotesWidthConstraint?.constant = visible ? Self.workNotesSidebarWidth : 0
+        workNotesSidebar.isHidden = !visible
+        workNotesToggleButton.contentTintColor = visible ? .controlAccentColor : .secondaryLabelColor
+        relayoutSidebars(animated: animated)
+        if visible {
+            workNotesSidebar.focusEditor()
+        }
+    }
+
+    private func relayoutSidebars(animated: Bool) {
+        let updates = {
+            self.rootContentView.layoutSubtreeIfNeeded()
+            self.updateMinimapWidth()
+            self.updateWorkspaceMinimapLayout()
+        }
+
+        guard animated else {
+            updates()
+            return
+        }
+
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = 0.18
+            context.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+            updates()
+        }
+    }
+
+    private func refreshSidebarsForActiveWorkspace() {
+        fileNavigatorSidebar.configure(workspace: store.activeWorkspace)
+
+        let workspaceID = store.activeWorkspaceID
+        let title = store.activeWorkspace?.title ?? "No Workspace"
+        let text = workspaceID.flatMap { inMemoryWorkspaceNotes[$0] } ?? ""
+        workNotesSidebar.configure(workspaceID: workspaceID, title: title, text: text)
+    }
+
     private func handleStoreChanged() {
         pruneRemovedWorkspaceState()
 
@@ -2269,6 +2414,7 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
         }
         applyAgentAttentionHighlights()
         refreshMaximizedOverlayIfNeeded()
+        refreshSidebarsForActiveWorkspace()
     }
 
     private func ensureWorkspaceInfrastructure(for workspace: Workspace) {
@@ -3438,6 +3584,7 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
         emptyStateViews.removeValue(forKey: workspaceID)?.removeFromSuperview()
         quickTerminalPanels.removeValue(forKey: workspaceID)?.removeFromSuperview()
         hostViews.removeValue(forKey: workspaceID)?.removeFromSuperview()
+        inMemoryWorkspaceNotes.removeValue(forKey: workspaceID)
 
         if displayedWorkspaceID == workspaceID {
             displayedWorkspaceID = nil
@@ -3599,7 +3746,7 @@ extension WorkspaceWindowController {
         widthConstraint.priority = .required
         minimapWidthConstraint = widthConstraint
         NSLayoutConstraint.activate([
-            minimapOverlay.centerXAnchor.constraint(equalTo: rootContentView.centerXAnchor),
+            minimapOverlay.centerXAnchor.constraint(equalTo: workspaceViewport.centerXAnchor),
             minimapOverlay.bottomAnchor.constraint(equalTo: workspaceViewport.bottomAnchor, constant: -6),
             minimapOverlay.heightAnchor.constraint(equalToConstant: Self.minimapHeight),
             widthConstraint,
@@ -3613,7 +3760,7 @@ extension WorkspaceWindowController {
         workspaceMinimapWidthConstraint = workspaceWidthConstraint
         workspaceMinimapHeightConstraint = workspaceHeightConstraint
         NSLayoutConstraint.activate([
-            workspaceMinimapOverlay.centerXAnchor.constraint(equalTo: rootContentView.centerXAnchor),
+            workspaceMinimapOverlay.centerXAnchor.constraint(equalTo: workspaceViewport.centerXAnchor),
             workspaceMinimapOverlay.bottomAnchor.constraint(
                 equalTo: workspaceViewport.bottomAnchor,
                 constant: -Self.workspaceMinimapBottomOffset
@@ -3625,8 +3772,8 @@ extension WorkspaceWindowController {
         minimapHoverEdge.translatesAutoresizingMaskIntoConstraints = false
         rootContentView.addSubview(minimapHoverEdge, positioned: .above, relativeTo: workspaceViewport)
         NSLayoutConstraint.activate([
-            minimapHoverEdge.leadingAnchor.constraint(equalTo: rootContentView.leadingAnchor),
-            minimapHoverEdge.trailingAnchor.constraint(equalTo: rootContentView.trailingAnchor),
+            minimapHoverEdge.leadingAnchor.constraint(equalTo: workspaceViewport.leadingAnchor),
+            minimapHoverEdge.trailingAnchor.constraint(equalTo: workspaceViewport.trailingAnchor),
             minimapHoverEdge.bottomAnchor.constraint(equalTo: workspaceViewport.bottomAnchor),
             minimapHoverEdge.heightAnchor.constraint(equalToConstant: MinimapHoverEdgeView.height),
         ])
@@ -3848,14 +3995,14 @@ extension WorkspaceWindowController {
               let heightConstraint = workspaceMinimapHeightConstraint else {
             return
         }
-        let availableWidth = max(0, rootContentView.bounds.width - 40)
+        let availableWidth = max(0, workspaceViewport.bounds.width - 40)
         if availableWidth > 0 {
             widthConstraint.constant = min(workspaceMinimapOverlay.idealWidth, availableWidth)
         } else {
             widthConstraint.constant = workspaceMinimapOverlay.idealWidth
         }
 
-        let availableHeight = max(110, rootContentView.bounds.height - 88)
+        let availableHeight = max(110, workspaceViewport.bounds.height - 54)
         heightConstraint.constant = min(workspaceMinimapOverlay.idealHeight, availableHeight)
     }
 
@@ -3904,7 +4051,7 @@ extension WorkspaceWindowController {
     fileprivate func updateMinimapWidth() {
         guard let constraint = minimapWidthConstraint else { return }
         let ideal = minimapOverlay.idealWidth
-        let available = max(0, rootContentView.bounds.width - 32)
+        let available = max(0, workspaceViewport.bounds.width - 32)
         constraint.constant = min(ideal, available)
     }
 
@@ -4193,6 +4340,781 @@ private final class WorkspaceContentHostView: NSView {
             width: bounds.width,
             height: min(bottomPanelHeight, bounds.height)
         )
+    }
+}
+
+private struct WorkspaceFileNavigatorSignature: Equatable {
+    let workspaceID: Workspace.ID?
+    let rootURL: URL?
+    let recentDocumentURLs: [URL]
+}
+
+private enum WorkspaceGitFileStatus: Sendable {
+    case modified
+    case added
+    case deleted
+    case renamed
+    case untracked
+    case conflicted
+
+    init?(porcelainCode: String) {
+        if porcelainCode.contains("U") {
+            self = .conflicted
+        } else if porcelainCode.contains("?") {
+            self = .untracked
+        } else if porcelainCode.contains("A") {
+            self = .added
+        } else if porcelainCode.contains("D") {
+            self = .deleted
+        } else if porcelainCode.contains("R") {
+            self = .renamed
+        } else if porcelainCode.contains("M") || porcelainCode.contains("T") {
+            self = .modified
+        } else {
+            return nil
+        }
+    }
+
+    var badge: String {
+        switch self {
+        case .modified: return "M"
+        case .added: return "A"
+        case .deleted: return "D"
+        case .renamed: return "R"
+        case .untracked: return "?"
+        case .conflicted: return "!"
+        }
+    }
+
+    var color: NSColor {
+        switch self {
+        case .modified: return .systemOrange
+        case .added: return .systemGreen
+        case .deleted: return .systemRed
+        case .renamed: return .systemBlue
+        case .untracked: return .systemPurple
+        case .conflicted: return .systemPink
+        }
+    }
+}
+
+private struct WorkspaceFileNavigatorNodeData: Sendable {
+    let url: URL
+    let name: String
+    let relativePath: String
+    let isDirectory: Bool
+    let status: WorkspaceGitFileStatus?
+    let modificationDate: Date?
+    let children: [WorkspaceFileNavigatorNodeData]
+}
+
+private struct WorkspaceFileNavigatorSnapshot: Sendable {
+    let rootURL: URL
+    let root: WorkspaceFileNavigatorNodeData
+    let recentPaths: Set<String>
+    let itemCount: Int
+    let isTruncated: Bool
+
+    static func build(rootURL: URL, recentDocumentURLs: [URL]) -> WorkspaceFileNavigatorSnapshot {
+        let rootURL = rootURL.standardizedFileURL
+        let statuses = loadGitStatuses(rootURL: rootURL)
+        var itemCount = 0
+        var isTruncated = false
+        var recentCandidates: [(path: String, date: Date)] = []
+
+        let root = buildNode(
+            url: rootURL,
+            rootURL: rootURL,
+            relativePath: "",
+            statuses: statuses,
+            itemCount: &itemCount,
+            isTruncated: &isTruncated,
+            recentCandidates: &recentCandidates
+        ) ?? WorkspaceFileNavigatorNodeData(
+            url: rootURL,
+            name: rootURL.lastPathComponent.isEmpty ? rootURL.path : rootURL.lastPathComponent,
+            relativePath: "",
+            isDirectory: true,
+            status: nil,
+            modificationDate: nil,
+            children: []
+        )
+
+        var recentPaths = Set(recentDocumentURLs.compactMap { relativePath(for: $0, rootURL: rootURL) })
+        let recentlyModified = recentCandidates
+            .sorted { lhs, rhs in lhs.date > rhs.date }
+            .prefix(40)
+            .map(\.path)
+        recentPaths.formUnion(recentlyModified)
+
+        return WorkspaceFileNavigatorSnapshot(
+            rootURL: rootURL,
+            root: root,
+            recentPaths: recentPaths,
+            itemCount: itemCount,
+            isTruncated: isTruncated
+        )
+    }
+
+    private static func buildNode(
+        url: URL,
+        rootURL: URL,
+        relativePath: String,
+        statuses: [String: WorkspaceGitFileStatus],
+        itemCount: inout Int,
+        isTruncated: inout Bool,
+        recentCandidates: inout [(path: String, date: Date)]
+    ) -> WorkspaceFileNavigatorNodeData? {
+        let keys: Set<URLResourceKey> = [.isDirectoryKey, .isPackageKey, .contentModificationDateKey]
+        let values = try? url.resourceValues(forKeys: keys)
+        let isPackage = values?.isPackage ?? false
+        let isDirectory = (values?.isDirectory ?? false) && !isPackage
+        let modificationDate = values?.contentModificationDate
+        let name = url.lastPathComponent.isEmpty ? url.path : url.lastPathComponent
+        var children: [WorkspaceFileNavigatorNodeData] = []
+
+        if isDirectory {
+            let contents = (try? FileManager.default.contentsOfDirectory(
+                at: url,
+                includingPropertiesForKeys: Array(keys),
+                options: [.skipsHiddenFiles]
+            )) ?? []
+
+            for childURL in contents {
+                guard itemCount < 5_000 else {
+                    isTruncated = true
+                    break
+                }
+                if shouldSkip(childURL) { continue }
+
+                let childName = childURL.lastPathComponent
+                let childRelativePath = relativePath.isEmpty ? childName : relativePath + "/" + childName
+                itemCount += 1
+                if let child = buildNode(
+                    url: childURL,
+                    rootURL: rootURL,
+                    relativePath: childRelativePath,
+                    statuses: statuses,
+                    itemCount: &itemCount,
+                    isTruncated: &isTruncated,
+                    recentCandidates: &recentCandidates
+                ) {
+                    children.append(child)
+                }
+            }
+
+            children.sort { lhs, rhs in
+                if lhs.isDirectory != rhs.isDirectory {
+                    return lhs.isDirectory
+                }
+                return lhs.name.localizedCaseInsensitiveCompare(rhs.name) == .orderedAscending
+            }
+        } else if let modificationDate, !relativePath.isEmpty {
+            recentCandidates.append((relativePath, modificationDate))
+        }
+
+        return WorkspaceFileNavigatorNodeData(
+            url: url,
+            name: name,
+            relativePath: relativePath,
+            isDirectory: isDirectory,
+            status: statuses[relativePath],
+            modificationDate: modificationDate,
+            children: children
+        )
+    }
+
+    private static func shouldSkip(_ url: URL) -> Bool {
+        let name = url.lastPathComponent
+        return name == ".git" || name == ".build" || name == "DerivedData"
+    }
+
+    private static func relativePath(for url: URL, rootURL: URL) -> String? {
+        let path = url.standardizedFileURL.path
+        let rootPath = rootURL.standardizedFileURL.path
+        if path == rootPath { return "" }
+        guard path.hasPrefix(rootPath + "/") else { return nil }
+        return String(path.dropFirst(rootPath.count + 1))
+    }
+
+    private static func loadGitStatuses(rootURL: URL) -> [String: WorkspaceGitFileStatus] {
+        let process = Process()
+        let pipe = Pipe()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/env")
+        process.arguments = ["git", "-C", rootURL.path, "status", "--porcelain=v1"]
+        process.standardOutput = pipe
+        process.standardError = Pipe()
+
+        do {
+            try process.run()
+            process.waitUntilExit()
+        } catch {
+            return [:]
+        }
+
+        guard process.terminationStatus == 0 else { return [:] }
+        let data = pipe.fileHandleForReading.readDataToEndOfFile()
+        guard let output = String(data: data, encoding: .utf8) else { return [:] }
+
+        var result: [String: WorkspaceGitFileStatus] = [:]
+        for line in output.split(separator: "\n", omittingEmptySubsequences: true) {
+            guard line.count >= 4 else { continue }
+            let code = String(line.prefix(2))
+            guard let status = WorkspaceGitFileStatus(porcelainCode: code) else { continue }
+
+            var path = String(line.dropFirst(3))
+            if let renameRange = path.range(of: " -> ") {
+                path = String(path[renameRange.upperBound...])
+            }
+            if path.hasPrefix("\""), path.hasSuffix("\""), path.count > 1 {
+                path.removeFirst()
+                path.removeLast()
+            }
+            result[path] = status
+        }
+        return result
+    }
+}
+
+private final class WorkspaceFileNavigatorNode {
+    let data: WorkspaceFileNavigatorNodeData
+    let children: [WorkspaceFileNavigatorNode]
+
+    init(data: WorkspaceFileNavigatorNodeData, children: [WorkspaceFileNavigatorNode]) {
+        self.data = data
+        self.children = children
+    }
+
+    var isDirectory: Bool { data.isDirectory }
+}
+
+@MainActor
+private final class WorkspaceFileNavigatorSidebarView: NSView, NSOutlineViewDataSource, NSOutlineViewDelegate, NSSearchFieldDelegate {
+    var onOpenFile: ((URL) -> Void)?
+
+    private let backgroundView = NSVisualEffectView()
+    private let titleLabel = NSTextField.cormacLabel("Files", style: .captionSemibold)
+    private let pathLabel = NSTextField.cormacLabel("", style: .monospaceCaption, color: .secondaryLabelColor)
+    private let modifiedButton = NSButton()
+    private let recentButton = NSButton()
+    private let refreshButton = NSButton()
+    private let scrollView = NSScrollView()
+    private let outlineView = NSOutlineView()
+    private let searchField = NSSearchField()
+    private let emptyLabel = NSTextField.cormacLabel("", style: .caption, color: .secondaryLabelColor)
+
+    private var representedSignature: WorkspaceFileNavigatorSignature?
+    private var snapshot: WorkspaceFileNavigatorSnapshot?
+    private var filteredRoot: WorkspaceFileNavigatorNode?
+    private var currentWorkspace: Workspace?
+    private var loadTask: Task<Void, Never>?
+    private var isModifiedOnly = false
+    private var isRecentOnly = false
+    private var emptyMessage = "Open a folder to show files."
+
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        setupViews()
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    deinit {
+        loadTask?.cancel()
+    }
+
+    func configure(workspace: Workspace?) {
+        currentWorkspace = workspace
+        let rootURL = workspace?.rootFolder?.standardizedFileURL
+        let recentURLs = workspace?.recentDocumentURLs.map(\.standardizedFileURL) ?? []
+        let signature = WorkspaceFileNavigatorSignature(
+            workspaceID: workspace?.id,
+            rootURL: rootURL,
+            recentDocumentURLs: recentURLs
+        )
+
+        titleLabel.stringValue = workspace?.title ?? "Files"
+        pathLabel.stringValue = rootURL.map(Self.shortPath) ?? "No folder"
+
+        guard signature != representedSignature else { return }
+        representedSignature = signature
+        loadTask?.cancel()
+
+        guard let rootURL else {
+            snapshot = nil
+            filteredRoot = nil
+            emptyMessage = "Open a folder to show files."
+            outlineView.reloadData()
+            updateEmptyState()
+            return
+        }
+
+        emptyMessage = "Loading files..."
+        snapshot = nil
+        filteredRoot = nil
+        outlineView.reloadData()
+        updateEmptyState()
+
+        loadTask = Task { [weak self, rootURL, recentURLs] in
+            let snapshot = await Task.detached(priority: .utility) {
+                WorkspaceFileNavigatorSnapshot.build(rootURL: rootURL, recentDocumentURLs: recentURLs)
+            }.value
+            guard !Task.isCancelled else { return }
+            self?.apply(snapshot)
+        }
+    }
+
+    private func setupViews() {
+        wantsLayer = true
+        layer?.borderColor = NSColor.separatorColor.withAlphaComponent(0.55).cgColor
+        layer?.borderWidth = 0.5
+
+        backgroundView.material = .sidebar
+        backgroundView.state = .active
+        backgroundView.blendingMode = .withinWindow
+        backgroundView.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(backgroundView)
+
+        titleLabel.textColor = .labelColor
+        titleLabel.lineBreakMode = .byTruncatingTail
+        titleLabel.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(titleLabel)
+
+        pathLabel.lineBreakMode = .byTruncatingMiddle
+        pathLabel.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(pathLabel)
+
+        configureFilterButton(
+            modifiedButton,
+            symbolName: "pencil",
+            toolTip: "Only show modified files",
+            action: #selector(toggleModifiedFilter(_:))
+        )
+        configureFilterButton(
+            recentButton,
+            symbolName: "clock",
+            toolTip: "Only show recent files",
+            action: #selector(toggleRecentFilter(_:))
+        )
+        configureFilterButton(
+            refreshButton,
+            symbolName: "arrow.clockwise",
+            toolTip: "Refresh files",
+            action: #selector(refreshFiles(_:))
+        )
+
+        let controls = NSStackView(views: [modifiedButton, recentButton, refreshButton])
+        controls.orientation = .horizontal
+        controls.spacing = 4
+        controls.alignment = .centerY
+        controls.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(controls)
+
+        let column = NSTableColumn(identifier: .init("file"))
+        column.title = ""
+        outlineView.addTableColumn(column)
+        outlineView.outlineTableColumn = column
+        outlineView.headerView = nil
+        outlineView.rowHeight = 22
+        outlineView.indentationPerLevel = 14
+        outlineView.style = .sourceList
+        outlineView.backgroundColor = .clear
+        outlineView.dataSource = self
+        outlineView.delegate = self
+        outlineView.target = self
+        outlineView.doubleAction = #selector(outlineDoubleClicked(_:))
+
+        scrollView.documentView = outlineView
+        scrollView.hasVerticalScroller = true
+        scrollView.drawsBackground = false
+        scrollView.borderType = .noBorder
+        scrollView.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(scrollView)
+
+        searchField.placeholderString = "Search"
+        searchField.font = .systemFont(ofSize: 12)
+        searchField.delegate = self
+        searchField.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(searchField)
+
+        emptyLabel.alignment = .center
+        emptyLabel.maximumNumberOfLines = 3
+        emptyLabel.lineBreakMode = .byWordWrapping
+        emptyLabel.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(emptyLabel)
+
+        NSLayoutConstraint.activate([
+            backgroundView.leadingAnchor.constraint(equalTo: leadingAnchor),
+            backgroundView.trailingAnchor.constraint(equalTo: trailingAnchor),
+            backgroundView.topAnchor.constraint(equalTo: topAnchor),
+            backgroundView.bottomAnchor.constraint(equalTo: bottomAnchor),
+
+            titleLabel.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 12),
+            titleLabel.trailingAnchor.constraint(lessThanOrEqualTo: controls.leadingAnchor, constant: -8),
+            titleLabel.topAnchor.constraint(equalTo: topAnchor, constant: 10),
+
+            controls.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -8),
+            controls.centerYAnchor.constraint(equalTo: titleLabel.centerYAnchor),
+
+            pathLabel.leadingAnchor.constraint(equalTo: titleLabel.leadingAnchor),
+            pathLabel.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -12),
+            pathLabel.topAnchor.constraint(equalTo: titleLabel.bottomAnchor, constant: 2),
+
+            scrollView.leadingAnchor.constraint(equalTo: leadingAnchor),
+            scrollView.trailingAnchor.constraint(equalTo: trailingAnchor),
+            scrollView.topAnchor.constraint(equalTo: pathLabel.bottomAnchor, constant: 8),
+            scrollView.bottomAnchor.constraint(equalTo: searchField.topAnchor, constant: -8),
+
+            searchField.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 10),
+            searchField.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -10),
+            searchField.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -10),
+            searchField.heightAnchor.constraint(equalToConstant: 26),
+
+            emptyLabel.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 18),
+            emptyLabel.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -18),
+            emptyLabel.centerYAnchor.constraint(equalTo: centerYAnchor),
+        ])
+
+        updateFilterButtonTint()
+        updateEmptyState()
+    }
+
+    private func configureFilterButton(
+        _ button: NSButton,
+        symbolName: String,
+        toolTip: String,
+        action: Selector
+    ) {
+        button.image = NSImage(systemSymbolName: symbolName, accessibilityDescription: toolTip)
+        button.imagePosition = .imageOnly
+        button.bezelStyle = .texturedRounded
+        button.isBordered = false
+        button.focusRingType = .none
+        button.controlSize = .small
+        button.toolTip = toolTip
+        button.target = self
+        button.action = action
+        button.translatesAutoresizingMaskIntoConstraints = false
+        button.widthAnchor.constraint(equalToConstant: 22).isActive = true
+        button.heightAnchor.constraint(equalToConstant: 20).isActive = true
+    }
+
+    private func apply(_ snapshot: WorkspaceFileNavigatorSnapshot) {
+        self.snapshot = snapshot
+        emptyMessage = snapshot.isTruncated
+            ? "Showing the first \(snapshot.itemCount) files. Search or filters can narrow the tree."
+            : "No files match the current filters."
+        applyFilters(expandTopLevel: true)
+    }
+
+    private func applyFilters(expandTopLevel: Bool = false) {
+        guard let snapshot else {
+            outlineView.reloadData()
+            updateEmptyState()
+            return
+        }
+
+        let query = searchField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        filteredRoot = filter(
+            node: snapshot.root,
+            query: query,
+            recentPaths: snapshot.recentPaths
+        )
+        outlineView.reloadData()
+        if expandTopLevel {
+            outlineView.expandItem(nil, expandChildren: false)
+        }
+        updateEmptyState()
+    }
+
+    private func filter(
+        node: WorkspaceFileNavigatorNodeData,
+        query: String,
+        recentPaths: Set<String>
+    ) -> WorkspaceFileNavigatorNode? {
+        let childNodes = node.children.compactMap {
+            filter(node: $0, query: query, recentPaths: recentPaths)
+        }
+        let queryMatches = query.isEmpty
+            || node.name.localizedCaseInsensitiveContains(query)
+            || node.relativePath.localizedCaseInsensitiveContains(query)
+
+        if node.isDirectory {
+            let hasFileFilter = isModifiedOnly || isRecentOnly
+            let includeDirectory = !childNodes.isEmpty || (!hasFileFilter && queryMatches)
+            return includeDirectory ? WorkspaceFileNavigatorNode(data: node, children: childNodes) : nil
+        }
+
+        if isModifiedOnly, node.status == nil { return nil }
+        if isRecentOnly, !recentPaths.contains(node.relativePath) { return nil }
+        guard queryMatches else { return nil }
+        return WorkspaceFileNavigatorNode(data: node, children: [])
+    }
+
+    private func updateEmptyState() {
+        let hasRows = outlineView.numberOfRows > 0
+        emptyLabel.stringValue = emptyMessage
+        emptyLabel.isHidden = hasRows
+    }
+
+    private func updateFilterButtonTint() {
+        modifiedButton.contentTintColor = isModifiedOnly ? .controlAccentColor : .secondaryLabelColor
+        recentButton.contentTintColor = isRecentOnly ? .controlAccentColor : .secondaryLabelColor
+        refreshButton.contentTintColor = .secondaryLabelColor
+    }
+
+    @objc private func toggleModifiedFilter(_ sender: Any?) {
+        isModifiedOnly.toggle()
+        updateFilterButtonTint()
+        applyFilters()
+    }
+
+    @objc private func toggleRecentFilter(_ sender: Any?) {
+        isRecentOnly.toggle()
+        updateFilterButtonTint()
+        applyFilters()
+    }
+
+    @objc private func refreshFiles(_ sender: Any?) {
+        let workspace = currentWorkspace
+        representedSignature = nil
+        configure(workspace: workspace)
+    }
+
+    func controlTextDidChange(_ obj: Notification) {
+        applyFilters()
+    }
+
+    func outlineView(_ outlineView: NSOutlineView, numberOfChildrenOfItem item: Any?) -> Int {
+        if let node = item as? WorkspaceFileNavigatorNode {
+            return node.children.count
+        }
+        return filteredRoot?.children.count ?? 0
+    }
+
+    func outlineView(_ outlineView: NSOutlineView, child index: Int, ofItem item: Any?) -> Any {
+        if let node = item as? WorkspaceFileNavigatorNode {
+            return node.children[index]
+        }
+        return filteredRoot!.children[index]
+    }
+
+    func outlineView(_ outlineView: NSOutlineView, isItemExpandable item: Any) -> Bool {
+        guard let node = item as? WorkspaceFileNavigatorNode else { return false }
+        return node.isDirectory && !node.children.isEmpty
+    }
+
+    func outlineView(_ outlineView: NSOutlineView, viewFor tableColumn: NSTableColumn?, item: Any) -> NSView? {
+        guard let node = item as? WorkspaceFileNavigatorNode else { return nil }
+        let identifier = NSUserInterfaceItemIdentifier("WorkspaceFileNavigatorCell")
+        let cell = outlineView.makeView(withIdentifier: identifier, owner: self) as? WorkspaceFileNavigatorCellView
+            ?? WorkspaceFileNavigatorCellView()
+        cell.identifier = identifier
+        cell.configure(node: node)
+        return cell
+    }
+
+    @objc private func outlineDoubleClicked(_ sender: Any?) {
+        let row = outlineView.clickedRow
+        guard row >= 0, let node = outlineView.item(atRow: row) as? WorkspaceFileNavigatorNode else { return }
+        if node.isDirectory {
+            if outlineView.isItemExpanded(node) {
+                outlineView.collapseItem(node)
+            } else {
+                outlineView.expandItem(node)
+            }
+        } else {
+            onOpenFile?(node.data.url)
+        }
+    }
+
+    private static func shortPath(_ url: URL) -> String {
+        let path = url.standardizedFileURL.path
+        let home = FileManager.default.homeDirectoryForCurrentUser.standardizedFileURL.path
+        if path == home { return "~" }
+        if path.hasPrefix(home + "/") {
+            return "~" + String(path.dropFirst(home.count))
+        }
+        return path
+    }
+}
+
+@MainActor
+private final class WorkspaceFileNavigatorCellView: NSTableCellView {
+    private let iconView = NSImageView()
+    private let titleField = NSTextField.cormacLabel("", style: .caption)
+    private let statusField = NSTextField.cormacLabel("", style: .monospaceCaptionSemibold)
+
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        setup()
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    private func setup() {
+        iconView.translatesAutoresizingMaskIntoConstraints = false
+        iconView.symbolConfiguration = NSImage.SymbolConfiguration(pointSize: 13, weight: .regular)
+        iconView.contentTintColor = .secondaryLabelColor
+        addSubview(iconView)
+
+        titleField.lineBreakMode = .byTruncatingMiddle
+        titleField.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(titleField)
+
+        statusField.alignment = .right
+        statusField.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(statusField)
+
+        NSLayoutConstraint.activate([
+            iconView.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 2),
+            iconView.centerYAnchor.constraint(equalTo: centerYAnchor),
+            iconView.widthAnchor.constraint(equalToConstant: 16),
+            iconView.heightAnchor.constraint(equalToConstant: 16),
+
+            titleField.leadingAnchor.constraint(equalTo: iconView.trailingAnchor, constant: 4),
+            titleField.trailingAnchor.constraint(lessThanOrEqualTo: statusField.leadingAnchor, constant: -6),
+            titleField.centerYAnchor.constraint(equalTo: centerYAnchor),
+
+            statusField.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -6),
+            statusField.centerYAnchor.constraint(equalTo: centerYAnchor),
+            statusField.widthAnchor.constraint(equalToConstant: 18),
+        ])
+    }
+
+    func configure(node: WorkspaceFileNavigatorNode) {
+        titleField.stringValue = node.data.name
+        iconView.image = NSImage(
+            systemSymbolName: node.isDirectory ? "folder" : "doc",
+            accessibilityDescription: node.isDirectory ? "Folder" : "File"
+        )
+        iconView.contentTintColor = node.isDirectory ? .systemBlue : .secondaryLabelColor
+
+        if let status = node.data.status {
+            statusField.isHidden = false
+            statusField.stringValue = status.badge
+            statusField.textColor = status.color
+        } else {
+            statusField.isHidden = true
+            statusField.stringValue = ""
+        }
+    }
+}
+
+@MainActor
+private final class WorkspaceNotesSidebarView: NSView, NSTextViewDelegate {
+    var onTextChange: ((String) -> Void)?
+
+    private let backgroundView = NSVisualEffectView()
+    private let titleLabel = NSTextField.cormacLabel("Work Notes", style: .captionSemibold)
+    private let subtitleLabel = NSTextField.cormacLabel("Unsaved", style: .caption, color: .secondaryLabelColor)
+    private let scrollView = NSScrollView()
+    private let textView = NSTextView()
+
+    private var representedWorkspaceID: Workspace.ID?
+    private var isProgrammaticTextChange = false
+
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        setupViews()
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    func configure(workspaceID: Workspace.ID?, title: String, text: String) {
+        titleLabel.stringValue = title
+        subtitleLabel.stringValue = workspaceID == nil ? "No workspace selected" : "Unsaved notes"
+        textView.isEditable = workspaceID != nil
+
+        guard representedWorkspaceID != workspaceID else { return }
+        representedWorkspaceID = workspaceID
+        isProgrammaticTextChange = true
+        textView.string = text
+        isProgrammaticTextChange = false
+    }
+
+    func focusEditor() {
+        guard textView.isEditable else { return }
+        window?.makeFirstResponder(textView)
+    }
+
+    private func setupViews() {
+        wantsLayer = true
+        layer?.borderColor = NSColor.separatorColor.withAlphaComponent(0.55).cgColor
+        layer?.borderWidth = 0.5
+
+        backgroundView.material = .sidebar
+        backgroundView.state = .active
+        backgroundView.blendingMode = .withinWindow
+        backgroundView.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(backgroundView)
+
+        titleLabel.lineBreakMode = .byTruncatingTail
+        titleLabel.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(titleLabel)
+
+        subtitleLabel.lineBreakMode = .byTruncatingTail
+        subtitleLabel.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(subtitleLabel)
+
+        textView.isRichText = false
+        textView.allowsUndo = true
+        textView.font = .systemFont(ofSize: 13)
+        textView.textColor = .labelColor
+        textView.backgroundColor = .textBackgroundColor.withAlphaComponent(0.18)
+        textView.insertionPointColor = .controlAccentColor
+        textView.textContainerInset = NSSize(width: 10, height: 10)
+        textView.delegate = self
+        textView.isVerticallyResizable = true
+        textView.isHorizontallyResizable = false
+        textView.autoresizingMask = [.width]
+        textView.textContainer?.widthTracksTextView = true
+        textView.textContainer?.containerSize = NSSize(width: 0, height: CGFloat.greatestFiniteMagnitude)
+
+        scrollView.documentView = textView
+        scrollView.hasVerticalScroller = true
+        scrollView.drawsBackground = false
+        scrollView.borderType = .noBorder
+        scrollView.translatesAutoresizingMaskIntoConstraints = false
+        scrollView.applyCormacLayer(
+            backgroundColor: NSColor.textBackgroundColor.withAlphaComponent(0.08),
+            cornerRadius: 8,
+            borderColor: NSColor.separatorColor.withAlphaComponent(0.35),
+            borderWidth: 0.5,
+            masksToBounds: true
+        )
+        addSubview(scrollView)
+
+        NSLayoutConstraint.activate([
+            backgroundView.leadingAnchor.constraint(equalTo: leadingAnchor),
+            backgroundView.trailingAnchor.constraint(equalTo: trailingAnchor),
+            backgroundView.topAnchor.constraint(equalTo: topAnchor),
+            backgroundView.bottomAnchor.constraint(equalTo: bottomAnchor),
+
+            titleLabel.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 14),
+            titleLabel.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -14),
+            titleLabel.topAnchor.constraint(equalTo: topAnchor, constant: 12),
+
+            subtitleLabel.leadingAnchor.constraint(equalTo: titleLabel.leadingAnchor),
+            subtitleLabel.trailingAnchor.constraint(equalTo: titleLabel.trailingAnchor),
+            subtitleLabel.topAnchor.constraint(equalTo: titleLabel.bottomAnchor, constant: 2),
+
+            scrollView.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 12),
+            scrollView.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -12),
+            scrollView.topAnchor.constraint(equalTo: subtitleLabel.bottomAnchor, constant: 12),
+            scrollView.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -12),
+        ])
+    }
+
+    func textDidChange(_ notification: Notification) {
+        guard !isProgrammaticTextChange else { return }
+        onTextChange?(textView.string)
     }
 }
 

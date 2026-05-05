@@ -689,6 +689,10 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate
             showCommandPalette()
         case .toggleWorkspaceSearch:
             showWorkspaceSearch()
+        case .toggleFileNavigatorSidebar:
+            activeController()?.toggleFileNavigatorSidebar(nil)
+        case .toggleWorkNotesSidebar:
+            activeController()?.toggleWorkNotesSidebar(nil)
         case .composeTerminalCommand:
             activeController()?.showTerminalCommandComposer()
         case .toggleMinimap:
