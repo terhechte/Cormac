@@ -30,6 +30,7 @@ final class FileListContent: NSObject, WorkspaceEntryContent {
     var onTitleChange: ((String) -> Void)?
     var onBecomeActive: (() -> Void)?
     var onOpenTerminalHere: ((URL) -> Void)?
+    var onOpenFile: ((URL) -> Void)?
 
     init(url: URL) {
         self.rootURL = url
@@ -218,7 +219,7 @@ final class FileListContent: NSObject, WorkspaceEntryContent {
             currentURL = entry.url
             reload()
         } else {
-            NSWorkspace.shared.open(entry.url)
+            onOpenFile?(entry.url)
         }
     }
 

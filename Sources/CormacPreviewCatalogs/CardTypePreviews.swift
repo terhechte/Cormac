@@ -8,6 +8,7 @@ private enum PreviewCardKind: String, CaseIterable, Identifiable {
     case webView = "Web View"
     case image = "Image / PDF"
     case fileList = "File List"
+    case editor = "Editor"
     case gitDiff = "Git Diff"
     case codingAgent = "Coding Agent"
 
@@ -19,6 +20,7 @@ private enum PreviewCardKind: String, CaseIterable, Identifiable {
         case .webView: .systemBlue
         case .image: .systemPurple
         case .fileList: .systemTeal
+        case .editor: .systemYellow
         case .gitDiff: .systemOrange
         case .codingAgent: .systemIndigo
         }
@@ -30,6 +32,7 @@ private enum PreviewCardKind: String, CaseIterable, Identifiable {
         case .webView: "OpenAI Docs"
         case .image: "Wireframe.pdf"
         case .fileList: "Sources"
+        case .editor: "WorkspaceWindowController.swift"
         case .gitDiff: "Git Diff"
         case .codingAgent: "Codex"
         }
@@ -41,6 +44,7 @@ private enum PreviewCardKind: String, CaseIterable, Identifiable {
         case .webView: "Web View"
         case .image: "Image / PDF"
         case .fileList: "File List"
+        case .editor: "Editor"
         case .gitDiff: "Git Diff"
         case .codingAgent: "Coding Agent"
         }
@@ -70,6 +74,13 @@ private enum PreviewCardKind: String, CaseIterable, Identifiable {
                 "Cormac                       --        Today",
                 "ConversationView             --        Today",
                 "CormacDesignSystem           --        Yesterday",
+            ]
+        case .editor:
+            [
+                "NORMAL    Sources/Cormac/App/WorkspaceWindowController.swift",
+                "    private func makeEditorContent(...) throws -> EditorContent {",
+                "        let content = try EditorContent(url: url)",
+                "        return content",
             ]
         case .gitDiff:
             [

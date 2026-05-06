@@ -6,6 +6,7 @@ enum EntryKind: Codable, Sendable, Equatable {
     case webView(URL)
     case image(URL?)
     case fileList(URL)
+    case editor(URL)
     case gitDiff(URL)
     case codingAgent(ACPAgentEntryConfiguration)
 }
@@ -72,6 +73,15 @@ struct WorkspaceEntry: Identifiable, Codable, Sendable {
             title: url.lastPathComponent.isEmpty ? url.path : url.lastPathComponent,
             kind: .fileList(url),
             splitTree: .leaf(UUID())
+        )
+    }
+
+    static func editor(url: URL) -> WorkspaceEntry {
+        WorkspaceEntry(
+            title: url.lastPathComponent.isEmpty ? url.path : url.lastPathComponent,
+            kind: .editor(url),
+            splitTree: .leaf(UUID()),
+            width: 820
         )
     }
 

@@ -25,7 +25,6 @@
 		39B8FEF56C94A30B52B3767B /* GridLinked in Frameworks */ = {isa = PBXBuildFile; productRef = E7C0606F0867BE570CA04426 /* GridLinked */; };
 		410D38B8DC98B81C1AEEAA13 /* EntryStripView.swift in Sources */ = {isa = PBXBuildFile; fileRef = EC007EC63B8C6761A6352D67 /* EntryStripView.swift */; };
 		4ACABFB64B8D4EA4E2577D89 /* AgentHookBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3D1D490331DCBB5478BA9BDE /* AgentHookBridge.swift */; };
-		4E10C057E863183ECF59A835 /* GhosttyKit.xcframework in Frameworks */ = {isa = PBXBuildFile; fileRef = E4D92B4BB75C47984C24DC98 /* GhosttyKit.xcframework */; };
 		50FBBDD1FC49F0F4F961C36B /* AgentAttentionFloatingWindow.swift in Sources */ = {isa = PBXBuildFile; fileRef = 07DE4B9E3557A84E01B9C57D /* AgentAttentionFloatingWindow.swift */; };
 		53738DC870B6ABB2265017C5 /* TerminalCommandComposerController.swift in Sources */ = {isa = PBXBuildFile; fileRef = D867AAFAF267A9D7D5F1AC69 /* TerminalCommandComposerController.swift */; };
 		53F6BB180A2D3F57FACED815 /* EntryContainerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 498B4985238C700E224D81D4 /* EntryContainerView.swift */; };
@@ -39,6 +38,7 @@
 		736EE4816367224660412CB5 /* WorkspaceOverlayHost.swift in Sources */ = {isa = PBXBuildFile; fileRef = 62CE460AC61797E30E7231AE /* WorkspaceOverlayHost.swift */; };
 		75A67D392F5F3980CB88FE84 /* WorkspaceSearchController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8D910A46E2FD9508840AA706 /* WorkspaceSearchController.swift */; };
 		78D6AA174AEBA0E67C46B337 /* FileListContent.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1D9CCD01610CC2087D0FAD02 /* FileListContent.swift */; };
+		67CA64FFA4D34E8EA502E558 /* EditorContent.swift in Sources */ = {isa = PBXBuildFile; fileRef = 65C12C34A8DC4FE9A7C7731B /* EditorContent.swift */; };
 		7AF8380321F0FB1538B71324 /* WorkspaceWindow.swift in Sources */ = {isa = PBXBuildFile; fileRef = E8D92743B2E2A167891AB4E7 /* WorkspaceWindow.swift */; };
 		7BA3C36998A53EA87245CD6A /* RecentFolders.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0159157C465D95532C9A0AD /* RecentFolders.swift */; };
 		7C8393C31F9486252A8D561B /* EntryResizeHandle.swift in Sources */ = {isa = PBXBuildFile; fileRef = BDA2BDB9E9A71D486669885F /* EntryResizeHandle.swift */; };
@@ -87,6 +87,7 @@
 		A1957E1161823471EB579F20 /* PaneBookmarkStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A27BFC9559CC8DE5496354C /* PaneBookmarkStore.swift */; };
 		6C330167A736DB43775F5237 /* ClipboardRing.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8C7911D5429CFE85E2909003 /* ClipboardRing.swift */; };
 		5C5488B0ABA00FB42F3F7684 /* ClipboardRingController.swift in Sources */ = {isa = PBXBuildFile; fileRef = D84E0896A506BA5345F091FD /* ClipboardRingController.swift */; };
+		C3BAE12CDDD44982B1298623 /* RighterKit in Frameworks */ = {isa = PBXBuildFile; productRef = C21053F2085B4050AF1C9BFA /* RighterKit */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -128,6 +129,7 @@
 		498B4985238C700E224D81D4 /* EntryContainerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EntryContainerView.swift; sourceTree = "<group>"; };
 		571049E54C5CC231D7B15644 /* CormacApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CormacApp.swift; sourceTree = "<group>"; };
 		57B9F5BCDD2F22EE62921F65 /* WebViewContent.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WebViewContent.swift; sourceTree = "<group>"; };
+		65C12C34A8DC4FE9A7C7731B /* EditorContent.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EditorContent.swift; sourceTree = "<group>"; };
 		62CE460AC61797E30E7231AE /* WorkspaceOverlayHost.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkspaceOverlayHost.swift; sourceTree = "<group>"; };
 		6A34E13177608B3ADE0E2368 /* GhosttyEventSupport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GhosttyEventSupport.swift; sourceTree = "<group>"; };
 		79B039BBD5947C360D280CE0 /* MinimapOverlayView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MinimapOverlayView.swift; sourceTree = "<group>"; };
@@ -190,7 +192,7 @@
 				866FFBD0D77A59F86923F8D9 /* CormacDesignSystem in Frameworks */,
 				E4C3BFD4802B3878289A87FD /* CormacACP in Frameworks */,
 				ACACA0F2F9D0C3DCF0AADAD9 /* CormacVimBindings in Frameworks */,
-				4E10C057E863183ECF59A835 /* GhosttyKit.xcframework in Frameworks */,
+				C3BAE12CDDD44982B1298623 /* RighterKit in Frameworks */,
 				B0B56A209956CD83D00E4E41 /* ApplicationServices.framework in Frameworks */,
 				14F5B640ECE18E5E7BEF66E6 /* Carbon.framework in Frameworks */,
 				B88A6B52142E2AA63D5B9EE3 /* UserNotifications.framework in Frameworks */,
@@ -484,6 +486,7 @@
 		D354F3915670928A477F986E /* Content */ = {
 			isa = PBXGroup;
 			children = (
+				65C12C34A8DC4FE9A7C7731B /* EditorContent.swift */,
 				1D9CCD01610CC2087D0FAD02 /* FileListContent.swift */,
 				4324A6B9FA7350EDE4D46032 /* GitDiffContent.swift */,
 				24DCD9A59AB08578056200B1 /* ImageContent.swift */,
@@ -565,6 +568,7 @@
 				EDC0AD12A8D0F67E4FE253E0 /* CormacDesignSystem */,
 				4E1133F5BC5D407FC4A86B77 /* CormacACP */,
 				26BD013B7DC46FDC00608869 /* CormacVimBindings */,
+				C21053F2085B4050AF1C9BFA /* RighterKit */,
 			);
 			productName = Cormac;
 			productReference = 027E77F1781E91D8E4EF4046 /* Cormac.app */;
@@ -616,6 +620,7 @@
 			minimizedProjectReferenceProxies = 1;
 			packageReferences = (
 				33D6C6B1F22A46B77E105C05 /* XCLocalSwiftPackageReference "." */,
+				131738AFDEB249AEBA35829B /* XCLocalSwiftPackageReference "RighterKit" */,
 			);
 			preferredProjectObjectVersion = 77;
 			projectDirPath = "";
@@ -711,6 +716,7 @@
 				7C8393C31F9486252A8D561B /* EntryResizeHandle.swift in Sources */,
 				D0F3638A3D4D42871B415A85 /* EntryStripContentView.swift in Sources */,
 				410D38B8DC98B81C1AEEAA13 /* EntryStripView.swift in Sources */,
+				67CA64FFA4D34E8EA502E558 /* EditorContent.swift in Sources */,
 				78D6AA174AEBA0E67C46B337 /* FileListContent.swift in Sources */,
 				34873B82839965F37C4F9DF1 /* GeneralSettingsViewController.swift in Sources */,
 				B0CA27FEDF389744284FD146 /* GhosttyEventSupport.swift in Sources */,
@@ -787,6 +793,10 @@
 					"$(SRCROOT)/Vendor/ghostty/macos",
 					"\"Vendor/ghostty/macos\"",
 				);
+				HEADER_SEARCH_PATHS = (
+					"$(inherited)",
+					"$(SRCROOT)/Vendor/ghostty/macos/GhosttyKit.xcframework/macos-arm64/Headers",
+				);
 				INFOPLIST_FILE = "App/Cormac-Info.plist";
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
@@ -800,7 +810,13 @@
 				);
 				OTHER_LDFLAGS = (
 					"$(inherited)",
+					"$(SRCROOT)/Vendor/ghostty/macos/GhosttyKit.xcframework/macos-arm64/libghostty-fat.a",
 					"-lc++",
+				);
+				OTHER_SWIFT_FLAGS = (
+					"$(inherited)",
+					"-Xcc",
+					"-fmodule-map-file=$(SRCROOT)/Vendor/ghostty/macos/GhosttyKit.xcframework/macos-arm64/Headers/module.modulemap",
 				);
 				PRODUCT_BUNDLE_IDENTIFIER = dev.terhechte.Cormac;
 				SDKROOT = macosx;
@@ -820,6 +836,10 @@
 					"$(SRCROOT)/Vendor/ghostty/macos",
 					"\"Vendor/ghostty/macos\"",
 				);
+				HEADER_SEARCH_PATHS = (
+					"$(inherited)",
+					"$(SRCROOT)/Vendor/ghostty/macos/GhosttyKit.xcframework/macos-arm64/Headers",
+				);
 				INFOPLIST_FILE = "App/Cormac-Info.plist";
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
@@ -833,7 +853,13 @@
 				);
 				OTHER_LDFLAGS = (
 					"$(inherited)",
+					"$(SRCROOT)/Vendor/ghostty/macos/GhosttyKit.xcframework/macos-arm64/libghostty-fat.a",
 					"-lc++",
+				);
+				OTHER_SWIFT_FLAGS = (
+					"$(inherited)",
+					"-Xcc",
+					"-fmodule-map-file=$(SRCROOT)/Vendor/ghostty/macos/GhosttyKit.xcframework/macos-arm64/Headers/module.modulemap",
 				);
 				PRODUCT_BUNDLE_IDENTIFIER = dev.terhechte.Cormac;
 				SDKROOT = macosx;
@@ -1034,6 +1060,10 @@
 /* End XCConfigurationList section */
 
 /* Begin XCLocalSwiftPackageReference section */
+		131738AFDEB249AEBA35829B /* XCLocalSwiftPackageReference "RighterKit" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = RighterKit;
+		};
 		33D6C6B1F22A46B77E105C05 /* XCLocalSwiftPackageReference "." */ = {
 			isa = XCLocalSwiftPackageReference;
 			relativePath = .;
@@ -1056,6 +1086,11 @@
 		4E1133F5BC5D407FC4A86B77 /* CormacACP */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = CormacACP;
+		};
+		C21053F2085B4050AF1C9BFA /* RighterKit */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 131738AFDEB249AEBA35829B /* XCLocalSwiftPackageReference "RighterKit" */;
+			productName = RighterKit;
 		};
 		7EBC0BED3A629E7B2810D306 /* CormacGitDiff */ = {
 			isa = XCSwiftPackageProductDependency;

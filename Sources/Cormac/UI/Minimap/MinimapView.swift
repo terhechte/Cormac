@@ -300,7 +300,7 @@ private struct MinimapTile: View {
                 panes: data.panes,
                 showDigits: data.isActive || data.isPending
             )
-        case .webView, .image, .fileList, .gitDiff, .codingAgent:
+        case .webView, .image, .fileList, .editor, .gitDiff, .codingAgent:
             let paneID = data.splitTree.firstPaneID
             let info = data.panes[paneID] ?? MinimapTileData.PaneInfo(
                 title: "",
@@ -353,6 +353,7 @@ private struct MinimapTile: View {
         case .webView: return "globe"
         case .image: return "photo"
         case .fileList: return "list.bullet"
+        case .editor: return "doc.text"
         case .gitDiff: return "arrow.triangle.branch"
         case .codingAgent: return "sparkles"
         }
@@ -416,6 +417,7 @@ private struct MinimapTile: View {
         case .webView: return .systemBlue
         case .image: return .systemPurple
         case .fileList: return .systemTeal
+        case .editor: return .systemYellow
         case .gitDiff: return .systemOrange
         case .codingAgent: return .systemIndigo
         }

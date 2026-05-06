@@ -7,6 +7,7 @@ import CormacVimBindings
 import Foundation
 import GhosttyKit
 import GridLinked
+import RighterKit
 import SwiftUI
 
 enum ImageZoomDirection {
@@ -56,6 +57,7 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
         return view
     }()
     private var paneContentsByWorkspace: [Workspace.ID: [PaneID: any WorkspaceEntryContent]] = [:]
+    private var righterLspSessionsByWorkspace: [Workspace.ID: RighterLspWorkspaceSession] = [:]
     private var containersByWorkspace: [Workspace.ID: [WorkspaceEntry.ID: EntryContainerView]] = [:]
     private var quickTerminalPanels: [Workspace.ID: QuickTerminalPanel] = [:]
     private var historyWindows: [WorkspaceEntry.ID: PaneHistoryWindowController] = [:]
@@ -190,8 +192,8 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
             self?.store.moveWorkspace(workspaceID, to: targetIndex)
         }
 
-        fileNavigatorSidebar.onOpenFile = { url in
-            NSWorkspace.shared.open(url)
+        fileNavigatorSidebar.onOpenFile = { [weak self] url in
+            self?.insertNewEditorEntry(url: url)
         }
         workNotesSidebar.onTextChange = { [weak self] text in
             guard let self, let workspaceID = self.store.activeWorkspaceID else { return }
@@ -690,6 +692,8 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
         switch entry.kind {
         case .fileList(let url), .gitDiff(let url):
             return url.standardizedFileURL
+        case .editor(let url):
+            return url.deletingLastPathComponent().standardizedFileURL
         case .image(let url):
             return url?.deletingLastPathComponent().standardizedFileURL
         case .terminal, .webView, .codingAgent:
@@ -704,6 +708,10 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
 
         if let gitDiff = content as? GitDiffContent {
             return gitDiff.repositoryURL.standardizedFileURL
+        }
+
+        if let editor = content as? EditorContent {
+            return editor.currentDocumentURL?.deletingLastPathComponent().standardizedFileURL
         }
 
         if let terminal = content as? TerminalContent {
@@ -1291,6 +1299,7 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
         }
 
         refreshRecentFolders()
+        resetRighterLspSession(for: workspaceID)
 
         if store.workspace(with: workspaceID)?.entries.isEmpty == true {
             insertNewTerminalEntry(position: .atEnd)
@@ -1455,6 +1464,69 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
         DispatchQueue.main.async { [weak self] in
             self?.activateEntry(newEntry.id, paneID: paneID, in: workspaceID, scroll: true)
         }
+    }
+
+    @discardableResult
+    func insertNewEditorEntry(url: URL, position: InsertPosition = .afterActive) -> WorkspaceEntry.ID? {
+        guard let workspace else { return nil }
+
+        let standardizedURL = url.standardizedFileURL
+        if ((try? standardizedURL.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory ?? false) {
+            insertNewFileListEntry(url: standardizedURL, position: position)
+            return nil
+        }
+
+        let workspaceID = workspace.id
+        var newEntry = WorkspaceEntry.editor(url: standardizedURL)
+        newEntry.width = max(AppPreferences.shared.entryDefaultWidth, 820)
+
+        let content: EditorContent
+        do {
+            content = try makeEditorContent(url: standardizedURL, workspaceID: workspaceID, entryID: newEntry.id)
+        } catch {
+            presentEditorOpenError(error, url: standardizedURL)
+            return nil
+        }
+
+        let insertIndex: Int
+        switch position {
+        case .afterActive:
+            if let activeEntryID = workspace.activeEntryID,
+               let index = workspace.entries.firstIndex(where: { $0.id == activeEntryID }) {
+                insertIndex = index + 1
+            } else {
+                insertIndex = workspace.entries.count
+            }
+        case .atEnd:
+            insertIndex = workspace.entries.count
+        }
+
+        store.update(workspaceID) { workspace in
+            workspace.entries.insert(newEntry, at: insertIndex)
+            workspace.activeEntryID = newEntry.id
+            Self.recordRecentDocument(standardizedURL, in: &workspace)
+        }
+
+        let paneID = newEntry.splitTree.firstPaneID
+        setPaneContent(content, paneID: paneID, in: workspaceID)
+
+        let container = makeContainerView(for: newEntry, workspaceID: workspaceID)
+        setContainer(container, for: newEntry.id, in: workspaceID)
+        container.setTree(newEntry.splitTree)
+        ensureStripView(for: workspaceID).stripContent.addContainer(container, at: insertIndex)
+
+        store.update(workspaceID) { workspace in
+            workspace.activePaneID = paneID
+        }
+
+        refreshIndices(in: workspaceID)
+        syncWorkspacePresentation(for: workspaceID)
+
+        DispatchQueue.main.async { [weak self] in
+            self?.activateEntry(newEntry.id, paneID: paneID, in: workspaceID, scroll: true)
+        }
+
+        return newEntry.id
     }
 
     func insertNewGitDiffEntry(repositoryURL: URL, position: InsertPosition = .afterActive) {
@@ -2632,6 +2704,12 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
                         content = makeImageContent(url: url, recentURLs: workspace.recentDocumentURLs, workspaceID: workspaceID, entryID: entry.id)
                     case .fileList(let url):
                         content = makeFileListContent(url: url, workspaceID: workspaceID, entryID: entry.id)
+                    case .editor(let url):
+                        do {
+                            content = try makeEditorContent(url: url, workspaceID: workspaceID, entryID: entry.id)
+                        } catch {
+                            content = EditorErrorContent(url: url, error: error)
+                        }
                     case .gitDiff(let url):
                         content = makeGitDiffContent(repositoryURL: url, workspaceID: workspaceID, entryID: entry.id)
                     case .codingAgent(let configuration):
@@ -2737,7 +2815,132 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
             configuration.workingDirectory = folder.path
             self?.insertNewTerminalEntry(position: .afterActive, inheritedConfiguration: configuration)
         }
+        content.onOpenFile = { [weak self] url in
+            self?.insertNewEditorEntry(url: url)
+        }
+        content.onBecomeActive = { [weak self] in
+            self?.activateEntry(entryID, paneID: nil, in: workspaceID, scroll: false)
+        }
         return content
+    }
+
+    private func makeEditorContent(
+        url: URL,
+        workspaceID: Workspace.ID,
+        entryID: WorkspaceEntry.ID
+    ) throws -> EditorContent {
+        let content = try EditorContent(url: url)
+        content.onTitleChange = { [weak self] newTitle in
+            self?.handleEntryTitleChange(newTitle, entryID: entryID, in: workspaceID)
+        }
+        content.onBecomeActive = { [weak self] in
+            self?.activateEntry(entryID, paneID: nil, in: workspaceID, scroll: false)
+        }
+        content.onOpenFile = { [weak self] url in
+            self?.insertNewEditorEntry(url: url)
+        }
+        content.onOpenLocation = { [weak self] location in
+            self?.openEditorLocation(location, in: workspaceID)
+        }
+        content.onFileURLChange = { [weak self] url in
+            self?.handleEditorDocumentURLChange(url, entryID: entryID, in: workspaceID)
+        }
+        configureEditorLsp(content, workspaceID: workspaceID, documentURL: url)
+        return content
+    }
+
+    private func righterLspSession(
+        for workspaceID: Workspace.ID,
+        documentURL: URL
+    ) throws -> RighterLspWorkspaceSession {
+        let workspaceRootURL = righterLspRootURL(for: workspaceID, documentURL: documentURL)
+
+        if let existing = righterLspSessionsByWorkspace[workspaceID] {
+            if store.workspace(with: workspaceID)?.rootFolder == nil || existing.rootURL == workspaceRootURL {
+                return existing
+            }
+            existing.stop()
+        }
+
+        let session = try RighterLspWorkspaceSession(rootURL: workspaceRootURL)
+        righterLspSessionsByWorkspace[workspaceID] = session
+        return session
+    }
+
+    private func righterLspRootURL(for workspaceID: Workspace.ID, documentURL: URL) -> URL {
+        (store.workspace(with: workspaceID)?.rootFolder ?? documentURL.deletingLastPathComponent())
+            .standardizedFileURL
+    }
+
+    private func configureEditorLsp(
+        _ content: EditorContent,
+        workspaceID: Workspace.ID,
+        documentURL: URL
+    ) {
+        do {
+            let session = try righterLspSession(for: workspaceID, documentURL: documentURL)
+            content.setWorkspaceRoot(session.rootURL)
+            try content.attachLspSession(session)
+        } catch {
+            content.setWorkspaceRoot(righterLspRootURL(for: workspaceID, documentURL: documentURL))
+            content.presentLspUnavailable(error)
+        }
+    }
+
+    private func resetRighterLspSession(for workspaceID: Workspace.ID) {
+        righterLspSessionsByWorkspace.removeValue(forKey: workspaceID)?.stop()
+
+        let editors = (paneContentsByWorkspace[workspaceID] ?? [:]).values.compactMap { content -> EditorContent? in
+            content as? EditorContent
+        }
+        for editor in editors {
+            guard let url = editor.currentDocumentURL else { continue }
+            configureEditorLsp(editor, workspaceID: workspaceID, documentURL: url)
+        }
+    }
+
+    private func openEditorLocation(_ location: EditorLocation, in workspaceID: Workspace.ID) {
+        if let existing = existingEditorContent(for: location.url, in: workspaceID) {
+            activateEntry(existing.entryID, paneID: existing.paneID, in: workspaceID, scroll: true)
+            existing.content.jumpTo(row: location.row, column: location.column)
+            return
+        }
+
+        if store.activeWorkspaceID != workspaceID {
+            store.setActiveWorkspace(workspaceID)
+        }
+        guard let newEntryID = insertNewEditorEntry(url: location.url) else { return }
+        DispatchQueue.main.async { [weak self] in
+            guard let self,
+                  let workspace = self.store.workspace(with: workspaceID),
+                  let entry = workspace.entry(with: newEntryID) else {
+                return
+            }
+            let paneID = entry.splitTree.firstPaneID
+            self.activateEntry(newEntryID, paneID: paneID, in: workspaceID, scroll: true)
+            (self.paneContentsByWorkspace[workspaceID]?[paneID] as? EditorContent)?
+                .jumpTo(row: location.row, column: location.column)
+        }
+    }
+
+    private func existingEditorContent(
+        for url: URL,
+        in workspaceID: Workspace.ID
+    ) -> (entryID: WorkspaceEntry.ID, paneID: PaneID, content: EditorContent)? {
+        let targetURL = url.standardizedFileURL
+        guard let workspace = store.workspace(with: workspaceID) else { return nil }
+
+        for entry in workspace.entries {
+            for paneID in entry.splitTree.allPaneIDs() {
+                guard let content = paneContentsByWorkspace[workspaceID]?[paneID] as? EditorContent,
+                      content.currentDocumentURL?.standardizedFileURL == targetURL else {
+                    continue
+                }
+                return (entry.id, paneID, content)
+            }
+        }
+
+        return nil
     }
 
     private func makeGitDiffContent(
@@ -2877,6 +3080,47 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
         updateWindowTitleForActiveEntry()
         if !minimapOverlay.isHidden {
             updateMinimapContent()
+        }
+    }
+
+    private func handleEditorDocumentURLChange(_ url: URL, entryID: WorkspaceEntry.ID, in workspaceID: Workspace.ID) {
+        let standardizedURL = url.standardizedFileURL
+        store.update(workspaceID) { workspace in
+            guard let index = workspace.entries.firstIndex(where: { $0.id == entryID }) else { return }
+            workspace.entries[index].kind = .editor(standardizedURL)
+            workspace.entries[index].title = standardizedURL.lastPathComponent.isEmpty
+                ? standardizedURL.path
+                : standardizedURL.lastPathComponent
+            Self.recordRecentDocument(standardizedURL, in: &workspace)
+        }
+
+        containersByWorkspace[workspaceID]?[entryID]?.updateTitle(
+            standardizedURL.lastPathComponent.isEmpty ? standardizedURL.path : standardizedURL.lastPathComponent
+        )
+        if let paneID = store.workspace(with: workspaceID)?
+            .entry(with: entryID)?
+            .splitTree
+            .firstPaneID,
+           let content = paneContentsByWorkspace[workspaceID]?[paneID] as? EditorContent {
+            configureEditorLsp(content, workspaceID: workspaceID, documentURL: standardizedURL)
+        }
+        updateWindowTitleForActiveEntry()
+        if !minimapOverlay.isHidden {
+            updateMinimapContent()
+        }
+    }
+
+    private func presentEditorOpenError(_ error: Error, url: URL) {
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = "Could not open file"
+        alert.informativeText = "\(url.path)\n\n\(error.localizedDescription)"
+        alert.addButton(withTitle: "OK")
+
+        if let window {
+            alert.beginSheetModal(for: window)
+        } else {
+            alert.runModal()
         }
     }
 
@@ -3578,6 +3822,7 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
                 content.willClose()
             }
         }
+        righterLspSessionsByWorkspace.removeValue(forKey: workspaceID)?.stop()
 
         containersByWorkspace.removeValue(forKey: workspaceID)
         stripViews.removeValue(forKey: workspaceID)?.removeFromSuperview()
@@ -3671,8 +3916,12 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
                 content.willClose()
             }
         }
+        for session in righterLspSessionsByWorkspace.values {
+            session.stop()
+        }
 
         paneContentsByWorkspace.removeAll()
+        righterLspSessionsByWorkspace.removeAll()
         containersByWorkspace.removeAll()
         hostViews.removeAll()
         stripViews.removeAll()
