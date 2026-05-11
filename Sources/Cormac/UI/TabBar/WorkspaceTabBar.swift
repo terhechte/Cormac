@@ -16,11 +16,13 @@ final class WorkspaceTabBarView: NSView {
     var onSelectWorkspace: ((Workspace.ID) -> Void)?
     var onCloseWorkspace: ((Workspace.ID) -> Void)?
     var onCreateWorkspace: (() -> Void)?
+    var onCreateCardMenu: ((NSView) -> Void)?
     var onEditWorkspace: ((Workspace.ID, NSView) -> Void)?
     var onReorderWorkspace: ((Workspace.ID, Int) -> Void)?
 
     private let stackView = NSStackView()
     private let addButton = NSButton(title: "+", target: nil, action: nil)
+    private let newCardButton = NSButton(title: "", target: nil, action: nil)
     private var tabViews: [WorkspaceTabView] = []
 
     override init(frame frameRect: NSRect) {
@@ -47,18 +49,42 @@ final class WorkspaceTabBarView: NSView {
         addButton.focusRingType = .none
         addButton.target = self
         addButton.action = #selector(handleCreateWorkspace)
+        addButton.toolTip = "New Workspace"
+        addButton.setAccessibilityLabel("New Workspace")
         addButton.translatesAutoresizingMaskIntoConstraints = false
+
+        newCardButton.bezelStyle = .texturedRounded
+        newCardButton.image = NSImage(
+            systemSymbolName: "rectangle.portrait.badge.plus",
+            accessibilityDescription: "New Card"
+        )
+        newCardButton.imagePosition = .imageOnly
+        newCardButton.imageScaling = .scaleProportionallyDown
+        newCardButton.contentTintColor = .secondaryLabelColor
+        newCardButton.focusRingType = .none
+        newCardButton.target = self
+        newCardButton.action = #selector(handleCreateCard)
+        newCardButton.toolTip = "New Card"
+        newCardButton.setAccessibilityLabel("New Card")
+        newCardButton.translatesAutoresizingMaskIntoConstraints = false
 
         addSubview(stackView)
         addSubview(addButton)
+        addSubview(newCardButton)
 
         NSLayoutConstraint.activate([
             stackView.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 10),
             stackView.topAnchor.constraint(equalTo: topAnchor, constant: 4),
             stackView.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -4),
+
             addButton.leadingAnchor.constraint(equalTo: stackView.trailingAnchor, constant: CormacDesign.Spacing.medium),
-            addButton.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -10),
             addButton.centerYAnchor.constraint(equalTo: centerYAnchor),
+
+            newCardButton.leadingAnchor.constraint(greaterThanOrEqualTo: addButton.trailingAnchor, constant: CormacDesign.Spacing.medium),
+            newCardButton.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -10),
+            newCardButton.centerYAnchor.constraint(equalTo: centerYAnchor),
+            newCardButton.widthAnchor.constraint(equalToConstant: 28),
+            newCardButton.heightAnchor.constraint(equalToConstant: 24),
         ])
     }
 
@@ -90,6 +116,8 @@ final class WorkspaceTabBarView: NSView {
             stackView.addArrangedSubview(tabView)
             tabViews.append(tabView)
         }
+
+        newCardButton.isEnabled = !items.isEmpty
     }
 
     private func handleDragMove(for id: Workspace.ID, translationX: CGFloat) {
@@ -118,6 +146,10 @@ final class WorkspaceTabBarView: NSView {
 
     @objc private func handleCreateWorkspace() {
         onCreateWorkspace?()
+    }
+
+    @objc private func handleCreateCard() {
+        onCreateCardMenu?(newCardButton)
     }
 }
 

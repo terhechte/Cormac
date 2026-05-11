@@ -28,6 +28,7 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
     private let fileNavigatorSidebar = WorkspaceFileNavigatorSidebarView()
     private let workNotesSidebar = WorkspaceNotesSidebarView()
     private let fileNavigatorResizeHandle = SidebarResizeHandle(edge: .right)
+    private let workNotesResizeHandle = SidebarResizeHandle(edge: .left)
     private let fileNavigatorToggleButton = NSButton()
     private let workNotesToggleButton = NSButton()
     private var fileNavigatorWidthConstraint: NSLayoutConstraint?
@@ -35,6 +36,7 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
     private var isFileNavigatorVisible = true
     private var isWorkNotesVisible = false
     private var fileNavigatorSidebarWidth = WorkspaceWindowController.defaultFileNavigatorSidebarWidth
+    private var workNotesSidebarWidth = WorkspaceWindowController.defaultWorkNotesSidebarWidth
     private var inMemoryWorkspaceNotes: [Workspace.ID: String] = [:]
     private var indexingObserverToken: UUID?
 
@@ -120,7 +122,9 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
     private static let defaultFileNavigatorSidebarWidth: CGFloat = 272
     private static let minimumFileNavigatorSidebarWidth: CGFloat = 190
     private static let maximumFileNavigatorSidebarWidth: CGFloat = 520
-    private static let workNotesSidebarWidth: CGFloat = 320
+    private static let defaultWorkNotesSidebarWidth: CGFloat = 320
+    private static let minimumWorkNotesSidebarWidth: CGFloat = 220
+    private static let maximumWorkNotesSidebarWidth: CGFloat = 560
 
     init(runtime: GhosttyRuntime, store: WorkspaceStore) {
         self.runtime = runtime
@@ -188,6 +192,9 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
         }
         tabBarView.onCreateWorkspace = { [weak self] in
             self?.newWorkspace(nil)
+        }
+        tabBarView.onCreateCardMenu = { [weak self] anchor in
+            self?.showNewCardMenu(anchor: anchor)
         }
         tabBarView.onEditWorkspace = { [weak self] workspaceID, anchor in
             self?.presentWorkspaceEditor(for: workspaceID, anchor: anchor)
@@ -1362,6 +1369,42 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
         overlayHost.window?.makeFirstResponder(picker)
     }
 
+    private func showNewCardMenu(anchor: NSView) {
+        guard workspace != nil else {
+            NSSound.beep()
+            return
+        }
+
+        let menu = NSMenu(title: "New Card")
+        menu.autoenablesItems = false
+
+        for kind in NewCardKind.allCases {
+            let item = NSMenuItem(
+                title: kind.title,
+                action: #selector(handleNewCardMenuItem(_:)),
+                keyEquivalent: ""
+            )
+            item.target = self
+            item.representedObject = kind
+            item.isEnabled = true
+            if let image = NSImage(systemSymbolName: kind.symbolName, accessibilityDescription: kind.title) {
+                image.isTemplate = true
+                item.image = image
+            }
+            menu.addItem(item)
+        }
+
+        menu.popUp(positioning: nil, at: NSPoint(x: 0, y: -4), in: anchor)
+    }
+
+    @objc private func handleNewCardMenuItem(_ sender: Any?) {
+        guard let item = sender as? NSMenuItem,
+              let kind = item.representedObject as? NewCardKind else {
+            return
+        }
+        createNewCard(kind, position: .afterActive)
+    }
+
     private func createNewCard(_ kind: NewCardKind, position: InsertPosition) {
         switch kind {
         case .terminal:
@@ -2423,7 +2466,7 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
         }
         fileNavigatorResizeHandle.availableWidth = { [weak self] in
             guard let self else { return Self.maximumFileNavigatorSidebarWidth }
-            let rightSidebarWidth = self.isWorkNotesVisible ? (self.workNotesWidthConstraint?.constant ?? Self.workNotesSidebarWidth) : 0
+            let rightSidebarWidth = self.isWorkNotesVisible ? (self.workNotesWidthConstraint?.constant ?? self.workNotesSidebarWidth) : 0
             return max(
                 Self.minimumFileNavigatorSidebarWidth,
                 self.rootContentView.bounds.width - rightSidebarWidth - 360
@@ -2436,17 +2479,34 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
         workNotesSidebar.translatesAutoresizingMaskIntoConstraints = false
         rootContentView.addSubview(workNotesSidebar)
 
+        workNotesResizeHandle.translatesAutoresizingMaskIntoConstraints = false
+        workNotesResizeHandle.currentWidth = { [weak self] in
+            self?.workNotesWidthConstraint?.constant ?? Self.defaultWorkNotesSidebarWidth
+        }
+        workNotesResizeHandle.availableWidth = { [weak self] in
+            guard let self else { return Self.maximumWorkNotesSidebarWidth }
+            let leftSidebarWidth = self.isFileNavigatorVisible ? (self.fileNavigatorWidthConstraint?.constant ?? self.fileNavigatorSidebarWidth) : 0
+            return max(
+                Self.minimumWorkNotesSidebarWidth,
+                self.rootContentView.bounds.width - leftSidebarWidth - 360
+            )
+        }
+        workNotesResizeHandle.onResize = { [weak self] width in
+            self?.setWorkNotesSidebarWidth(width)
+        }
+
         workspaceViewport.translatesAutoresizingMaskIntoConstraints = false
         workspaceViewport.wantsLayer = true
         workspaceViewport.layer?.backgroundColor = CormacDesign.Color.appBackground.cgColor
         rootContentView.addSubview(workspaceViewport)
         rootContentView.addSubview(fileNavigatorResizeHandle, positioned: .above, relativeTo: workspaceViewport)
+        rootContentView.addSubview(workNotesResizeHandle, positioned: .above, relativeTo: workspaceViewport)
 
         let fileNavigatorWidthConstraint = fileNavigatorSidebar.widthAnchor.constraint(
             equalToConstant: fileNavigatorSidebarWidth
         )
         let workNotesWidthConstraint = workNotesSidebar.widthAnchor.constraint(
-            equalToConstant: isWorkNotesVisible ? Self.workNotesSidebarWidth : 0
+            equalToConstant: isWorkNotesVisible ? workNotesSidebarWidth : 0
         )
         self.fileNavigatorWidthConstraint = fileNavigatorWidthConstraint
         self.workNotesWidthConstraint = workNotesWidthConstraint
@@ -2481,6 +2541,11 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
             workNotesSidebar.topAnchor.constraint(equalTo: tabBarView.bottomAnchor, constant: 6),
             workNotesSidebar.bottomAnchor.constraint(equalTo: rootContentView.bottomAnchor),
             workNotesWidthConstraint,
+
+            workNotesResizeHandle.leadingAnchor.constraint(equalTo: workNotesSidebar.leadingAnchor, constant: -SidebarResizeHandle.hitThickness / 2),
+            workNotesResizeHandle.widthAnchor.constraint(equalToConstant: SidebarResizeHandle.hitThickness),
+            workNotesResizeHandle.topAnchor.constraint(equalTo: workNotesSidebar.topAnchor),
+            workNotesResizeHandle.bottomAnchor.constraint(equalTo: workNotesSidebar.bottomAnchor),
 
             workspaceViewport.leadingAnchor.constraint(equalTo: fileNavigatorSidebar.trailingAnchor),
             workspaceViewport.trailingAnchor.constraint(equalTo: workNotesSidebar.leadingAnchor),
@@ -2547,7 +2612,7 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
     }
 
     private func setFileNavigatorSidebarWidth(_ width: CGFloat) {
-        let rightSidebarWidth = isWorkNotesVisible ? (workNotesWidthConstraint?.constant ?? Self.workNotesSidebarWidth) : 0
+        let rightSidebarWidth = isWorkNotesVisible ? (workNotesWidthConstraint?.constant ?? workNotesSidebarWidth) : 0
         let availableWidth = max(
             Self.minimumFileNavigatorSidebarWidth,
             rootContentView.bounds.width - rightSidebarWidth - 360
@@ -2563,13 +2628,29 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
 
     private func setWorkNotesVisible(_ visible: Bool, animated: Bool) {
         isWorkNotesVisible = visible
-        workNotesWidthConstraint?.constant = visible ? Self.workNotesSidebarWidth : 0
+        workNotesWidthConstraint?.constant = visible ? workNotesSidebarWidth : 0
         workNotesSidebar.isHidden = !visible
+        workNotesResizeHandle.isHidden = !visible
         workNotesToggleButton.contentTintColor = visible ? .controlAccentColor : .secondaryLabelColor
         relayoutSidebars(animated: animated)
         if visible {
             workNotesSidebar.focusEditor()
         }
+    }
+
+    private func setWorkNotesSidebarWidth(_ width: CGFloat) {
+        let leftSidebarWidth = isFileNavigatorVisible ? (fileNavigatorWidthConstraint?.constant ?? fileNavigatorSidebarWidth) : 0
+        let availableWidth = max(
+            Self.minimumWorkNotesSidebarWidth,
+            rootContentView.bounds.width - leftSidebarWidth - 360
+        )
+        let clamped = min(
+            max(width, Self.minimumWorkNotesSidebarWidth),
+            min(Self.maximumWorkNotesSidebarWidth, availableWidth)
+        )
+        workNotesSidebarWidth = clamped
+        workNotesWidthConstraint?.constant = isWorkNotesVisible ? clamped : 0
+        relayoutSidebars(animated: false)
     }
 
     private func relayoutSidebars(animated: Bool) {
@@ -2595,9 +2676,8 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
         fileNavigatorSidebar.configure(workspace: store.activeWorkspace)
 
         let workspaceID = store.activeWorkspaceID
-        let title = store.activeWorkspace?.title ?? "No Workspace"
         let text = workspaceID.flatMap { inMemoryWorkspaceNotes[$0] } ?? ""
-        workNotesSidebar.configure(workspaceID: workspaceID, title: title, text: text)
+        workNotesSidebar.configure(workspaceID: workspaceID, text: text)
     }
 
     private func handleStoreChanged() {
@@ -5059,6 +5139,7 @@ private final class WorkspaceFileNavigatorNode {
 @MainActor
 private final class SidebarResizeHandle: NSView {
     enum Edge {
+        case left
         case right
     }
 
@@ -5097,6 +5178,8 @@ private final class SidebarResizeHandle: NSView {
     override func mouseDragged(with event: NSEvent) {
         let delta: CGFloat
         switch edge {
+        case .left:
+            delta = dragStartX - event.locationInWindow.x
         case .right:
             delta = event.locationInWindow.x - dragStartX
         }
@@ -5872,8 +5955,6 @@ private final class WorkspaceNotesSidebarView: NSView, NSTextViewDelegate {
     var onTextChange: ((String) -> Void)?
 
     private let backgroundView = NSVisualEffectView()
-    private let titleLabel = NSTextField.cormacLabel("Work Notes", style: .captionSemibold)
-    private let subtitleLabel = NSTextField.cormacLabel("Unsaved", style: .caption, color: .secondaryLabelColor)
     private let scrollView = NSScrollView()
     private let textView = NSTextView()
 
@@ -5889,9 +5970,7 @@ private final class WorkspaceNotesSidebarView: NSView, NSTextViewDelegate {
         fatalError("init(coder:) has not been implemented")
     }
 
-    func configure(workspaceID: Workspace.ID?, title: String, text: String) {
-        titleLabel.stringValue = title
-        subtitleLabel.stringValue = workspaceID == nil ? "No workspace selected" : "Unsaved notes"
+    func configure(workspaceID: Workspace.ID?, text: String) {
         textView.isEditable = workspaceID != nil
 
         guard representedWorkspaceID != workspaceID else { return }
@@ -5908,22 +5987,12 @@ private final class WorkspaceNotesSidebarView: NSView, NSTextViewDelegate {
 
     private func setupViews() {
         wantsLayer = true
-        layer?.borderColor = NSColor.separatorColor.withAlphaComponent(0.55).cgColor
-        layer?.borderWidth = 0.5
 
         backgroundView.material = .sidebar
         backgroundView.state = .active
         backgroundView.blendingMode = .withinWindow
         backgroundView.translatesAutoresizingMaskIntoConstraints = false
         addSubview(backgroundView)
-
-        titleLabel.lineBreakMode = .byTruncatingTail
-        titleLabel.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(titleLabel)
-
-        subtitleLabel.lineBreakMode = .byTruncatingTail
-        subtitleLabel.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(subtitleLabel)
 
         textView.isRichText = false
         textView.allowsUndo = true
@@ -5941,14 +6010,18 @@ private final class WorkspaceNotesSidebarView: NSView, NSTextViewDelegate {
 
         scrollView.documentView = textView
         scrollView.hasVerticalScroller = true
+        scrollView.autohidesScrollers = true
+        scrollView.scrollerStyle = .overlay
         scrollView.drawsBackground = false
         scrollView.borderType = .noBorder
+        scrollView.contentView.drawsBackground = false
+        scrollView.contentView.backgroundColor = .clear
         scrollView.translatesAutoresizingMaskIntoConstraints = false
         scrollView.applyCormacLayer(
             backgroundColor: NSColor.textBackgroundColor.withAlphaComponent(0.08),
             cornerRadius: 8,
-            borderColor: NSColor.separatorColor.withAlphaComponent(0.35),
-            borderWidth: 0.5,
+            borderColor: .clear,
+            borderWidth: 0,
             masksToBounds: true
         )
         addSubview(scrollView)
@@ -5959,17 +6032,9 @@ private final class WorkspaceNotesSidebarView: NSView, NSTextViewDelegate {
             backgroundView.topAnchor.constraint(equalTo: topAnchor),
             backgroundView.bottomAnchor.constraint(equalTo: bottomAnchor),
 
-            titleLabel.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 14),
-            titleLabel.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -14),
-            titleLabel.topAnchor.constraint(equalTo: topAnchor, constant: 12),
-
-            subtitleLabel.leadingAnchor.constraint(equalTo: titleLabel.leadingAnchor),
-            subtitleLabel.trailingAnchor.constraint(equalTo: titleLabel.trailingAnchor),
-            subtitleLabel.topAnchor.constraint(equalTo: titleLabel.bottomAnchor, constant: 2),
-
             scrollView.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 12),
             scrollView.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -12),
-            scrollView.topAnchor.constraint(equalTo: subtitleLabel.bottomAnchor, constant: 12),
+            scrollView.topAnchor.constraint(equalTo: topAnchor, constant: 12),
             scrollView.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -12),
         ])
     }
