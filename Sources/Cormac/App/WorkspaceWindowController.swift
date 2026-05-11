@@ -195,6 +195,15 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
         fileNavigatorSidebar.onOpenFile = { [weak self] url in
             self?.insertNewEditorEntry(url: url)
         }
+        fileNavigatorSidebar.onOpenInteraction = { [weak self] conversation in
+            self?.resumeAgentSession(conversation)
+        }
+        fileNavigatorSidebar.onOpenInteractionInAICard = { [weak self] conversation, client in
+            self?.resumeAgentSessionInAICard(conversation, client: client)
+        }
+        fileNavigatorSidebar.onOpenInteractionInEditor = { [weak self] url in
+            _ = self?.insertNewEditorEntry(url: url)
+        }
         workNotesSidebar.onTextChange = { [weak self] text in
             guard let self, let workspaceID = self.store.activeWorkspaceID else { return }
             self.inMemoryWorkspaceNotes[workspaceID] = text
@@ -389,6 +398,15 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
         )
 
         insertNewTerminalEntry(position: .afterActive, inheritedConfiguration: configuration)
+    }
+
+    func resumeAgentSessionInAICard(_ conversation: Conversation, client: ACPClientConfiguration) {
+        guard let sessionID = conversation.externalID?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !sessionID.isEmpty else {
+            NSSound.beep()
+            return
+        }
+        insertNewCodingAgentEntry(client: client, sessionID: sessionID)
     }
 
     private static func resumeCommandForProvider(_ provider: Provider, sessionID: String?) -> String {
@@ -1622,11 +1640,15 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
         }
     }
 
-    func insertNewCodingAgentEntry(client: ACPClientConfiguration, position: InsertPosition = .afterActive) {
+    func insertNewCodingAgentEntry(
+        client: ACPClientConfiguration,
+        position: InsertPosition = .afterActive,
+        sessionID: String? = nil
+    ) {
         guard let workspace else { return }
         ACPClientStore.shared.selectClient(id: client.id)
         let workspaceID = workspace.id
-        let configuration = ACPAgentEntryConfiguration(client: client)
+        let configuration = ACPAgentEntryConfiguration(client: client, sessionID: sessionID)
         var newEntry = WorkspaceEntry.codingAgent(configuration: configuration)
         newEntry.width = max(AppPreferences.shared.entryDefaultWidth, 760)
 
@@ -4993,23 +5015,39 @@ private final class WorkspaceFileNavigatorNode {
 }
 
 @MainActor
-private final class WorkspaceFileNavigatorSidebarView: NSView, NSOutlineViewDataSource, NSOutlineViewDelegate, NSSearchFieldDelegate {
+private final class WorkspaceFileNavigatorSidebarView: NSView, NSOutlineViewDataSource, NSOutlineViewDelegate, NSTableViewDataSource, NSTableViewDelegate, NSSearchFieldDelegate {
+    private enum Mode: Int {
+        case files = 0
+        case interactions = 1
+    }
+
     var onOpenFile: ((URL) -> Void)?
+    var onOpenInteraction: ((Conversation) -> Void)?
+    var onOpenInteractionInAICard: ((Conversation, ACPClientConfiguration) -> Void)?
+    var onOpenInteractionInEditor: ((URL) -> Void)?
 
     private let backgroundView = NSVisualEffectView()
+    private let modeControl = NSSegmentedControl(labels: ["Files", "AI"], trackingMode: .selectOne, target: nil, action: nil)
     private let modifiedButton = NSButton()
     private let recentButton = NSButton()
     private let refreshButton = NSButton()
     private let scrollView = NSScrollView()
     private let outlineView = NSOutlineView()
+    private let interactionScrollView = NSScrollView()
+    private let interactionTableView = WorkspaceAIInteractionTableView()
     private let searchField = NSSearchField()
     private let emptyLabel = NSTextField.cormacLabel("", style: .caption, color: .secondaryLabelColor)
 
+    private let sessionObserverID = "WorkspaceFileNavigatorSidebarView.\(UUID().uuidString)"
     private var representedSignature: WorkspaceFileNavigatorSignature?
     private var snapshot: WorkspaceFileNavigatorSnapshot?
     private var filteredRoot: WorkspaceFileNavigatorNode?
+    private var conversations: [Conversation] = []
+    private var sessionProgressMessage: String?
+    private var observedSessionWorkspaceURL: URL?
     private var currentWorkspace: Workspace?
     private var loadTask: Task<Void, Never>?
+    private var mode: Mode = .files
     private var isModifiedOnly = false
     private var isRecentOnly = false
     private var emptyMessage = "Open a folder to show files."
@@ -5025,6 +5063,11 @@ private final class WorkspaceFileNavigatorSidebarView: NSView, NSOutlineViewData
 
     deinit {
         loadTask?.cancel()
+        let observerID = sessionObserverID
+        let workspaceURL = observedSessionWorkspaceURL
+        Task { @MainActor in
+            WorkspaceSessionCache.shared.removeObserver(id: observerID, workspace: workspaceURL)
+        }
     }
 
     func configure(workspace: Workspace?) {
@@ -5037,6 +5080,8 @@ private final class WorkspaceFileNavigatorSidebarView: NSView, NSOutlineViewData
             recentDocumentURLs: recentURLs
         )
 
+        updateSessionObserver(rootURL: rootURL)
+
         guard signature != representedSignature else { return }
         representedSignature = signature
         loadTask?.cancel()
@@ -5046,6 +5091,7 @@ private final class WorkspaceFileNavigatorSidebarView: NSView, NSOutlineViewData
             filteredRoot = nil
             emptyMessage = "Open a folder to show files."
             outlineView.reloadData()
+            interactionTableView.reloadData()
             updateEmptyState()
             return
         }
@@ -5075,6 +5121,15 @@ private final class WorkspaceFileNavigatorSidebarView: NSView, NSOutlineViewData
         backgroundView.blendingMode = .withinWindow
         backgroundView.translatesAutoresizingMaskIntoConstraints = false
         addSubview(backgroundView)
+
+        modeControl.selectedSegment = Mode.files.rawValue
+        modeControl.controlSize = .small
+        modeControl.setWidth(62, forSegment: Mode.files.rawValue)
+        modeControl.setWidth(48, forSegment: Mode.interactions.rawValue)
+        modeControl.target = self
+        modeControl.action = #selector(modeChanged(_:))
+        modeControl.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(modeControl)
 
         configureFilterButton(
             modifiedButton,
@@ -5123,6 +5178,32 @@ private final class WorkspaceFileNavigatorSidebarView: NSView, NSOutlineViewData
         scrollView.translatesAutoresizingMaskIntoConstraints = false
         addSubview(scrollView)
 
+        let interactionColumn = NSTableColumn(identifier: .init("interaction"))
+        interactionColumn.title = ""
+        interactionColumn.width = 252
+        interactionColumn.minWidth = 180
+        interactionTableView.addTableColumn(interactionColumn)
+        interactionTableView.headerView = nil
+        interactionTableView.rowHeight = 50
+        interactionTableView.style = .sourceList
+        interactionTableView.columnAutoresizingStyle = .uniformColumnAutoresizingStyle
+        interactionTableView.backgroundColor = .clear
+        interactionTableView.selectionHighlightStyle = .regular
+        interactionTableView.dataSource = self
+        interactionTableView.delegate = self
+        interactionTableView.target = self
+        interactionTableView.doubleAction = #selector(interactionDoubleClicked(_:))
+        interactionTableView.onContextMenu = { [weak self] row, event in
+            self?.showInteractionContextMenu(row: row, event: event)
+        }
+
+        interactionScrollView.documentView = interactionTableView
+        interactionScrollView.hasVerticalScroller = true
+        interactionScrollView.drawsBackground = false
+        interactionScrollView.borderType = .noBorder
+        interactionScrollView.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(interactionScrollView)
+
         searchField.placeholderString = "Search"
         searchField.font = .systemFont(ofSize: 12)
         searchField.delegate = self
@@ -5141,13 +5222,23 @@ private final class WorkspaceFileNavigatorSidebarView: NSView, NSOutlineViewData
             backgroundView.topAnchor.constraint(equalTo: topAnchor),
             backgroundView.bottomAnchor.constraint(equalTo: bottomAnchor),
 
+            modeControl.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 8),
+            modeControl.topAnchor.constraint(equalTo: topAnchor, constant: 8),
+            modeControl.heightAnchor.constraint(equalToConstant: 22),
+
+            controls.leadingAnchor.constraint(greaterThanOrEqualTo: modeControl.trailingAnchor, constant: 8),
             controls.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -8),
-            controls.topAnchor.constraint(equalTo: topAnchor, constant: 8),
+            controls.centerYAnchor.constraint(equalTo: modeControl.centerYAnchor),
 
             scrollView.leadingAnchor.constraint(equalTo: leadingAnchor),
             scrollView.trailingAnchor.constraint(equalTo: trailingAnchor),
-            scrollView.topAnchor.constraint(equalTo: controls.bottomAnchor, constant: 8),
+            scrollView.topAnchor.constraint(equalTo: modeControl.bottomAnchor, constant: 8),
             scrollView.bottomAnchor.constraint(equalTo: searchField.topAnchor, constant: -8),
+
+            interactionScrollView.leadingAnchor.constraint(equalTo: leadingAnchor),
+            interactionScrollView.trailingAnchor.constraint(equalTo: trailingAnchor),
+            interactionScrollView.topAnchor.constraint(equalTo: modeControl.bottomAnchor, constant: 8),
+            interactionScrollView.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -8),
 
             searchField.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 10),
             searchField.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -10),
@@ -5160,6 +5251,7 @@ private final class WorkspaceFileNavigatorSidebarView: NSView, NSOutlineViewData
         ])
 
         updateFilterButtonTint()
+        updateModeVisibility()
         updateEmptyState()
     }
 
@@ -5181,6 +5273,62 @@ private final class WorkspaceFileNavigatorSidebarView: NSView, NSOutlineViewData
         button.translatesAutoresizingMaskIntoConstraints = false
         button.widthAnchor.constraint(equalToConstant: 22).isActive = true
         button.heightAnchor.constraint(equalToConstant: 20).isActive = true
+    }
+
+    private func updateSessionObserver(rootURL: URL?) {
+        let standardizedURL = rootURL?.standardizedFileURL
+        if observedSessionWorkspaceURL == standardizedURL {
+            if let standardizedURL {
+                WorkspaceSessionCache.shared.ensureLoaded(workspace: standardizedURL)
+            }
+            return
+        }
+
+        WorkspaceSessionCache.shared.removeObserver(id: sessionObserverID, workspace: observedSessionWorkspaceURL)
+        observedSessionWorkspaceURL = standardizedURL
+        conversations = []
+        sessionProgressMessage = standardizedURL == nil ? nil : "Loading interactions..."
+        interactionTableView.reloadData()
+
+        guard let standardizedURL else {
+            updateEmptyState()
+            return
+        }
+
+        WorkspaceSessionCache.shared.addObserver(id: sessionObserverID, workspace: standardizedURL) { [weak self] conversations, progress in
+            self?.apply(conversations: conversations, progress: progress)
+        }
+        WorkspaceSessionCache.shared.ensureLoaded(workspace: standardizedURL)
+        updateEmptyState()
+    }
+
+    private func apply(conversations: [Conversation], progress: String?) {
+        self.conversations = conversations
+            .sorted { lhs, rhs in
+                let lhsDate = lhs.endedAt ?? lhs.startedAt ?? .distantPast
+                let rhsDate = rhs.endedAt ?? rhs.startedAt ?? .distantPast
+                if lhsDate != rhsDate { return lhsDate > rhsDate }
+                return (lhs.title ?? lhs.sourcePath.lastPathComponent) < (rhs.title ?? rhs.sourcePath.lastPathComponent)
+            }
+        sessionProgressMessage = progress
+        interactionTableView.reloadData()
+        updateEmptyState()
+    }
+
+    private func updateModeVisibility() {
+        let showingFiles = mode == .files
+        scrollView.isHidden = !showingFiles
+        searchField.isHidden = !showingFiles
+        modifiedButton.isHidden = !showingFiles
+        recentButton.isHidden = !showingFiles
+        refreshButton.isHidden = !showingFiles
+        interactionScrollView.isHidden = showingFiles
+    }
+
+    @objc private func modeChanged(_ sender: NSSegmentedControl) {
+        mode = Mode(rawValue: sender.selectedSegment) ?? .files
+        updateModeVisibility()
+        updateEmptyState()
     }
 
     private func apply(_ snapshot: WorkspaceFileNavigatorSnapshot) {
@@ -5236,8 +5384,21 @@ private final class WorkspaceFileNavigatorSidebarView: NSView, NSOutlineViewData
     }
 
     private func updateEmptyState() {
-        let hasRows = outlineView.numberOfRows > 0
-        emptyLabel.stringValue = emptyMessage
+        let hasRows: Bool
+        switch mode {
+        case .files:
+            hasRows = outlineView.numberOfRows > 0
+            emptyLabel.stringValue = emptyMessage
+        case .interactions:
+            hasRows = !conversations.isEmpty
+            if let sessionProgressMessage, conversations.isEmpty {
+                emptyLabel.stringValue = sessionProgressMessage
+            } else if observedSessionWorkspaceURL == nil {
+                emptyLabel.stringValue = "Open a folder to show AI interactions."
+            } else {
+                emptyLabel.stringValue = "No AI interactions for this folder."
+            }
+        }
         emptyLabel.isHidden = hasRows
     }
 
@@ -5267,6 +5428,90 @@ private final class WorkspaceFileNavigatorSidebarView: NSView, NSOutlineViewData
 
     func controlTextDidChange(_ obj: Notification) {
         applyFilters()
+    }
+
+    func numberOfRows(in tableView: NSTableView) -> Int {
+        conversations.count
+    }
+
+    func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
+        guard conversations.indices.contains(row) else { return nil }
+        let identifier = NSUserInterfaceItemIdentifier("WorkspaceAIInteractionCell")
+        let cell = tableView.makeView(withIdentifier: identifier, owner: self) as? WorkspaceAIInteractionCellView
+            ?? WorkspaceAIInteractionCellView()
+        cell.identifier = identifier
+        cell.configure(conversation: conversations[row])
+        return cell
+    }
+
+    @objc private func interactionDoubleClicked(_ sender: Any?) {
+        let row = interactionTableView.clickedRow
+        guard conversations.indices.contains(row) else { return }
+        onOpenInteraction?(conversations[row])
+    }
+
+    private func showInteractionContextMenu(row: Int, event: NSEvent) {
+        guard conversations.indices.contains(row) else { return }
+        let conversation = conversations[row]
+        let payload = WorkspaceAIInteractionMenuPayload(
+            conversation: conversation,
+            client: matchingACPClient(for: conversation)
+        )
+        let menu = NSMenu()
+
+        let cliItem = NSMenuItem(title: "Open in CLI", action: #selector(openInteractionInCLI(_:)), keyEquivalent: "")
+        cliItem.target = self
+        cliItem.representedObject = payload
+        menu.addItem(cliItem)
+
+        let aiTitle: String
+        let aiEnabled: Bool
+        if payload.client == nil {
+            aiTitle = "Open in AI Card (No matching ACP)"
+            aiEnabled = false
+        } else if (conversation.externalID ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            aiTitle = "Open in AI Card (No session ID)"
+            aiEnabled = false
+        } else {
+            aiTitle = "Open in AI Card"
+            aiEnabled = true
+        }
+        let aiItem = NSMenuItem(title: aiTitle, action: #selector(openInteractionInAICard(_:)), keyEquivalent: "")
+        aiItem.target = self
+        aiItem.representedObject = payload
+        aiItem.isEnabled = aiEnabled
+        menu.addItem(aiItem)
+
+        let editorItem = NSMenuItem(title: "Open JSON in Editor", action: #selector(openInteractionInEditor(_:)), keyEquivalent: "")
+        editorItem.target = self
+        editorItem.representedObject = payload
+        editorItem.isEnabled = FileManager.default.fileExists(atPath: conversation.sourcePath.path)
+        editorItem.toolTip = conversation.sourcePath.path
+        menu.addItem(editorItem)
+
+        let point = interactionTableView.convert(event.locationInWindow, from: nil)
+        menu.popUp(positioning: cliItem, at: point, in: interactionTableView)
+    }
+
+    @objc private func openInteractionInCLI(_ sender: NSMenuItem) {
+        guard let payload = sender.representedObject as? WorkspaceAIInteractionMenuPayload else { return }
+        onOpenInteraction?(payload.conversation)
+    }
+
+    @objc private func openInteractionInAICard(_ sender: NSMenuItem) {
+        guard let payload = sender.representedObject as? WorkspaceAIInteractionMenuPayload,
+              let client = payload.client else { return }
+        onOpenInteractionInAICard?(payload.conversation, client)
+    }
+
+    @objc private func openInteractionInEditor(_ sender: NSMenuItem) {
+        guard let payload = sender.representedObject as? WorkspaceAIInteractionMenuPayload else { return }
+        onOpenInteractionInEditor?(payload.conversation.sourcePath)
+    }
+
+    private func matchingACPClient(for conversation: Conversation) -> ACPClientConfiguration? {
+        let matcher = ACPClientMatcher(provider: conversation.provider)
+        return ACPClientStore.shared.clients.first { matcher.matches($0) }
     }
 
     func outlineView(_ outlineView: NSOutlineView, numberOfChildrenOfItem item: Any?) -> Int {
@@ -5375,6 +5620,151 @@ private final class WorkspaceFileNavigatorCellView: NSTableCellView {
             statusField.isHidden = true
             statusField.stringValue = ""
         }
+    }
+}
+
+@MainActor
+private final class WorkspaceAIInteractionTableView: NSTableView {
+    var onContextMenu: ((Int, NSEvent) -> Void)?
+
+    override func rightMouseDown(with event: NSEvent) {
+        let point = convert(event.locationInWindow, from: nil)
+        let row = self.row(at: point)
+        guard row >= 0 else {
+            super.rightMouseDown(with: event)
+            return
+        }
+        selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
+        onContextMenu?(row, event)
+    }
+}
+
+private final class WorkspaceAIInteractionMenuPayload: NSObject {
+    let conversation: Conversation
+    let client: ACPClientConfiguration?
+
+    init(conversation: Conversation, client: ACPClientConfiguration?) {
+        self.conversation = conversation
+        self.client = client
+    }
+}
+
+private struct ACPClientMatcher {
+    let containsTokens: [String]
+    let exactTokens: [String]
+
+    init(provider: Provider) {
+        switch provider {
+        case .claudeCode:
+            containsTokens = ["claude", "claudecode"]
+            exactTokens = []
+        case .codex:
+            containsTokens = ["codex"]
+            exactTokens = []
+        case .openCode:
+            containsTokens = ["opencode"]
+            exactTokens = []
+        case .piAgent:
+            containsTokens = ["piagent"]
+            exactTokens = ["pi"]
+        }
+    }
+
+    func matches(_ client: ACPClientConfiguration) -> Bool {
+        let name = Self.normalized(client.name)
+        let executable = Self.normalized(URL(fileURLWithPath: client.executablePath).lastPathComponent)
+        let command = Self.normalized(client.displayCommand)
+
+        if exactTokens.contains(name) || exactTokens.contains(executable) {
+            return true
+        }
+
+        return containsTokens.contains { token in
+            name.contains(token) || executable.contains(token) || command.contains(token)
+        }
+    }
+
+    private static func normalized(_ text: String) -> String {
+        var result = ""
+        for scalar in text.lowercased().unicodeScalars where CharacterSet.alphanumerics.contains(scalar) {
+            result.unicodeScalars.append(scalar)
+        }
+        return result
+    }
+}
+
+@MainActor
+private final class WorkspaceAIInteractionCellView: NSTableCellView {
+    private let titleField = NSTextField.cormacLabel("", style: .captionMedium)
+    private let providerField = NSTextField.cormacLabel("", style: .caption, color: .secondaryLabelColor)
+    private let timeField = NSTextField.cormacLabel("", style: .captionMedium, color: .secondaryLabelColor)
+
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        setup()
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    private func setup() {
+        titleField.lineBreakMode = .byTruncatingTail
+        titleField.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(titleField)
+
+        providerField.lineBreakMode = .byTruncatingTail
+        providerField.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(providerField)
+
+        timeField.alignment = .right
+        timeField.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(timeField)
+
+        NSLayoutConstraint.activate([
+            titleField.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 12),
+            titleField.trailingAnchor.constraint(lessThanOrEqualTo: timeField.leadingAnchor, constant: -8),
+            titleField.topAnchor.constraint(equalTo: topAnchor, constant: 7),
+
+            providerField.leadingAnchor.constraint(equalTo: titleField.leadingAnchor),
+            providerField.trailingAnchor.constraint(lessThanOrEqualTo: timeField.leadingAnchor, constant: -8),
+            providerField.topAnchor.constraint(equalTo: titleField.bottomAnchor, constant: 2),
+
+            timeField.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -12),
+            timeField.firstBaselineAnchor.constraint(equalTo: titleField.firstBaselineAnchor),
+            timeField.widthAnchor.constraint(equalToConstant: 44),
+        ])
+    }
+
+    func configure(conversation: Conversation) {
+        let title = conversation.title?.trimmingCharacters(in: .whitespacesAndNewlines)
+        titleField.stringValue = String.sanitizedForAppKit(
+            title?.isEmpty == false ? title! : conversation.sourcePath.deletingPathExtension().lastPathComponent
+        )
+        providerField.stringValue = Self.providerLabel(conversation.provider)
+        timeField.stringValue = Self.shortRelativeTime(conversation.endedAt ?? conversation.startedAt)
+        toolTip = conversation.sourcePath.path
+    }
+
+    private static func providerLabel(_ provider: Provider) -> String {
+        switch provider {
+        case .claudeCode: return "Claude Code"
+        case .codex: return "Codex"
+        case .piAgent: return "Pi"
+        case .openCode: return "OpenCode"
+        }
+    }
+
+    private static func shortRelativeTime(_ date: Date?) -> String {
+        guard let date else { return "" }
+        let elapsed = max(0, Date().timeIntervalSince(date))
+        if elapsed < 60 { return "now" }
+        if elapsed < 60 * 60 { return "\(Int(elapsed / 60))m" }
+        if elapsed < 24 * 60 * 60 { return "\(Int(elapsed / 3600))h" }
+        if elapsed < 7 * 24 * 60 * 60 { return "\(Int(elapsed / 86_400))d" }
+        if elapsed < 30 * 24 * 60 * 60 { return "\(Int(elapsed / 604_800))w" }
+        if elapsed < 365 * 24 * 60 * 60 { return "\(Int(elapsed / 2_592_000))mo" }
+        return "\(Int(elapsed / 31_536_000))y"
     }
 }
 

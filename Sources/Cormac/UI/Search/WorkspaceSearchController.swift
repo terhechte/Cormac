@@ -42,6 +42,13 @@ final class WorkspaceSessionCache {
         e.cached = conversations
         e.loadedAt = Date()
         for (_, block) in e.observers { block(e.cached, nil) }
+
+        for (key, entry) in entries where !key.isEmpty {
+            let workspace = URL(fileURLWithPath: key, isDirectory: true)
+            entry.cached = Self.filtered(conversations, workspace: workspace)
+            entry.loadedAt = Date()
+            for (_, block) in entry.observers { block(entry.cached, nil) }
+        }
     }
 
     private static func key(_ workspace: URL?) -> String {
@@ -74,6 +81,19 @@ final class WorkspaceSessionCache {
         if e.inflight != nil, !force { return }
 
         if force { e.inflight?.cancel() }
+
+        if !force,
+           let workspace,
+           e.loadedAt == nil,
+           e.inflight == nil {
+            let global = entry(for: nil)
+            if global.loadedAt != nil {
+                e.cached = Self.filtered(global.cached, workspace: workspace)
+                e.loadedAt = Date()
+                for (_, block) in e.observers { block(e.cached, nil) }
+                return
+            }
+        }
 
         let cache = diskCache
         e.inflight = Task.detached(priority: .userInitiated) { [weak self] in
@@ -164,6 +184,23 @@ final class WorkspaceSessionCache {
         case .piAgent: return "Pi"
         case .openCode: return "OpenCode"
         }
+    }
+
+    private static func filtered(_ conversations: [Conversation], workspace: URL) -> [Conversation] {
+        let target = workspace.resolvingSymlinksInPath().standardizedFileURL.path
+        return conversations
+            .filter { conversation in
+                guard let path = conversation.workspace?.resolvingSymlinksInPath().standardizedFileURL.path else {
+                    return false
+                }
+                return path == target || path.hasPrefix(target + "/")
+            }
+            .sorted { lhs, rhs in
+                let lhsDate = lhs.endedAt ?? lhs.startedAt ?? .distantPast
+                let rhsDate = rhs.endedAt ?? rhs.startedAt ?? .distantPast
+                if lhsDate != rhsDate { return lhsDate > rhsDate }
+                return (lhs.title ?? "") < (rhs.title ?? "")
+            }
     }
 }
 
