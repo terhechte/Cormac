@@ -4667,6 +4667,7 @@ private struct WorkspaceFileNavigatorSnapshot: Sendable {
     static func build(rootURL: URL, recentDocumentURLs: [URL]) -> WorkspaceFileNavigatorSnapshot {
         let rootURL = rootURL.standardizedFileURL
         let statuses = loadGitStatuses(rootURL: rootURL)
+        let ignoreFilter = loadGitIgnoreFilter(rootURL: rootURL)
         var itemCount = 0
         var isTruncated = false
         var recentCandidates: [(path: String, date: Date)] = []
@@ -4676,6 +4677,7 @@ private struct WorkspaceFileNavigatorSnapshot: Sendable {
             rootURL: rootURL,
             relativePath: "",
             statuses: statuses,
+            ignoreFilter: ignoreFilter,
             itemCount: &itemCount,
             isTruncated: &isTruncated,
             recentCandidates: &recentCandidates
@@ -4710,6 +4712,7 @@ private struct WorkspaceFileNavigatorSnapshot: Sendable {
         rootURL: URL,
         relativePath: String,
         statuses: [String: WorkspaceGitFileStatus],
+        ignoreFilter: WorkspaceGitIgnoreFilter,
         itemCount: inout Int,
         isTruncated: inout Bool,
         recentCandidates: inout [(path: String, date: Date)]
@@ -4723,27 +4726,38 @@ private struct WorkspaceFileNavigatorSnapshot: Sendable {
         var children: [WorkspaceFileNavigatorNodeData] = []
 
         if isDirectory {
-            let contents = (try? FileManager.default.contentsOfDirectory(
+            let contents = ((try? FileManager.default.contentsOfDirectory(
                 at: url,
                 includingPropertiesForKeys: Array(keys),
                 options: [.skipsHiddenFiles]
-            )) ?? []
+            )) ?? []).sorted { lhs, rhs in
+                let lhsValues = try? lhs.resourceValues(forKeys: keys)
+                let rhsValues = try? rhs.resourceValues(forKeys: keys)
+                let lhsDirectory = ((lhsValues?.isDirectory ?? false) && !(lhsValues?.isPackage ?? false))
+                let rhsDirectory = ((rhsValues?.isDirectory ?? false) && !(rhsValues?.isPackage ?? false))
+                if lhsDirectory != rhsDirectory {
+                    return lhsDirectory
+                }
+                return lhs.lastPathComponent.localizedCaseInsensitiveCompare(rhs.lastPathComponent) == .orderedAscending
+            }
 
             for childURL in contents {
+                let childName = childURL.lastPathComponent
+                let childRelativePath = relativePath.isEmpty ? childName : relativePath + "/" + childName
+                if shouldSkip(childURL) || ignoreFilter.isIgnored(relativePath: childRelativePath) { continue }
+
                 guard itemCount < 5_000 else {
                     isTruncated = true
                     break
                 }
-                if shouldSkip(childURL) { continue }
 
-                let childName = childURL.lastPathComponent
-                let childRelativePath = relativePath.isEmpty ? childName : relativePath + "/" + childName
                 itemCount += 1
                 if let child = buildNode(
                     url: childURL,
                     rootURL: rootURL,
                     relativePath: childRelativePath,
                     statuses: statuses,
+                    ignoreFilter: ignoreFilter,
                     itemCount: &itemCount,
                     isTruncated: &isTruncated,
                     recentCandidates: &recentCandidates
@@ -4822,6 +4836,77 @@ private struct WorkspaceFileNavigatorSnapshot: Sendable {
             result[path] = status
         }
         return result
+    }
+
+    private static func loadGitIgnoreFilter(rootURL: URL) -> WorkspaceGitIgnoreFilter {
+        let process = Process()
+        let pipe = Pipe()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/env")
+        process.arguments = [
+            "git",
+            "-C",
+            rootURL.path,
+            "ls-files",
+            "--others",
+            "--ignored",
+            "--exclude-standard",
+            "--directory",
+            "-z",
+        ]
+        process.standardOutput = pipe
+        process.standardError = Pipe()
+
+        do {
+            try process.run()
+            process.waitUntilExit()
+        } catch {
+            return .empty
+        }
+
+        guard process.terminationStatus == 0 else { return .empty }
+        let data = pipe.fileHandleForReading.readDataToEndOfFile()
+        guard let output = String(data: data, encoding: .utf8) else { return .empty }
+
+        return WorkspaceGitIgnoreFilter(paths: output.split(separator: "\0").map(String.init))
+    }
+}
+
+private struct WorkspaceGitIgnoreFilter: Sendable {
+    static let empty = WorkspaceGitIgnoreFilter(paths: [])
+
+    private let ignoredPaths: Set<String>
+    private let ignoredDirectoryPaths: [String]
+
+    init(paths: [String]) {
+        var ignoredPaths = Set<String>()
+        var ignoredDirectoryPaths: [String] = []
+
+        for path in paths {
+            let isDirectory = path.hasSuffix("/")
+            var normalized = path
+            while normalized.hasSuffix("/") {
+                normalized.removeLast()
+            }
+            guard !normalized.isEmpty else { continue }
+
+            if isDirectory {
+                ignoredDirectoryPaths.append(normalized)
+            } else {
+                ignoredPaths.insert(normalized)
+            }
+        }
+
+        self.ignoredPaths = ignoredPaths
+        self.ignoredDirectoryPaths = ignoredDirectoryPaths
+    }
+
+    func isIgnored(relativePath: String) -> Bool {
+        guard !relativePath.isEmpty else { return false }
+        if ignoredPaths.contains(relativePath) { return true }
+
+        return ignoredDirectoryPaths.contains { directoryPath in
+            relativePath == directoryPath || relativePath.hasPrefix(directoryPath + "/")
+        }
     }
 }
 

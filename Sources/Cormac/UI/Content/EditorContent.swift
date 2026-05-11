@@ -8,6 +8,7 @@ final class EditorContent: NSObject, WorkspaceEntryContent {
     private let toolbar = CormacToolbarView()
     private let saveButton = NSButton()
     private let symbolsButton = NSButton()
+    private let lspButton = NSButton()
     private let modeLabel = NSTextField.cormacLabel("", style: .monospaceCaptionSemibold)
     private let pathLabel = NSTextField.cormacLabel("", style: .captionMedium, color: .secondaryLabelColor)
     private let statusLabel = NSTextField.cormacLabel("", style: .caption, color: .secondaryLabelColor)
@@ -151,6 +152,12 @@ final class EditorContent: NSObject, WorkspaceEntryContent {
         symbolsButton.action = #selector(showWorkspaceSymbols)
         symbolsButton.toolTip = "Workspace Symbols"
 
+        lspButton.title = "LSP"
+        lspButton.applyCormacButtonStyle(.toolbarCompact)
+        lspButton.target = self
+        lspButton.action = #selector(showLspMenu)
+        lspButton.toolTip = "LSP Off"
+
         modeLabel.alignment = .center
         modeLabel.applyCormacLayer(
             backgroundColor: NSColor.controlAccentColor.withAlphaComponent(0.16),
@@ -206,7 +213,7 @@ final class EditorContent: NSObject, WorkspaceEntryContent {
         spacer.translatesAutoresizingMaskIntoConstraints = false
         spacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
 
-        let toolStack = NSStackView(views: [saveButton, symbolsButton, modeLabel, pathLabel, spacer, statusLabel])
+        let toolStack = NSStackView(views: [saveButton, symbolsButton, lspButton, modeLabel, pathLabel, spacer, statusLabel])
         toolStack.orientation = .horizontal
         toolStack.spacing = 8
         toolStack.alignment = .centerY
@@ -240,6 +247,8 @@ final class EditorContent: NSObject, WorkspaceEntryContent {
             saveButton.heightAnchor.constraint(equalToConstant: 22),
             symbolsButton.widthAnchor.constraint(equalToConstant: CormacDesign.Size.toolbarButtonWidth),
             symbolsButton.heightAnchor.constraint(equalToConstant: 22),
+            lspButton.widthAnchor.constraint(equalToConstant: 40),
+            lspButton.heightAnchor.constraint(equalToConstant: 22),
             modeLabel.widthAnchor.constraint(greaterThanOrEqualToConstant: 48),
             modeLabel.heightAnchor.constraint(equalToConstant: 20),
             statusLabel.widthAnchor.constraint(lessThanOrEqualToConstant: 190),
@@ -398,7 +407,7 @@ final class EditorContent: NSObject, WorkspaceEntryContent {
     @objc private func saveDocument() {
         guard pendingFormatSaveRequestID == nil else { return }
 
-        guard let lspSession else {
+        guard let lspSession, isLspRunning else {
             finishSavingDocument()
             return
         }
@@ -427,7 +436,7 @@ final class EditorContent: NSObject, WorkspaceEntryContent {
             statusOverride = "Saved"
             applyEffects(effects)
             var didSyncLspOnSave = false
-            if let lspSession {
+            if let lspSession, isLspRunning {
                 do {
                     try lspSession.saveDocument(editor: editor, owner: self)
                     didSyncLspOnSave = true
@@ -504,9 +513,9 @@ final class EditorContent: NSObject, WorkspaceEntryContent {
         updatePathLabel()
         modeLabel.stringValue = Self.label(for: snapshot.mode)
         saveButton.contentTintColor = snapshot.modified ? .controlAccentColor : .secondaryLabelColor
-        symbolsButton.contentTintColor = lspSession == nil ? .tertiaryLabelColor : .secondaryLabelColor
 
         updateCommandLine()
+        updateLspButtons()
         updateStatusLabel()
     }
 
@@ -536,7 +545,7 @@ final class EditorContent: NSObject, WorkspaceEntryContent {
     }
 
     private func syncLspDocumentIfNeeded() {
-        guard let lspSession, snapshot.text != lastLspSyncedText else { return }
+        guard let lspSession, isLspRunning, snapshot.text != lastLspSyncedText else { return }
         do {
             try lspSession.syncDocument(editor: editor, owner: self)
             lastLspSyncedText = snapshot.text
@@ -605,6 +614,9 @@ final class EditorContent: NSObject, WorkspaceEntryContent {
                 present(error)
             }
         case .diagnosticsUpdated, .ready:
+            if statusOverride == "Starting LSP" {
+                statusOverride = nil
+            }
             refreshLspState(message: event.message)
         case .error:
             if event.requestId == pendingFormatSaveRequestID {
@@ -639,6 +651,31 @@ final class EditorContent: NSObject, WorkspaceEntryContent {
             statusLabel.stringValue = "\(baseStatus) | \(lspStatus)"
         } else {
             statusLabel.stringValue = baseStatus
+        }
+    }
+
+    private var isLspRunning: Bool {
+        lspServerStatus?.running == true
+    }
+
+    private var isLspActive: Bool {
+        lspServerStatus?.running == true || lspServerStatus?.initialized == true
+    }
+
+    private func updateLspButtons() {
+        let hasLanguage = (try? editor.syntaxLanguage()) != nil
+        lspButton.isEnabled = lspSession != nil && hasLanguage
+
+        if isLspActive {
+            lspButton.contentTintColor = .controlAccentColor
+            lspButton.toolTip = lspServerStatus?.initialized == true ? "LSP Active" : "LSP Starting"
+            symbolsButton.isEnabled = true
+            symbolsButton.contentTintColor = .secondaryLabelColor
+        } else {
+            lspButton.contentTintColor = lspButton.isEnabled ? .secondaryLabelColor : .tertiaryLabelColor
+            lspButton.toolTip = lspButton.isEnabled ? "LSP Off" : "No LSP for this file"
+            symbolsButton.isEnabled = false
+            symbolsButton.contentTintColor = .tertiaryLabelColor
         }
     }
 
@@ -717,24 +754,23 @@ final class EditorContent: NSObject, WorkspaceEntryContent {
             return "LSP \(warnings)W"
         }
 
+        if let lspMessage, !lspMessage.isEmpty {
+            return "LSP \(lspMessage)"
+        }
+
         if let lspServerStatus {
+            if let message = lspServerStatus.message, !message.isEmpty {
+                return "LSP \(message)"
+            }
             if lspServerStatus.initialized {
                 return "LSP ready"
             }
             if lspServerStatus.running {
                 return "LSP starting"
             }
-            if let message = lspServerStatus.message, !message.isEmpty {
-                return message
-            }
-            return "LSP idle"
         }
 
-        if let lspMessage, !lspMessage.isEmpty {
-            return lspMessage
-        }
-
-        return lspDocument == nil ? nil : "LSP idle"
+        return nil
     }
 
     private func scheduleFormatSaveTimeout(_ requestID: UInt64) {
@@ -746,11 +782,173 @@ final class EditorContent: NSObject, WorkspaceEntryContent {
         }
     }
 
+    @objc private func showLspMenu() {
+        let menu = NSMenu()
+        guard let lspSession,
+              let language = try? editor.syntaxLanguage() else {
+            let item = NSMenuItem(title: "No LSP for this file", action: nil, keyEquivalent: "")
+            item.isEnabled = false
+            menu.addItem(item)
+            popUpLspMenu(menu)
+            return
+        }
+
+        do {
+            let state = try lspSession.state(for: editor)
+            lspServerStatus = state.serverStatus
+            lspDiagnostics = state.diagnostics
+
+            if state.serverStatus?.running == true {
+                let status = NSMenuItem(title: "LSP Active", action: nil, keyEquivalent: "")
+                status.isEnabled = false
+                menu.addItem(status)
+                menu.addItem(NSMenuItem.separator())
+                menu.addItem(lspMenuItem(title: "Off", action: #selector(turnOffLsp(_:)), payload: EditorLspMenuPayload(language: language)))
+                menu.addItem(lspMenuItem(title: "Restart", action: #selector(restartLsp(_:)), payload: EditorLspMenuPayload(language: language)))
+            } else if let serverInfo = try lspSession.serverInfo(for: language) {
+                let status = NSMenuItem(title: "LSP Off", action: nil, keyEquivalent: "")
+                status.isEnabled = false
+                menu.addItem(status)
+                menu.addItem(NSMenuItem.separator())
+
+                if serverInfo.installed {
+                    menu.addItem(lspMenuItem(
+                        title: "Start \(serverInfo.name)",
+                        action: #selector(startLsp(_:)),
+                        payload: EditorLspMenuPayload(language: language, serverInfo: serverInfo)
+                    ))
+                } else if serverInfo.installable {
+                    menu.addItem(lspMenuItem(
+                        title: "Install \(serverInfo.name)...",
+                        action: #selector(showLspInstall(_:)),
+                        payload: EditorLspMenuPayload(language: language, serverInfo: serverInfo)
+                    ))
+                } else {
+                    let item = NSMenuItem(title: "\(serverInfo.name) is not installed", action: nil, keyEquivalent: "")
+                    item.isEnabled = false
+                    menu.addItem(item)
+                }
+
+                if let hint = serverInfo.installHint, !hint.isEmpty {
+                    let hintItem = NSMenuItem(title: hint, action: nil, keyEquivalent: "")
+                    hintItem.isEnabled = false
+                    menu.addItem(hintItem)
+                }
+            } else {
+                let item = NSMenuItem(title: "No LSP server configured", action: nil, keyEquivalent: "")
+                item.isEnabled = false
+                menu.addItem(item)
+            }
+        } catch {
+            let item = NSMenuItem(title: "LSP unavailable", action: nil, keyEquivalent: "")
+            item.isEnabled = false
+            menu.addItem(item)
+            setEditorError("LSP unavailable: \(error.localizedDescription)", source: .lsp)
+        }
+
+        popUpLspMenu(menu)
+    }
+
+    private func lspMenuItem(title: String, action: Selector, payload: EditorLspMenuPayload) -> NSMenuItem {
+        let item = NSMenuItem(title: title, action: action, keyEquivalent: "")
+        item.target = self
+        item.representedObject = payload
+        return item
+    }
+
+    private func popUpLspMenu(_ menu: NSMenu) {
+        menu.popUp(
+            positioning: nil,
+            at: NSPoint(x: 0, y: lspButton.bounds.height + 2),
+            in: lspButton
+        )
+    }
+
+    @objc private func startLsp(_ sender: NSMenuItem) {
+        guard let payload = sender.representedObject as? EditorLspMenuPayload else { return }
+        startLsp(language: payload.language)
+    }
+
+    @objc private func restartLsp(_ sender: NSMenuItem) {
+        guard let payload = sender.representedObject as? EditorLspMenuPayload,
+              let lspSession else { return }
+        do {
+            try lspSession.stopLsp(language: payload.language)
+            lspServerStatus = nil
+            lspDiagnostics = []
+            lastLspSyncedText = nil
+            startLsp(language: payload.language)
+        } catch {
+            setEditorError("LSP restart failed: \(error.localizedDescription)", source: .lsp)
+            updateStatusLabel()
+        }
+    }
+
+    @objc private func turnOffLsp(_ sender: NSMenuItem) {
+        guard let payload = sender.representedObject as? EditorLspMenuPayload,
+              let lspSession else { return }
+        do {
+            try lspSession.stopLsp(language: payload.language)
+            lspServerStatus = nil
+            lspDiagnostics = []
+            lspMessage = nil
+            lastLspSyncedText = nil
+            statusOverride = nil
+            clearEditorError(source: .lsp)
+            applySnapshot(snapshot, notifyTitleChange: false, notifyFileURLChange: false)
+        } catch {
+            setEditorError("LSP stop failed: \(error.localizedDescription)", source: .lsp)
+            updateStatusLabel()
+        }
+    }
+
+    @objc private func showLspInstall(_ sender: NSMenuItem) {
+        guard let payload = sender.representedObject as? EditorLspMenuPayload,
+              let serverInfo = payload.serverInfo else { return }
+
+        let installHint = serverInfo.installHint?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let detail = installHint?.isEmpty == false
+            ? installHint!
+            : "\(serverInfo.command) is not available on PATH."
+
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(detail, forType: .string)
+
+        statusOverride = "Install hint copied"
+        setEditorError("Install \(serverInfo.name): \(detail)", source: .lsp)
+        updateStatusLabel()
+    }
+
+    private func startLsp(language: RighterSyntaxLanguage) {
+        guard let lspSession else { return }
+        do {
+            statusOverride = "Starting LSP"
+            lspMessage = "starting"
+            updateStatusLabel()
+
+            let status = try lspSession.startLsp(language: language, owner: self)
+            lspServerStatus = status
+            lspMessage = status.message ?? "starting"
+            lastLspSyncedText = nil
+            clearEditorError(source: .lsp)
+
+            try lspSession.syncDocument(editor: editor, owner: self)
+            lastLspSyncedText = snapshot.text
+            statusOverride = nil
+            refreshLspState(message: status.message ?? "starting")
+        } catch {
+            lspServerStatus = nil
+            lspDiagnostics = []
+            lspMessage = nil
+            setEditorError("LSP start failed: \(error.localizedDescription)", source: .lsp)
+            updateStatusLabel()
+        }
+    }
+
     @objc private func showWorkspaceSymbols() {
         guard pendingWorkspaceSymbolsRequestID == nil else { return }
-        guard let lspSession else {
-            statusOverride = "LSP unavailable"
-            updateStatusLabel()
+        guard let lspSession, isLspRunning else {
+            showLspMenu()
             return
         }
 
@@ -1642,9 +1840,10 @@ final class RighterLspWorkspaceSession: NSObject {
         let document = try workspace.openDocument(editor: editor)
         documentByEditorID[ObjectIdentifier(editor)] = document
         ownerByURI[document.uri] = WeakEditorContent(owner)
-        _ = try? workspace.startLsp(language: document.language)
-        ensurePolling()
-        pollSoon()
+        if isLanguageRunning(document.language) {
+            ensurePolling()
+            pollSoon()
+        }
     }
 
     func closeDocument(editor: RighterEditor, owner: EditorContent) {
@@ -1692,7 +1891,6 @@ final class RighterLspWorkspaceSession: NSObject {
         query: String,
         owner: EditorContent
     ) throws -> RighterLspRequest {
-        _ = try? workspace.startLsp(language: language)
         let request = try workspace.requestWorkspaceSymbols(language: language, query: query)
         if let requestID = request.id {
             pendingOwnerByRequestID[requestID] = WeakEditorContent(owner)
@@ -1704,6 +1902,36 @@ final class RighterLspWorkspaceSession: NSObject {
 
     func workspaceSymbols(requestID: UInt64) throws -> [RighterWorkspaceSymbol] {
         try workspace.workspaceSymbols(requestId: requestID)
+    }
+
+    func serverInfo(for language: RighterSyntaxLanguage) throws -> RighterLspServerInfo? {
+        try workspace.listLspServers().first { $0.language == language }
+    }
+
+    func startLsp(language: RighterSyntaxLanguage, owner: EditorContent) throws -> RighterLspServerStatus {
+        let status = try workspace.startLsp(language: language)
+        ensurePolling()
+        broadcast(RighterLspWorkspaceEvent(
+            kind: .ready,
+            language: language,
+            uri: nil,
+            requestId: nil,
+            message: status.message ?? "starting"
+        ))
+        pollSoon()
+        return status
+    }
+
+    func stopLsp(language: RighterSyntaxLanguage) throws {
+        try workspace.stopLsp(language: language)
+        broadcast(RighterLspWorkspaceEvent(
+            kind: .ready,
+            language: language,
+            uri: nil,
+            requestId: nil,
+            message: nil
+        ))
+        pollSoon()
     }
 
     fileprivate func state(for editor: RighterEditor) throws -> EditorLspState {
@@ -1725,6 +1953,11 @@ final class RighterLspWorkspaceSession: NSObject {
             diagnostics: diagnostics,
             message: serverStatus?.message
         )
+    }
+
+    private func isLanguageRunning(_ language: RighterSyntaxLanguage) -> Bool {
+        guard let status = try? workspace.status() else { return false }
+        return status.servers.contains { $0.language == language && $0.running }
     }
 
     func stop() {
@@ -1853,5 +2086,15 @@ private final class EditorSymbolTarget: NSObject {
         self.url = url
         self.row = row
         self.column = column
+    }
+}
+
+private final class EditorLspMenuPayload: NSObject {
+    let language: RighterSyntaxLanguage
+    let serverInfo: RighterLspServerInfo?
+
+    init(language: RighterSyntaxLanguage, serverInfo: RighterLspServerInfo? = nil) {
+        self.language = language
+        self.serverInfo = serverInfo
     }
 }
