@@ -4927,8 +4927,6 @@ private final class WorkspaceFileNavigatorSidebarView: NSView, NSOutlineViewData
     var onOpenFile: ((URL) -> Void)?
 
     private let backgroundView = NSVisualEffectView()
-    private let titleLabel = NSTextField.cormacLabel("Files", style: .captionSemibold)
-    private let pathLabel = NSTextField.cormacLabel("", style: .monospaceCaption, color: .secondaryLabelColor)
     private let modifiedButton = NSButton()
     private let recentButton = NSButton()
     private let refreshButton = NSButton()
@@ -4969,9 +4967,6 @@ private final class WorkspaceFileNavigatorSidebarView: NSView, NSOutlineViewData
             recentDocumentURLs: recentURLs
         )
 
-        titleLabel.stringValue = workspace?.title ?? "Files"
-        pathLabel.stringValue = rootURL.map(Self.shortPath) ?? "No folder"
-
         guard signature != representedSignature else { return }
         representedSignature = signature
         loadTask?.cancel()
@@ -5010,15 +5005,6 @@ private final class WorkspaceFileNavigatorSidebarView: NSView, NSOutlineViewData
         backgroundView.blendingMode = .withinWindow
         backgroundView.translatesAutoresizingMaskIntoConstraints = false
         addSubview(backgroundView)
-
-        titleLabel.textColor = .labelColor
-        titleLabel.lineBreakMode = .byTruncatingTail
-        titleLabel.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(titleLabel)
-
-        pathLabel.lineBreakMode = .byTruncatingMiddle
-        pathLabel.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(pathLabel)
 
         configureFilterButton(
             modifiedButton,
@@ -5085,20 +5071,12 @@ private final class WorkspaceFileNavigatorSidebarView: NSView, NSOutlineViewData
             backgroundView.topAnchor.constraint(equalTo: topAnchor),
             backgroundView.bottomAnchor.constraint(equalTo: bottomAnchor),
 
-            titleLabel.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 12),
-            titleLabel.trailingAnchor.constraint(lessThanOrEqualTo: controls.leadingAnchor, constant: -8),
-            titleLabel.topAnchor.constraint(equalTo: topAnchor, constant: 10),
-
             controls.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -8),
-            controls.centerYAnchor.constraint(equalTo: titleLabel.centerYAnchor),
-
-            pathLabel.leadingAnchor.constraint(equalTo: titleLabel.leadingAnchor),
-            pathLabel.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -12),
-            pathLabel.topAnchor.constraint(equalTo: titleLabel.bottomAnchor, constant: 2),
+            controls.topAnchor.constraint(equalTo: topAnchor, constant: 8),
 
             scrollView.leadingAnchor.constraint(equalTo: leadingAnchor),
             scrollView.trailingAnchor.constraint(equalTo: trailingAnchor),
-            scrollView.topAnchor.constraint(equalTo: pathLabel.bottomAnchor, constant: 8),
+            scrollView.topAnchor.constraint(equalTo: controls.bottomAnchor, constant: 8),
             scrollView.bottomAnchor.constraint(equalTo: searchField.topAnchor, constant: -8),
 
             searchField.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 10),
@@ -5264,15 +5242,6 @@ private final class WorkspaceFileNavigatorSidebarView: NSView, NSOutlineViewData
         }
     }
 
-    private static func shortPath(_ url: URL) -> String {
-        let path = url.standardizedFileURL.path
-        let home = FileManager.default.homeDirectoryForCurrentUser.standardizedFileURL.path
-        if path == home { return "~" }
-        if path.hasPrefix(home + "/") {
-            return "~" + String(path.dropFirst(home.count))
-        }
-        return path
-    }
 }
 
 @MainActor
