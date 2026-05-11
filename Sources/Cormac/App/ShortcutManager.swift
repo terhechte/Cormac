@@ -87,9 +87,9 @@ enum ShortcutCommand: String, CaseIterable {
         case .newWorkspace:
             return "New Workspace"
         case .newEntryAfterActive:
-            return "New Terminal"
+            return "New Card…"
         case .newEntryAtEnd:
-            return "New Terminal at End"
+            return "New Card at End…"
         case .closeActiveWorkspace:
             return "Close Workspace"
         case .closeActiveEntry:
@@ -506,11 +506,11 @@ final class ShortcutManager {
     static func defaultBinding(for command: ShortcutCommand) -> ShortcutBinding {
         switch command {
         case .newWorkspace:
-            return ShortcutBinding(keyEquivalent: "n", modifiers: [.command])
+            return ShortcutBinding(keyEquivalent: "n", modifiers: [.command, .option])
         case .newEntryAfterActive:
-            return ShortcutBinding(keyEquivalent: "t", modifiers: [.command])
+            return ShortcutBinding(keyEquivalent: "n", modifiers: [.command])
         case .newEntryAtEnd:
-            return ShortcutBinding(keyEquivalent: "t", modifiers: [.command, .shift])
+            return ShortcutBinding(keyEquivalent: "n", modifiers: [.command, .shift])
         case .closeActiveWorkspace:
             return ShortcutBinding(keyEquivalent: "w", modifiers: [.command, .shift])
         case .closeActiveEntry:

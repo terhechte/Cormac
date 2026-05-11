@@ -1024,7 +1024,7 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
     }
 
     @objc func newEntryAfterActive(_ sender: Any?) {
-        insertNewTerminalEntry(position: .afterActive)
+        showNewCardPicker(position: .afterActive)
     }
 
     @objc func openWebViewEntry(_ sender: Any?) {
@@ -1042,9 +1042,9 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
 
     @objc func openGitDiffEntry(_ sender: Any?) {
         if let rootFolder = workspace?.rootFolder {
-            resolveGitRepositoryAndInsert(from: rootFolder)
+            resolveGitRepositoryAndInsert(from: rootFolder, position: .afterActive)
         } else {
-            promptForGitRepositoryFolder()
+            promptForGitRepositoryFolder(position: .afterActive)
         }
     }
 
@@ -1058,7 +1058,7 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
     }
 
     @objc func newEntryAtEnd(_ sender: Any?) {
-        insertNewTerminalEntry(position: .atEnd)
+        showNewCardPicker(position: .atEnd)
     }
 
     @objc func closeActiveEntry(_ sender: Any?) {
@@ -1319,6 +1319,54 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
     enum InsertPosition {
         case afterActive
         case atEnd
+    }
+
+    private func showNewCardPicker(position: InsertPosition) {
+        guard workspace != nil else { return }
+        let picker = NewCardPickerView(position: position)
+        picker.onDismiss = { [weak self] in
+            self?.overlayHost.dismiss()
+        }
+        picker.onSelect = { [weak self] kind in
+            guard let self else { return }
+            self.overlayHost.dismiss()
+            DispatchQueue.main.async { [weak self] in
+                self?.createNewCard(kind, position: position)
+            }
+        }
+
+        overlayHost.onDismiss = nil
+        overlayHost.present(picker, width: NewCardPickerView.contentWidth, height: NewCardPickerView.contentHeight)
+        overlayHost.window?.makeFirstResponder(picker)
+    }
+
+    private func createNewCard(_ kind: NewCardKind, position: InsertPosition) {
+        switch kind {
+        case .terminal:
+            insertNewTerminalEntry(position: position)
+        case .editor:
+            promptForEditorFile(position: position)
+        case .webView:
+            insertNewWebViewEntry(url: nil, position: position)
+        case .image:
+            insertNewImageEntry(url: nil, position: position)
+        case .fileList:
+            guard let workspaceID = workspace?.id else { return }
+            insertNewFileListEntry(url: workspaceWorkingDirectory(for: workspaceID), position: position)
+        case .gitDiff:
+            if let rootFolder = workspace?.rootFolder {
+                resolveGitRepositoryAndInsert(from: rootFolder, position: position)
+            } else {
+                promptForGitRepositoryFolder(position: position)
+            }
+        case .codingAgent:
+            guard let client = ACPClientStore.shared.preferredClient else {
+                SettingsWindowController.shared.present(tab: .agents)
+                return
+            }
+            ACPClientStore.shared.selectClient(id: client.id)
+            insertNewCodingAgentEntry(client: client, position: position)
+        }
     }
 
     @discardableResult
@@ -1622,22 +1670,22 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
         }
     }
 
-    private func resolveGitRepositoryAndInsert(from url: URL) {
+    private func resolveGitRepositoryAndInsert(from url: URL, position: InsertPosition) {
         Task {
             do {
                 let repositoryURL = try await GitRepository.discover(from: url)
                 await MainActor.run {
-                    self.insertNewGitDiffEntry(repositoryURL: repositoryURL)
+                    self.insertNewGitDiffEntry(repositoryURL: repositoryURL, position: position)
                 }
             } catch {
                 await MainActor.run {
-                    self.promptForGitRepositoryFolder()
+                    self.promptForGitRepositoryFolder(position: position)
                 }
             }
         }
     }
 
-    private func promptForGitRepositoryFolder() {
+    private func promptForGitRepositoryFolder(position: InsertPosition) {
         let panel = NSOpenPanel()
         panel.canChooseDirectories = true
         panel.canChooseFiles = false
@@ -1648,7 +1696,29 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
         let completion: (NSApplication.ModalResponse) -> Void = { [weak self] response in
             guard response == .OK, let url = panel.url else { return }
             MainActor.assumeIsolated {
-                self?.resolveGitRepositoryAndInsert(from: url)
+                self?.resolveGitRepositoryAndInsert(from: url, position: position)
+            }
+        }
+
+        if let window {
+            panel.beginSheetModal(for: window, completionHandler: completion)
+        } else {
+            completion(panel.runModal())
+        }
+    }
+
+    private func promptForEditorFile(position: InsertPosition) {
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = false
+        panel.canChooseFiles = true
+        panel.allowsMultipleSelection = false
+        panel.prompt = "Open Editor"
+        panel.message = "Choose a file to edit."
+
+        let completion: (NSApplication.ModalResponse) -> Void = { [weak self] response in
+            guard response == .OK, let url = panel.url else { return }
+            MainActor.assumeIsolated {
+                _ = self?.insertNewEditorEntry(url: url, position: position)
             }
         }
 
@@ -1908,8 +1978,8 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
         if commandComposer.interceptKeyDown(event) {
             return true
         }
-        if interceptOverlayKey(event) {
-            return true
+        if overlayHost.isPresenting {
+            return interceptOverlayKey(event)
         }
         return interceptVimKey(event)
     }
@@ -5978,4 +6048,251 @@ private final class PlaceholderContent: WorkspaceEntryContent {
     }
 
     func willClose() {}
+}
+
+private enum NewCardKind: CaseIterable {
+    case terminal
+    case editor
+    case webView
+    case image
+    case fileList
+    case gitDiff
+    case codingAgent
+
+    var title: String {
+        switch self {
+        case .terminal: return "Terminal"
+        case .editor: return "Editor"
+        case .webView: return "Web"
+        case .image: return "Image / PDF"
+        case .fileList: return "File List"
+        case .gitDiff: return "Git Diff"
+        case .codingAgent: return "Coding Agent"
+        }
+    }
+
+    var symbolName: String {
+        switch self {
+        case .terminal: return "terminal"
+        case .editor: return "doc.text"
+        case .webView: return "globe"
+        case .image: return "photo"
+        case .fileList: return "folder"
+        case .gitDiff: return "arrow.triangle.branch"
+        case .codingAgent: return "sparkles"
+        }
+    }
+}
+
+@MainActor
+private final class NewCardPickerView: CormacOverlayPanelView {
+    static let contentWidth: CGFloat = 380
+    static var contentHeight: CGFloat {
+        58 + CGFloat(NewCardKind.allCases.count) * 44 + 12
+    }
+
+    var onSelect: ((NewCardKind) -> Void)?
+    var onDismiss: (() -> Void)?
+
+    private let titleLabel = NSTextField.cormacLabel("New Card", style: .titleSmall)
+    private let positionLabel = NSTextField.cormacLabel("", style: .caption, color: .secondaryLabelColor)
+    private let rowsStack = NSStackView()
+    private var rowViews: [NewCardPickerRowView] = []
+    private var selectedIndex = 0 {
+        didSet { updateSelection() }
+    }
+
+    init(position: WorkspaceWindowController.InsertPosition) {
+        super.init(frame: NSRect(x: 0, y: 0, width: Self.contentWidth, height: Self.contentHeight))
+        setup(position: position)
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    override var acceptsFirstResponder: Bool { true }
+
+    override func becomeFirstResponder() -> Bool {
+        true
+    }
+
+    override func cancelOperation(_ sender: Any?) {
+        onDismiss?()
+    }
+
+    override func keyDown(with event: NSEvent) {
+        let modifiers = event.modifierFlags.intersection([.command, .control, .option, .shift])
+
+        if modifiers.isEmpty,
+           let characters = event.charactersIgnoringModifiers,
+           characters.count == 1,
+           let character = characters.first,
+           let digit = character.wholeNumberValue {
+            let index = digit == 0 ? 9 : digit - 1
+            if NewCardKind.allCases.indices.contains(index) {
+                choose(index)
+                return
+            }
+        }
+
+        if modifiers == .control {
+            switch event.keyCode {
+            case 45: // N
+                moveSelection(by: 1)
+                return
+            case 35: // P
+                moveSelection(by: -1)
+                return
+            default:
+                break
+            }
+        }
+
+        switch event.keyCode {
+        case 36, 76:
+            choose(selectedIndex)
+        case 125:
+            moveSelection(by: 1)
+        case 126:
+            moveSelection(by: -1)
+        case 53:
+            onDismiss?()
+        default:
+            super.keyDown(with: event)
+        }
+    }
+
+    private func setup(position: WorkspaceWindowController.InsertPosition) {
+        titleLabel.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(titleLabel)
+
+        positionLabel.stringValue = position == .afterActive ? "After current card" : "At end"
+        positionLabel.alignment = .right
+        positionLabel.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(positionLabel)
+
+        rowsStack.orientation = .vertical
+        rowsStack.spacing = 2
+        rowsStack.alignment = .width
+        rowsStack.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(rowsStack)
+
+        for (index, kind) in NewCardKind.allCases.enumerated() {
+            let row = NewCardPickerRowView(number: index + 1, kind: kind)
+            row.onClick = { [weak self] in
+                self?.choose(index)
+            }
+            row.translatesAutoresizingMaskIntoConstraints = false
+            rowsStack.addArrangedSubview(row)
+            row.heightAnchor.constraint(equalToConstant: 42).isActive = true
+            rowViews.append(row)
+        }
+
+        NSLayoutConstraint.activate([
+            titleLabel.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 16),
+            titleLabel.topAnchor.constraint(equalTo: topAnchor, constant: 14),
+
+            positionLabel.leadingAnchor.constraint(greaterThanOrEqualTo: titleLabel.trailingAnchor, constant: 12),
+            positionLabel.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -16),
+            positionLabel.centerYAnchor.constraint(equalTo: titleLabel.centerYAnchor),
+
+            rowsStack.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 8),
+            rowsStack.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -8),
+            rowsStack.topAnchor.constraint(equalTo: titleLabel.bottomAnchor, constant: 14),
+        ])
+
+        updateSelection()
+    }
+
+    private func moveSelection(by delta: Int) {
+        selectedIndex = min(max(0, selectedIndex + delta), NewCardKind.allCases.count - 1)
+    }
+
+    private func choose(_ index: Int) {
+        guard NewCardKind.allCases.indices.contains(index) else { return }
+        selectedIndex = index
+        onSelect?(NewCardKind.allCases[index])
+    }
+
+    private func updateSelection() {
+        for (index, row) in rowViews.enumerated() {
+            row.setSelected(index == selectedIndex)
+        }
+    }
+}
+
+@MainActor
+private final class NewCardPickerRowView: NSView {
+    var onClick: (() -> Void)?
+
+    private let selectionView = NSView()
+    private let numberLabel = NSTextField.cormacLabel("", style: .monospaceCaptionSemibold)
+    private let iconView = NSImageView()
+    private let titleLabel = NSTextField.cormacLabel("", style: .captionMedium)
+
+    init(number: Int, kind: NewCardKind) {
+        numberLabel.stringValue = "\(number)"
+        titleLabel.stringValue = kind.title
+        iconView.image = NSImage(systemSymbolName: kind.symbolName, accessibilityDescription: kind.title)
+        super.init(frame: .zero)
+        setup()
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        onClick?()
+    }
+
+    func setSelected(_ selected: Bool) {
+        selectionView.layer?.backgroundColor = selected
+            ? NSColor.selectedContentBackgroundColor.withAlphaComponent(0.82).cgColor
+            : NSColor.clear.cgColor
+        numberLabel.textColor = selected ? .white : .secondaryLabelColor
+        iconView.contentTintColor = selected ? .white : .secondaryLabelColor
+        titleLabel.textColor = selected ? .white : .labelColor
+    }
+
+    private func setup() {
+        wantsLayer = true
+
+        selectionView.translatesAutoresizingMaskIntoConstraints = false
+        selectionView.applyCormacLayer(cornerRadius: 6)
+        addSubview(selectionView)
+
+        numberLabel.alignment = .center
+        numberLabel.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(numberLabel)
+
+        iconView.symbolConfiguration = NSImage.SymbolConfiguration(pointSize: 14, weight: .regular)
+        iconView.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(iconView)
+
+        titleLabel.lineBreakMode = .byTruncatingTail
+        titleLabel.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(titleLabel)
+
+        NSLayoutConstraint.activate([
+            selectionView.leadingAnchor.constraint(equalTo: leadingAnchor),
+            selectionView.trailingAnchor.constraint(equalTo: trailingAnchor),
+            selectionView.topAnchor.constraint(equalTo: topAnchor),
+            selectionView.bottomAnchor.constraint(equalTo: bottomAnchor),
+
+            numberLabel.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 10),
+            numberLabel.centerYAnchor.constraint(equalTo: centerYAnchor),
+            numberLabel.widthAnchor.constraint(equalToConstant: 22),
+
+            iconView.leadingAnchor.constraint(equalTo: numberLabel.trailingAnchor, constant: 8),
+            iconView.centerYAnchor.constraint(equalTo: centerYAnchor),
+            iconView.widthAnchor.constraint(equalToConstant: 18),
+            iconView.heightAnchor.constraint(equalToConstant: 18),
+
+            titleLabel.leadingAnchor.constraint(equalTo: iconView.trailingAnchor, constant: 10),
+            titleLabel.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -12),
+            titleLabel.centerYAnchor.constraint(equalTo: centerYAnchor),
+        ])
+    }
 }
