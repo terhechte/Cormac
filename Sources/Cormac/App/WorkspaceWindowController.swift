@@ -205,6 +205,9 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
         fileNavigatorSidebar.onOpenFile = { [weak self] url in
             self?.insertNewEditorEntry(url: url)
         }
+        fileNavigatorSidebar.onFileContextMenu = { [weak self] url, baseDirectory, view, point in
+            self?.showFileContextMenu(for: url, baseDirectory: baseDirectory, in: view, at: point)
+        }
         fileNavigatorSidebar.onOpenInteraction = { [weak self] conversation in
             self?.resumeAgentSession(conversation)
         }
@@ -1152,6 +1155,16 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
         setFileNavigatorVisible(!isFileNavigatorVisible, animated: true)
     }
 
+    @objc func showFileNavigatorFiles(_ sender: Any?) {
+        fileNavigatorSidebar.showFiles()
+        setFileNavigatorVisible(true, animated: true)
+    }
+
+    @objc func showFileNavigatorInteractions(_ sender: Any?) {
+        fileNavigatorSidebar.showInteractions()
+        setFileNavigatorVisible(true, animated: true)
+    }
+
     @objc func toggleWorkNotesSidebar(_ sender: Any?) {
         setWorkNotesVisible(!isWorkNotesVisible, animated: true)
     }
@@ -1397,6 +1410,283 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
             return
         }
         createNewCard(kind, position: .afterActive)
+    }
+
+    private func showFileContextMenu(for url: URL, baseDirectory: URL, in view: NSView, at point: NSPoint) {
+        let payload = FileContextMenuPayload(
+            url: url.standardizedFileURL,
+            baseDirectory: baseDirectory.standardizedFileURL
+        )
+        let menu = NSMenu()
+        menu.autoenablesItems = false
+
+        let openEditorItem = NSMenuItem(title: "Open in Editor", action: #selector(openFileContextItemInEditor(_:)), keyEquivalent: "")
+        openEditorItem.target = self
+        openEditorItem.representedObject = payload
+        menu.addItem(openEditorItem)
+
+        let openTerminalItem = NSMenuItem(title: "Open in Terminal", action: #selector(openFileContextItemInTerminal(_:)), keyEquivalent: "")
+        openTerminalItem.target = self
+        openTerminalItem.representedObject = payload
+        menu.addItem(openTerminalItem)
+
+        let finderItem = NSMenuItem(title: "Show in Finder", action: #selector(showFileContextItemInFinder(_:)), keyEquivalent: "")
+        finderItem.target = self
+        finderItem.representedObject = payload
+        menu.addItem(finderItem)
+
+        menu.addItem(NSMenuItem.separator())
+
+        let deleteItem = NSMenuItem(title: "Delete", action: #selector(deleteFileContextItem(_:)), keyEquivalent: "")
+        deleteItem.target = self
+        deleteItem.representedObject = payload
+        menu.addItem(deleteItem)
+
+        let duplicateItem = NSMenuItem(title: "Duplicate", action: #selector(duplicateFileContextItem(_:)), keyEquivalent: "")
+        duplicateItem.target = self
+        duplicateItem.representedObject = payload
+        menu.addItem(duplicateItem)
+
+        let renameItem = NSMenuItem(title: "Rename", action: #selector(renameFileContextItem(_:)), keyEquivalent: "")
+        renameItem.target = self
+        renameItem.representedObject = payload
+        menu.addItem(renameItem)
+
+        let exists = FileManager.default.fileExists(atPath: payload.url.path)
+        for item in menu.items where item.action != nil {
+            item.isEnabled = exists
+        }
+
+        menu.popUp(positioning: openEditorItem, at: point, in: view)
+    }
+
+    @objc private func openFileContextItemInEditor(_ sender: NSMenuItem) {
+        guard let payload = sender.representedObject as? FileContextMenuPayload else { return }
+        _ = insertNewEditorEntry(url: payload.url)
+    }
+
+    @objc private func openFileContextItemInTerminal(_ sender: NSMenuItem) {
+        guard let payload = sender.representedObject as? FileContextMenuPayload else { return }
+        let context = terminalInsertionContext(for: payload.url, preferredBaseDirectory: payload.baseDirectory)
+        var configuration = GhosttySurfaceConfiguration()
+        configuration.workingDirectory = context.workingDirectory.path
+        configuration.initialInput = Self.shellQuotedPath(context.relativePath) + " "
+        insertNewTerminalEntry(position: .afterActive, inheritedConfiguration: configuration)
+    }
+
+    @objc private func showFileContextItemInFinder(_ sender: NSMenuItem) {
+        guard let payload = sender.representedObject as? FileContextMenuPayload else { return }
+        NSWorkspace.shared.activateFileViewerSelecting([payload.url])
+    }
+
+    @objc private func deleteFileContextItem(_ sender: NSMenuItem) {
+        guard let payload = sender.representedObject as? FileContextMenuPayload else { return }
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = "Delete \"\(payload.url.lastPathComponent)\"?"
+        alert.informativeText = "This moves the item to the Trash."
+        alert.addButton(withTitle: "Delete")
+        alert.addButton(withTitle: "Cancel")
+
+        let delete: () -> Void = { [weak self] in
+            self?.performFileOperation(errorTitle: "Could not delete item") {
+                var trashedURL: NSURL?
+                try FileManager.default.trashItem(at: payload.url, resultingItemURL: &trashedURL)
+            }
+        }
+
+        if let window {
+            alert.beginSheetModal(for: window) { response in
+                guard response == .alertFirstButtonReturn else { return }
+                MainActor.assumeIsolated { delete() }
+            }
+        } else if alert.runModal() == .alertFirstButtonReturn {
+            delete()
+        }
+    }
+
+    @objc private func duplicateFileContextItem(_ sender: NSMenuItem) {
+        guard let payload = sender.representedObject as? FileContextMenuPayload else { return }
+        promptForFileName(
+            title: "Duplicate",
+            message: "Enter a name for the duplicate.",
+            defaultName: Self.defaultDuplicateName(for: payload.url),
+            confirmTitle: "Duplicate"
+        ) { [weak self] newName in
+            guard let self,
+                  let targetURL = self.validatedSiblingURL(named: newName, nextTo: payload.url) else {
+                return
+            }
+            self.performFileOperation(errorTitle: "Could not duplicate item") {
+                try FileManager.default.copyItem(at: payload.url, to: targetURL)
+            }
+        }
+    }
+
+    @objc private func renameFileContextItem(_ sender: NSMenuItem) {
+        guard let payload = sender.representedObject as? FileContextMenuPayload else { return }
+        promptForFileName(
+            title: "Rename",
+            message: "Enter a new name.",
+            defaultName: payload.url.lastPathComponent,
+            confirmTitle: "Rename"
+        ) { [weak self] newName in
+            guard let self,
+                  let targetURL = self.validatedSiblingURL(named: newName, nextTo: payload.url) else {
+                return
+            }
+            guard targetURL.standardizedFileURL != payload.url.standardizedFileURL else { return }
+            self.performFileOperation(errorTitle: "Could not rename item") {
+                try FileManager.default.moveItem(at: payload.url, to: targetURL)
+            }
+        }
+    }
+
+    private func terminalInsertionContext(
+        for url: URL,
+        preferredBaseDirectory: URL
+    ) -> (workingDirectory: URL, relativePath: String) {
+        if let rootFolder = workspace?.rootFolder?.standardizedFileURL,
+           let relativePath = Self.relativePath(for: url, under: rootFolder) {
+            return (rootFolder, relativePath)
+        }
+
+        if let relativePath = Self.relativePath(for: url, under: preferredBaseDirectory) {
+            return (preferredBaseDirectory, relativePath)
+        }
+
+        return (url.deletingLastPathComponent().standardizedFileURL, url.lastPathComponent)
+    }
+
+    private static func relativePath(for url: URL, under baseURL: URL) -> String? {
+        let path = url.standardizedFileURL.path
+        let basePath = baseURL.standardizedFileURL.path
+        if path == basePath { return "." }
+        if basePath == "/" {
+            return path.hasPrefix("/") ? String(path.dropFirst()) : path
+        }
+        guard path.hasPrefix(basePath + "/") else { return nil }
+        return String(path.dropFirst(basePath.count + 1))
+    }
+
+    private static func shellQuotedPath(_ path: String) -> String {
+        let safeCharacters = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_./-")
+        if path.unicodeScalars.allSatisfy({ safeCharacters.contains($0) }) {
+            return path
+        }
+        return "'" + path.replacingOccurrences(of: "'", with: "'\\''") + "'"
+    }
+
+    private static func defaultDuplicateName(for url: URL) -> String {
+        let fileManager = FileManager.default
+        let parentURL = url.deletingLastPathComponent()
+        let isDirectory = ((try? url.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory ?? false)
+        let originalName = url.lastPathComponent.isEmpty ? "Untitled" : url.lastPathComponent
+        let stem: String
+        let pathExtension: String
+
+        if isDirectory || url.pathExtension.isEmpty {
+            stem = originalName
+            pathExtension = ""
+        } else {
+            stem = url.deletingPathExtension().lastPathComponent
+            pathExtension = url.pathExtension
+        }
+
+        func candidateName(suffix: String) -> String {
+            pathExtension.isEmpty ? "\(stem) \(suffix)" : "\(stem) \(suffix).\(pathExtension)"
+        }
+
+        var candidate = candidateName(suffix: "copy")
+        var counter = 2
+        while fileManager.fileExists(atPath: parentURL.appendingPathComponent(candidate).path) {
+            candidate = candidateName(suffix: "copy \(counter)")
+            counter += 1
+        }
+        return candidate
+    }
+
+    private func validatedSiblingURL(named rawName: String, nextTo url: URL) -> URL? {
+        let name = rawName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty, name != ".", name != "..", !name.contains("/") else {
+            presentFileOperationMessage(title: "Invalid name", message: "Enter a filename without path separators.")
+            return nil
+        }
+
+        let targetURL = url.deletingLastPathComponent().appendingPathComponent(name).standardizedFileURL
+        guard !FileManager.default.fileExists(atPath: targetURL.path) else {
+            presentFileOperationMessage(title: "Name already exists", message: "An item named \"\(name)\" already exists in this folder.")
+            return nil
+        }
+        return targetURL
+    }
+
+    private func promptForFileName(
+        title: String,
+        message: String,
+        defaultName: String,
+        confirmTitle: String,
+        completion: @escaping (String) -> Void
+    ) {
+        let alert = NSAlert()
+        alert.messageText = title
+        alert.informativeText = message
+        alert.addButton(withTitle: confirmTitle)
+        alert.addButton(withTitle: "Cancel")
+
+        let input = NSTextField(frame: NSRect(x: 0, y: 0, width: 320, height: 24))
+        input.stringValue = defaultName
+        alert.accessoryView = input
+
+        let handleResponse: (NSApplication.ModalResponse) -> Void = { response in
+            guard response == .alertFirstButtonReturn else { return }
+            completion(input.stringValue)
+        }
+
+        if let window {
+            alert.beginSheetModal(for: window) { response in
+                MainActor.assumeIsolated {
+                    handleResponse(response)
+                }
+            }
+        } else {
+            handleResponse(alert.runModal())
+        }
+    }
+
+    private func performFileOperation(errorTitle: String, operation: () throws -> Void) {
+        do {
+            try operation()
+            refreshFileBrowsers()
+        } catch {
+            presentFileOperationError(error, title: errorTitle)
+        }
+    }
+
+    private func refreshFileBrowsers() {
+        fileNavigatorSidebar.reloadFiles()
+        for contentsByPane in paneContentsByWorkspace.values {
+            for content in contentsByPane.values {
+                (content as? FileListContent)?.reload()
+            }
+        }
+    }
+
+    private func presentFileOperationError(_ error: Error, title: String) {
+        presentFileOperationMessage(title: title, message: error.localizedDescription)
+    }
+
+    private func presentFileOperationMessage(title: String, message: String) {
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = title
+        alert.informativeText = message
+        alert.addButton(withTitle: "OK")
+        if let window {
+            alert.beginSheetModal(for: window)
+        } else {
+            alert.runModal()
+        }
     }
 
     private func createNewCard(_ kind: NewCardKind, position: InsertPosition) {
@@ -3053,6 +3343,9 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
         }
         content.onOpenFile = { [weak self] url in
             self?.insertNewEditorEntry(url: url)
+        }
+        content.onFileContextMenu = { [weak self] url, baseDirectory, view, point in
+            self?.showFileContextMenu(for: url, baseDirectory: baseDirectory, in: view, at: point)
         }
         content.onBecomeActive = { [weak self] in
             self?.activateEntry(entryID, paneID: nil, in: workspaceID, scroll: false)
@@ -5219,6 +5512,7 @@ private final class WorkspaceFileNavigatorSidebarView: NSView, NSOutlineViewData
     }
 
     var onOpenFile: ((URL) -> Void)?
+    var onFileContextMenu: ((URL, URL, NSView, NSPoint) -> Void)?
     var onOpenInteraction: ((Conversation) -> Void)?
     var onOpenInteractionInAICard: ((Conversation, ACPClientConfiguration) -> Void)?
     var onOpenInteractionInEditor: ((URL) -> Void)?
@@ -5229,7 +5523,7 @@ private final class WorkspaceFileNavigatorSidebarView: NSView, NSOutlineViewData
     private let recentButton = NSButton()
     private let refreshButton = NSButton()
     private let scrollView = NSScrollView()
-    private let outlineView = NSOutlineView()
+    private let outlineView = WorkspaceFileNavigatorOutlineView()
     private let interactionScrollView = NSScrollView()
     private let interactionTableView = WorkspaceAIInteractionTableView()
     private let searchField = NSSearchField()
@@ -5310,6 +5604,20 @@ private final class WorkspaceFileNavigatorSidebarView: NSView, NSOutlineViewData
         }
     }
 
+    func reloadFiles() {
+        let workspace = currentWorkspace
+        representedSignature = nil
+        configure(workspace: workspace)
+    }
+
+    func showFiles() {
+        setMode(.files)
+    }
+
+    func showInteractions() {
+        setMode(.interactions)
+    }
+
     private func setupViews() {
         wantsLayer = true
 
@@ -5366,6 +5674,9 @@ private final class WorkspaceFileNavigatorSidebarView: NSView, NSOutlineViewData
         outlineView.delegate = self
         outlineView.target = self
         outlineView.doubleAction = #selector(outlineDoubleClicked(_:))
+        outlineView.onContextMenu = { [weak self] row, event in
+            self?.showFileContextMenu(row: row, event: event)
+        }
 
         scrollView.documentView = outlineView
         scrollView.hasVerticalScroller = true
@@ -5530,7 +5841,12 @@ private final class WorkspaceFileNavigatorSidebarView: NSView, NSOutlineViewData
     }
 
     @objc private func modeChanged(_ sender: NSSegmentedControl) {
-        mode = Mode(rawValue: sender.selectedSegment) ?? .files
+        setMode(Mode(rawValue: sender.selectedSegment) ?? .files)
+    }
+
+    private func setMode(_ newMode: Mode) {
+        mode = newMode
+        modeControl.selectedSegment = newMode.rawValue
         updateModeVisibility()
         updateEmptyState()
     }
@@ -5625,9 +5941,7 @@ private final class WorkspaceFileNavigatorSidebarView: NSView, NSOutlineViewData
     }
 
     @objc private func refreshFiles(_ sender: Any?) {
-        let workspace = currentWorkspace
-        representedSignature = nil
-        configure(workspace: workspace)
+        reloadFiles()
     }
 
     func controlTextDidChange(_ obj: Notification) {
@@ -5761,6 +6075,32 @@ private final class WorkspaceFileNavigatorSidebarView: NSView, NSOutlineViewData
         }
     }
 
+    private func showFileContextMenu(row: Int, event: NSEvent) {
+        guard row >= 0,
+              let node = outlineView.item(atRow: row) as? WorkspaceFileNavigatorNode,
+              let baseURL = snapshot?.rootURL else {
+            return
+        }
+        let point = outlineView.convert(event.locationInWindow, from: nil)
+        onFileContextMenu?(node.data.url, baseURL, outlineView, point)
+    }
+
+}
+
+@MainActor
+private final class WorkspaceFileNavigatorOutlineView: NSOutlineView {
+    var onContextMenu: ((Int, NSEvent) -> Void)?
+
+    override func rightMouseDown(with event: NSEvent) {
+        let point = convert(event.locationInWindow, from: nil)
+        let row = self.row(at: point)
+        guard row >= 0 else {
+            super.rightMouseDown(with: event)
+            return
+        }
+        selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
+        onContextMenu?(row, event)
+    }
 }
 
 @MainActor
@@ -5850,6 +6190,16 @@ private final class WorkspaceAIInteractionMenuPayload: NSObject {
     init(conversation: Conversation, client: ACPClientConfiguration?) {
         self.conversation = conversation
         self.client = client
+    }
+}
+
+private final class FileContextMenuPayload: NSObject {
+    let url: URL
+    let baseDirectory: URL
+
+    init(url: URL, baseDirectory: URL) {
+        self.url = url
+        self.baseDirectory = baseDirectory
     }
 }
 

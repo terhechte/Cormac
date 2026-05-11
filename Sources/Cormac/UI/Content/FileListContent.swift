@@ -20,7 +20,7 @@ final class FileListContent: NSObject, WorkspaceEntryContent {
     private let upButton = NSButton(title: "↑", target: nil, action: nil)
     private let openHereButton = NSButton(title: "Terminal Here", target: nil, action: nil)
     private let scrollView = NSScrollView()
-    private let tableView = NSTableView()
+    private let tableView = FileListTableView()
 
     private var currentURL: URL
     private var rows: [FileRow] = []
@@ -31,6 +31,7 @@ final class FileListContent: NSObject, WorkspaceEntryContent {
     var onBecomeActive: (() -> Void)?
     var onOpenTerminalHere: ((URL) -> Void)?
     var onOpenFile: ((URL) -> Void)?
+    var onFileContextMenu: ((URL, URL, NSView, NSPoint) -> Void)?
 
     init(url: URL) {
         self.rootURL = url
@@ -79,6 +80,9 @@ final class FileListContent: NSObject, WorkspaceEntryContent {
         tableView.doubleAction = #selector(rowDoubleClicked)
         tableView.dataSource = self
         tableView.delegate = self
+        tableView.onContextMenu = { [weak self] row, event in
+            self?.showContextMenu(row: row, event: event)
+        }
 
         let nameColumn = NSTableColumn(identifier: .init("name"))
         nameColumn.title = "Name"
@@ -127,7 +131,7 @@ final class FileListContent: NSObject, WorkspaceEntryContent {
         ])
     }
 
-    private func reload() {
+    func reload() {
         let keys: [URLResourceKey] = [.isDirectoryKey, .fileSizeKey, .contentModificationDateKey]
         let contents = (try? FileManager.default.contentsOfDirectory(
             at: currentURL,
@@ -154,6 +158,12 @@ final class FileListContent: NSObject, WorkspaceEntryContent {
             title = newTitle
             onTitleChange?(newTitle)
         }
+    }
+
+    private func showContextMenu(row: Int, event: NSEvent) {
+        guard rows.indices.contains(row) else { return }
+        let point = tableView.convert(event.locationInWindow, from: nil)
+        onFileContextMenu?(rows[row].url, currentURL, tableView, point)
     }
 
     private func applySort() {
@@ -310,6 +320,22 @@ final class FileListContent: NSObject, WorkspaceEntryContent {
     }
 
     func willClose() {}
+}
+
+@MainActor
+private final class FileListTableView: NSTableView {
+    var onContextMenu: ((Int, NSEvent) -> Void)?
+
+    override func rightMouseDown(with event: NSEvent) {
+        let point = convert(event.locationInWindow, from: nil)
+        let row = self.row(at: point)
+        guard row >= 0 else {
+            super.rightMouseDown(with: event)
+            return
+        }
+        selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
+        onContextMenu?(row, event)
+    }
 }
 
 extension FileListContent: VimCommandHandling {
