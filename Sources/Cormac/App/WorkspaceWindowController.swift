@@ -25,6 +25,7 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
     private let workspaceViewport = NSView()
     private let tabBarView = WorkspaceTabBarView()
     private let indexingIndicator = IndexingIndicatorView()
+    private let statusBarView = WorkspaceStatusBarView()
     private let fileNavigatorSidebar = WorkspaceFileNavigatorSidebarView()
     private let workNotesSidebar = WorkspaceNotesSidebarView()
     private let fileNavigatorResizeHandle = SidebarResizeHandle(edge: .right)
@@ -38,6 +39,8 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
     private var fileNavigatorSidebarWidth = WorkspaceWindowController.defaultFileNavigatorSidebarWidth
     private var workNotesSidebarWidth = WorkspaceWindowController.defaultWorkNotesSidebarWidth
     private var indexingObserverToken: UUID?
+    private var statusBarRefreshTask: Task<Void, Never>?
+    private var statusBarRefreshGeneration = 0
 
     private var storeObserverToken: WorkspaceStore.ChangeToken?
     private var displayedWorkspaceID: Workspace.ID?
@@ -124,6 +127,7 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
     private static let defaultWorkNotesSidebarWidth: CGFloat = 320
     private static let minimumWorkNotesSidebarWidth: CGFloat = 220
     private static let maximumWorkNotesSidebarWidth: CGFloat = 560
+    private static let statusBarHeight: CGFloat = 24
 
     init(runtime: GhosttyRuntime, store: WorkspaceStore) {
         self.runtime = runtime
@@ -1670,6 +1674,7 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
                 (content as? FileListContent)?.reload()
             }
         }
+        refreshStatusBar()
     }
 
     private func presentFileOperationError(_ error: Error, title: String) {
@@ -2313,6 +2318,7 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
         }
 
         updateWindowTitleForActiveEntry()
+        refreshStatusBar()
         AgentAttentionCenter.shared.clearAttention(
             workspaceID: workspaceID,
             entryID: entryID,
@@ -2806,6 +2812,9 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
         rootContentView.addSubview(fileNavigatorResizeHandle, positioned: .above, relativeTo: workspaceViewport)
         rootContentView.addSubview(workNotesResizeHandle, positioned: .above, relativeTo: workspaceViewport)
 
+        statusBarView.translatesAutoresizingMaskIntoConstraints = false
+        rootContentView.addSubview(statusBarView)
+
         let fileNavigatorWidthConstraint = fileNavigatorSidebar.widthAnchor.constraint(
             equalToConstant: fileNavigatorSidebarWidth
         )
@@ -2833,7 +2842,7 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
 
             fileNavigatorSidebar.leadingAnchor.constraint(equalTo: rootContentView.leadingAnchor),
             fileNavigatorSidebar.topAnchor.constraint(equalTo: tabBarView.bottomAnchor, constant: 6),
-            fileNavigatorSidebar.bottomAnchor.constraint(equalTo: rootContentView.bottomAnchor),
+            fileNavigatorSidebar.bottomAnchor.constraint(equalTo: statusBarView.topAnchor),
             fileNavigatorWidthConstraint,
 
             fileNavigatorResizeHandle.leadingAnchor.constraint(equalTo: fileNavigatorSidebar.trailingAnchor, constant: -SidebarResizeHandle.hitThickness / 2),
@@ -2843,7 +2852,7 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
 
             workNotesSidebar.trailingAnchor.constraint(equalTo: rootContentView.trailingAnchor),
             workNotesSidebar.topAnchor.constraint(equalTo: tabBarView.bottomAnchor, constant: 6),
-            workNotesSidebar.bottomAnchor.constraint(equalTo: rootContentView.bottomAnchor),
+            workNotesSidebar.bottomAnchor.constraint(equalTo: statusBarView.topAnchor),
             workNotesWidthConstraint,
 
             workNotesResizeHandle.leadingAnchor.constraint(equalTo: workNotesSidebar.leadingAnchor, constant: -SidebarResizeHandle.hitThickness / 2),
@@ -2853,8 +2862,13 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
 
             workspaceViewport.leadingAnchor.constraint(equalTo: fileNavigatorSidebar.trailingAnchor),
             workspaceViewport.trailingAnchor.constraint(equalTo: workNotesSidebar.leadingAnchor),
-            workspaceViewport.bottomAnchor.constraint(equalTo: rootContentView.bottomAnchor),
+            workspaceViewport.bottomAnchor.constraint(equalTo: statusBarView.topAnchor),
             workspaceViewport.topAnchor.constraint(equalTo: tabBarView.bottomAnchor, constant: 6),
+
+            statusBarView.leadingAnchor.constraint(equalTo: rootContentView.leadingAnchor),
+            statusBarView.trailingAnchor.constraint(equalTo: rootContentView.trailingAnchor),
+            statusBarView.bottomAnchor.constraint(equalTo: rootContentView.bottomAnchor),
+            statusBarView.heightAnchor.constraint(equalToConstant: Self.statusBarHeight),
         ]
         NSLayoutConstraint.activate(constraints)
         setFileNavigatorVisible(isFileNavigatorVisible, animated: false)
@@ -2865,7 +2879,7 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
         rootContentView.addSubview(indexingIndicator, positioned: .above, relativeTo: workspaceViewport)
         NSLayoutConstraint.activate([
             indexingIndicator.trailingAnchor.constraint(equalTo: workspaceViewport.trailingAnchor, constant: -12),
-            indexingIndicator.bottomAnchor.constraint(equalTo: rootContentView.bottomAnchor, constant: -10),
+            indexingIndicator.bottomAnchor.constraint(equalTo: statusBarView.topAnchor, constant: -10),
         ])
 
         installMinimap()
@@ -2992,6 +3006,41 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
         }
     }
 
+    private func refreshStatusBar() {
+        statusBarRefreshGeneration += 1
+        let generation = statusBarRefreshGeneration
+        statusBarRefreshTask?.cancel()
+
+        guard let workspaceID = store.activeWorkspaceID else {
+            statusBarView.configure(path: Self.shortenedPath(URL(fileURLWithPath: FileManager.default.currentDirectoryPath).path), git: nil)
+            return
+        }
+
+        let workingDirectory = workspaceWorkingDirectory(for: workspaceID).standardizedFileURL
+        statusBarView.configure(path: Self.shortenedPath(workingDirectory.path), git: nil)
+
+        statusBarRefreshTask = Task { [weak self, workingDirectory, generation] in
+            let git = await Task.detached(priority: .utility) {
+                WorkspaceStatusBarGitSummary.load(workingDirectory: workingDirectory)
+            }.value
+
+            guard !Task.isCancelled else { return }
+            await MainActor.run {
+                guard let self, self.statusBarRefreshGeneration == generation else { return }
+                self.statusBarView.configure(path: Self.shortenedPath(workingDirectory.path), git: git)
+            }
+        }
+    }
+
+    private static func shortenedPath(_ path: String) -> String {
+        let home = FileManager.default.homeDirectoryForCurrentUser.standardizedFileURL.path
+        if path == home { return "~" }
+        if path.hasPrefix(home + "/") {
+            return "~" + String(path.dropFirst(home.count))
+        }
+        return path
+    }
+
     private func handleStoreChanged() {
         pruneRemovedWorkspaceState()
 
@@ -3013,6 +3062,7 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
         applyAgentAttentionHighlights()
         refreshMaximizedOverlayIfNeeded()
         refreshSidebarsForActiveWorkspace()
+        refreshStatusBar()
     }
 
     private func ensureWorkspaceInfrastructure(for workspace: Workspace) {
@@ -4438,6 +4488,8 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
             store.removeObserver(storeObserverToken)
             self.storeObserverToken = nil
         }
+        statusBarRefreshTask?.cancel()
+        statusBarRefreshTask = nil
 
         for paneContents in paneContentsByWorkspace.values {
             for content in paneContents.values {
@@ -5173,6 +5225,80 @@ private enum WorkspaceGitFileStatus: Sendable {
         case .untracked: return .systemPurple
         case .conflicted: return .systemPink
         }
+    }
+}
+
+private struct WorkspaceStatusBarGitSummary: Sendable {
+    let branch: String
+    let modifiedCount: Int
+    let untrackedCount: Int
+
+    static func load(workingDirectory: URL) -> WorkspaceStatusBarGitSummary? {
+        let process = Process()
+        let pipe = Pipe()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/env")
+        process.arguments = [
+            "git",
+            "-C",
+            workingDirectory.path,
+            "status",
+            "--porcelain=v1",
+            "--branch",
+            "--untracked-files=normal",
+        ]
+        process.standardOutput = pipe
+        process.standardError = Pipe()
+
+        do {
+            try process.run()
+            process.waitUntilExit()
+        } catch {
+            return nil
+        }
+
+        guard process.terminationStatus == 0 else { return nil }
+        let data = pipe.fileHandleForReading.readDataToEndOfFile()
+        guard let output = String(data: data, encoding: .utf8) else { return nil }
+
+        var branch = ""
+        var modifiedCount = 0
+        var untrackedCount = 0
+
+        for rawLine in output.split(separator: "\n", omittingEmptySubsequences: true) {
+            let line = String(rawLine)
+            if line.hasPrefix("## ") {
+                branch = branchName(fromStatusHeader: String(line.dropFirst(3)))
+            } else if line.hasPrefix("?? ") {
+                untrackedCount += 1
+            } else if line.count >= 2 {
+                modifiedCount += 1
+            }
+        }
+
+        guard !branch.isEmpty else { return nil }
+        return WorkspaceStatusBarGitSummary(
+            branch: branch,
+            modifiedCount: modifiedCount,
+            untrackedCount: untrackedCount
+        )
+    }
+
+    private static func branchName(fromStatusHeader header: String) -> String {
+        var name = header
+        if name.hasPrefix("No commits yet on ") {
+            name = String(name.dropFirst("No commits yet on ".count))
+        }
+        if let range = name.range(of: "...") {
+            name = String(name[..<range.lowerBound])
+        }
+        if let range = name.range(of: " [") {
+            name = String(name[..<range.lowerBound])
+        }
+        name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        if name == "HEAD (no branch)" {
+            return "detached"
+        }
+        return name
     }
 }
 
@@ -6471,6 +6597,101 @@ private final class WorkspaceNotesSidebarView: NSView {
         if !fileManager.fileExists(atPath: url.path) {
             try Data().write(to: url, options: .atomic)
         }
+    }
+}
+
+@MainActor
+private final class WorkspaceStatusBarView: NSView {
+    private let backgroundView = NSVisualEffectView()
+    private let topBorder = NSView()
+    private let pathLabel = NSTextField.cormacLabel("", style: .caption, color: .secondaryLabelColor)
+    private let branchLabel = NSTextField.cormacLabel("", style: .captionMedium, color: .secondaryLabelColor)
+    private let modifiedLabel = NSTextField.cormacLabel("", style: .monospaceCaptionSemibold, color: .secondaryLabelColor)
+    private let untrackedLabel = NSTextField.cormacLabel("", style: .monospaceCaptionSemibold, color: .secondaryLabelColor)
+    private let gitStack = NSStackView()
+
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        setupViews()
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    func configure(path: String, git: WorkspaceStatusBarGitSummary?) {
+        let displayPath = String.sanitizedForAppKit(path)
+        pathLabel.stringValue = displayPath
+        pathLabel.toolTip = displayPath
+
+        guard let git else {
+            gitStack.isHidden = true
+            branchLabel.stringValue = ""
+            modifiedLabel.stringValue = ""
+            untrackedLabel.stringValue = ""
+            return
+        }
+
+        gitStack.isHidden = false
+        branchLabel.stringValue = "branch \(String.sanitizedForAppKit(git.branch))"
+        modifiedLabel.stringValue = "M \(git.modifiedCount)"
+        untrackedLabel.stringValue = "? \(git.untrackedCount)"
+    }
+
+    private func setupViews() {
+        wantsLayer = true
+
+        backgroundView.material = .sidebar
+        backgroundView.state = .active
+        backgroundView.blendingMode = .withinWindow
+        backgroundView.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(backgroundView)
+
+        topBorder.wantsLayer = true
+        topBorder.layer?.backgroundColor = NSColor.separatorColor.withAlphaComponent(0.28).cgColor
+        topBorder.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(topBorder)
+
+        pathLabel.lineBreakMode = .byTruncatingMiddle
+        pathLabel.translatesAutoresizingMaskIntoConstraints = false
+        pathLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+
+        branchLabel.lineBreakMode = .byTruncatingMiddle
+        branchLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        branchLabel.widthAnchor.constraint(lessThanOrEqualToConstant: 260).isActive = true
+
+        gitStack.orientation = .horizontal
+        gitStack.alignment = .centerY
+        gitStack.spacing = 12
+        gitStack.translatesAutoresizingMaskIntoConstraints = false
+        gitStack.setContentHuggingPriority(.required, for: .horizontal)
+        gitStack.addArrangedSubview(branchLabel)
+        gitStack.addArrangedSubview(modifiedLabel)
+        gitStack.addArrangedSubview(untrackedLabel)
+        gitStack.isHidden = true
+
+        addSubview(pathLabel)
+        addSubview(gitStack)
+
+        NSLayoutConstraint.activate([
+            backgroundView.leadingAnchor.constraint(equalTo: leadingAnchor),
+            backgroundView.trailingAnchor.constraint(equalTo: trailingAnchor),
+            backgroundView.topAnchor.constraint(equalTo: topAnchor),
+            backgroundView.bottomAnchor.constraint(equalTo: bottomAnchor),
+
+            topBorder.leadingAnchor.constraint(equalTo: leadingAnchor),
+            topBorder.trailingAnchor.constraint(equalTo: trailingAnchor),
+            topBorder.topAnchor.constraint(equalTo: topAnchor),
+            topBorder.heightAnchor.constraint(equalToConstant: 1),
+
+            pathLabel.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 12),
+            pathLabel.centerYAnchor.constraint(equalTo: centerYAnchor),
+            pathLabel.trailingAnchor.constraint(lessThanOrEqualTo: gitStack.leadingAnchor, constant: -16),
+            pathLabel.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -12),
+
+            gitStack.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -12),
+            gitStack.centerYAnchor.constraint(equalTo: centerYAnchor),
+        ])
     }
 }
 
