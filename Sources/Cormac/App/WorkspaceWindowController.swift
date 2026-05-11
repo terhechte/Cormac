@@ -37,7 +37,6 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
     private var isWorkNotesVisible = false
     private var fileNavigatorSidebarWidth = WorkspaceWindowController.defaultFileNavigatorSidebarWidth
     private var workNotesSidebarWidth = WorkspaceWindowController.defaultWorkNotesSidebarWidth
-    private var inMemoryWorkspaceNotes: [Workspace.ID: String] = [:]
     private var indexingObserverToken: UUID?
 
     private var storeObserverToken: WorkspaceStore.ChangeToken?
@@ -215,11 +214,6 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
         fileNavigatorSidebar.onOpenInteractionInEditor = { [weak self] url in
             _ = self?.insertNewEditorEntry(url: url)
         }
-        workNotesSidebar.onTextChange = { [weak self] text in
-            guard let self, let workspaceID = self.store.activeWorkspaceID else { return }
-            self.inMemoryWorkspaceNotes[workspaceID] = text
-        }
-
         storeObserverToken = store.addObserver { [weak self] _ in
             self?.handleStoreChanged()
         }
@@ -2063,6 +2057,16 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
     }
 
     private func interceptVimKey(_ event: NSEvent) -> Bool {
+        if workNotesSidebar.containsResponder(window?.firstResponder) {
+            activeVimTargetID = nil
+            visibleVimHelpEntryID = nil
+            if vimEngine.mode != .insert {
+                _ = vimEngine.reset(to: .insert)
+            }
+            updateVimModeIndicators()
+            return false
+        }
+
         guard AppPreferences.shared.vimBindingsEnabled else {
             activeVimTargetID = nil
             visibleVimHelpEntryID = nil
@@ -2335,6 +2339,16 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
 
     private func handleFirstResponderChange(_ responder: NSResponder?) {
         guard let responder else { return }
+
+        if workNotesSidebar.containsResponder(responder) {
+            activeVimTargetID = nil
+            visibleVimHelpEntryID = nil
+            if vimEngine.mode != .insert {
+                _ = vimEngine.reset(to: .insert)
+            }
+            updateVimModeIndicators()
+            return
+        }
 
         var view: NSView? = (responder as? NSView) ?? (responder as? NSWindow)?.contentView
         while let current = view {
@@ -2628,12 +2642,18 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
 
     private func setWorkNotesVisible(_ visible: Bool, animated: Bool) {
         isWorkNotesVisible = visible
+        if visible {
+            workNotesSidebar.configure(workspace: store.activeWorkspace)
+        } else {
+            workNotesSidebar.willClose()
+        }
         workNotesWidthConstraint?.constant = visible ? workNotesSidebarWidth : 0
         workNotesSidebar.isHidden = !visible
         workNotesResizeHandle.isHidden = !visible
         workNotesToggleButton.contentTintColor = visible ? .controlAccentColor : .secondaryLabelColor
         relayoutSidebars(animated: animated)
         if visible {
+            workNotesSidebar.viewportDidChange()
             workNotesSidebar.focusEditor()
         }
     }
@@ -2651,6 +2671,7 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
         workNotesSidebarWidth = clamped
         workNotesWidthConstraint?.constant = isWorkNotesVisible ? clamped : 0
         relayoutSidebars(animated: false)
+        workNotesSidebar.viewportDidChange()
     }
 
     private func relayoutSidebars(animated: Bool) {
@@ -2674,10 +2695,11 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
 
     private func refreshSidebarsForActiveWorkspace() {
         fileNavigatorSidebar.configure(workspace: store.activeWorkspace)
-
-        let workspaceID = store.activeWorkspaceID
-        let text = workspaceID.flatMap { inMemoryWorkspaceNotes[$0] } ?? ""
-        workNotesSidebar.configure(workspaceID: workspaceID, text: text)
+        if isWorkNotesVisible {
+            workNotesSidebar.configure(workspace: store.activeWorkspace)
+        } else {
+            workNotesSidebar.willClose()
+        }
     }
 
     private func handleStoreChanged() {
@@ -4043,8 +4065,6 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
         emptyStateViews.removeValue(forKey: workspaceID)?.removeFromSuperview()
         quickTerminalPanels.removeValue(forKey: workspaceID)?.removeFromSuperview()
         hostViews.removeValue(forKey: workspaceID)?.removeFromSuperview()
-        inMemoryWorkspaceNotes.removeValue(forKey: workspaceID)
-
         if displayedWorkspaceID == workspaceID {
             displayedWorkspaceID = nil
         }
@@ -4105,6 +4125,7 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
     func windowDidResize(_ notification: Notification) {
         updateMinimapWidth()
         updateWorkspaceMinimapLayout()
+        workNotesSidebar.viewportDidChange()
     }
 
     func windowWillClose(_ notification: Notification) {
@@ -4133,6 +4154,7 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
         for session in righterLspSessionsByWorkspace.values {
             session.stop()
         }
+        workNotesSidebar.willClose()
 
         paneContentsByWorkspace.removeAll()
         righterLspSessionsByWorkspace.removeAll()
@@ -5951,15 +5973,13 @@ private final class WorkspaceAIInteractionCellView: NSTableCellView {
 }
 
 @MainActor
-private final class WorkspaceNotesSidebarView: NSView, NSTextViewDelegate {
-    var onTextChange: ((String) -> Void)?
-
+private final class WorkspaceNotesSidebarView: NSView {
     private let backgroundView = NSVisualEffectView()
-    private let scrollView = NSScrollView()
-    private let textView = NSTextView()
+    private let contentContainer = NSView()
+    private let placeholderLabel = NSTextField.cormacLabel("", style: .caption, color: .secondaryLabelColor)
 
-    private var representedWorkspaceID: Workspace.ID?
-    private var isProgrammaticTextChange = false
+    private var representedNotesURL: URL?
+    private var editorContent: EditorContent?
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
@@ -5970,19 +5990,57 @@ private final class WorkspaceNotesSidebarView: NSView, NSTextViewDelegate {
         fatalError("init(coder:) has not been implemented")
     }
 
-    func configure(workspaceID: Workspace.ID?, text: String) {
-        textView.isEditable = workspaceID != nil
+    func configure(workspace: Workspace?) {
+        guard let rootURL = workspace?.rootFolder?.standardizedFileURL else {
+            closeEditor()
+            representedNotesURL = nil
+            showPlaceholder("No project folder")
+            return
+        }
 
-        guard representedWorkspaceID != workspaceID else { return }
-        representedWorkspaceID = workspaceID
-        isProgrammaticTextChange = true
-        textView.string = text
-        isProgrammaticTextChange = false
+        let notesURL = Self.notesURL(for: rootURL)
+        if representedNotesURL == notesURL, editorContent != nil {
+            editorContent?.viewportDidChange()
+            return
+        }
+
+        closeEditor()
+        representedNotesURL = notesURL
+
+        do {
+            try Self.ensureNotesFile(at: notesURL)
+            let content = try EditorContent(
+                url: notesURL,
+                showsToolbar: false,
+                autosaves: true,
+                forcedSyntaxLanguage: .markdown
+            )
+            content.setWorkspaceRoot(rootURL)
+            installEditor(content)
+        } catch {
+            showPlaceholder("Notes unavailable\n\(error.localizedDescription)")
+        }
     }
 
     func focusEditor() {
-        guard textView.isEditable else { return }
-        window?.makeFirstResponder(textView)
+        editorContent?.makeFirstResponder()
+    }
+
+    func viewportDidChange() {
+        editorContent?.viewportDidChange()
+    }
+
+    func willClose() {
+        closeEditor()
+    }
+
+    func containsResponder(_ responder: NSResponder?) -> Bool {
+        var view = responder as? NSView
+        while let current = view {
+            if current === self { return true }
+            view = current.superview
+        }
+        return false
     }
 
     private func setupViews() {
@@ -5994,37 +6052,14 @@ private final class WorkspaceNotesSidebarView: NSView, NSTextViewDelegate {
         backgroundView.translatesAutoresizingMaskIntoConstraints = false
         addSubview(backgroundView)
 
-        textView.isRichText = false
-        textView.allowsUndo = true
-        textView.font = .systemFont(ofSize: 13)
-        textView.textColor = .labelColor
-        textView.backgroundColor = .textBackgroundColor.withAlphaComponent(0.18)
-        textView.insertionPointColor = .controlAccentColor
-        textView.textContainerInset = NSSize(width: 10, height: 10)
-        textView.delegate = self
-        textView.isVerticallyResizable = true
-        textView.isHorizontallyResizable = false
-        textView.autoresizingMask = [.width]
-        textView.textContainer?.widthTracksTextView = true
-        textView.textContainer?.containerSize = NSSize(width: 0, height: CGFloat.greatestFiniteMagnitude)
+        contentContainer.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(contentContainer)
 
-        scrollView.documentView = textView
-        scrollView.hasVerticalScroller = true
-        scrollView.autohidesScrollers = true
-        scrollView.scrollerStyle = .overlay
-        scrollView.drawsBackground = false
-        scrollView.borderType = .noBorder
-        scrollView.contentView.drawsBackground = false
-        scrollView.contentView.backgroundColor = .clear
-        scrollView.translatesAutoresizingMaskIntoConstraints = false
-        scrollView.applyCormacLayer(
-            backgroundColor: NSColor.textBackgroundColor.withAlphaComponent(0.08),
-            cornerRadius: 8,
-            borderColor: .clear,
-            borderWidth: 0,
-            masksToBounds: true
-        )
-        addSubview(scrollView)
+        placeholderLabel.alignment = .center
+        placeholderLabel.maximumNumberOfLines = 0
+        placeholderLabel.lineBreakMode = .byWordWrapping
+        placeholderLabel.translatesAutoresizingMaskIntoConstraints = false
+        contentContainer.addSubview(placeholderLabel)
 
         NSLayoutConstraint.activate([
             backgroundView.leadingAnchor.constraint(equalTo: leadingAnchor),
@@ -6032,16 +6067,60 @@ private final class WorkspaceNotesSidebarView: NSView, NSTextViewDelegate {
             backgroundView.topAnchor.constraint(equalTo: topAnchor),
             backgroundView.bottomAnchor.constraint(equalTo: bottomAnchor),
 
-            scrollView.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 12),
-            scrollView.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -12),
-            scrollView.topAnchor.constraint(equalTo: topAnchor, constant: 12),
-            scrollView.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -12),
+            contentContainer.leadingAnchor.constraint(equalTo: leadingAnchor),
+            contentContainer.trailingAnchor.constraint(equalTo: trailingAnchor),
+            contentContainer.topAnchor.constraint(equalTo: topAnchor),
+            contentContainer.bottomAnchor.constraint(equalTo: bottomAnchor),
+
+            placeholderLabel.centerXAnchor.constraint(equalTo: contentContainer.centerXAnchor),
+            placeholderLabel.centerYAnchor.constraint(equalTo: contentContainer.centerYAnchor),
+            placeholderLabel.leadingAnchor.constraint(greaterThanOrEqualTo: contentContainer.leadingAnchor, constant: 24),
+            placeholderLabel.trailingAnchor.constraint(lessThanOrEqualTo: contentContainer.trailingAnchor, constant: -24),
         ])
     }
 
-    func textDidChange(_ notification: Notification) {
-        guard !isProgrammaticTextChange else { return }
-        onTextChange?(textView.string)
+    private func installEditor(_ content: EditorContent) {
+        editorContent = content
+        placeholderLabel.isHidden = true
+
+        let editorView = content.view
+        editorView.translatesAutoresizingMaskIntoConstraints = false
+        contentContainer.addSubview(editorView)
+        NSLayoutConstraint.activate([
+            editorView.leadingAnchor.constraint(equalTo: contentContainer.leadingAnchor),
+            editorView.trailingAnchor.constraint(equalTo: contentContainer.trailingAnchor),
+            editorView.topAnchor.constraint(equalTo: contentContainer.topAnchor),
+            editorView.bottomAnchor.constraint(equalTo: contentContainer.bottomAnchor),
+        ])
+        content.viewportDidChange()
+    }
+
+    private func closeEditor() {
+        editorContent?.willClose()
+        editorContent?.view.removeFromSuperview()
+        editorContent = nil
+    }
+
+    private func showPlaceholder(_ text: String) {
+        placeholderLabel.stringValue = text
+        placeholderLabel.isHidden = false
+    }
+
+    private static func notesURL(for rootURL: URL) -> URL {
+        rootURL
+            .appendingPathComponent(".cormac", isDirectory: true)
+            .appendingPathComponent("notes.md", isDirectory: false)
+            .standardizedFileURL
+    }
+
+    private static func ensureNotesFile(at url: URL) throws {
+        let fileManager = FileManager.default
+        let directoryURL = url.deletingLastPathComponent()
+        try fileManager.createDirectory(at: directoryURL, withIntermediateDirectories: true)
+
+        if !fileManager.fileExists(atPath: url.path) {
+            try Data().write(to: url, options: .atomic)
+        }
     }
 }
 

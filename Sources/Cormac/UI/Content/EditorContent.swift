@@ -38,6 +38,11 @@ final class EditorContent: NSObject, WorkspaceEntryContent {
     private var mouseSelectionAnchor: EditorMouseCell?
     private var mouseSelectionMode: RighterSelectionMode = .character
     private var isExtendingMouseSelection = false
+    private let showsToolbar: Bool
+    private let autosaves: Bool
+    private let autosaveDelay: TimeInterval
+    private var autosaveRequestID: UInt64 = 0
+    private var pendingAutosaveRequestID: UInt64?
 
     private(set) var title: String
     var onTitleChange: ((String) -> Void)?
@@ -47,9 +52,18 @@ final class EditorContent: NSObject, WorkspaceEntryContent {
     var onFileURLChange: ((URL) -> Void)?
     var currentDocumentURL: URL? { currentFileURL }
 
-    init(url: URL) throws {
+    init(
+        url: URL,
+        showsToolbar: Bool = true,
+        autosaves: Bool = false,
+        autosaveDelay: TimeInterval = 0.7,
+        forcedSyntaxLanguage: RighterSyntaxLanguage? = nil
+    ) throws {
         let standardizedURL = url.standardizedFileURL
         let openedEditor = try RighterEditor.open(path: standardizedURL.path)
+        if let forcedSyntaxLanguage {
+            try openedEditor.setLanguage(language: forcedSyntaxLanguage)
+        }
         let initialSnapshot = try openedEditor.snapshot()
         var initialRenderError: String?
         let initialRenderState = try Self.makeRenderState(
@@ -64,6 +78,9 @@ final class EditorContent: NSObject, WorkspaceEntryContent {
         self.editorView = RighterEditorCanvasView(renderState: initialRenderState)
         self.currentFileURL = initialSnapshot.filePath.map(Self.fileURL(fromPath:)) ?? standardizedURL
         self.title = Self.title(from: initialSnapshot, fallbackURL: standardizedURL)
+        self.showsToolbar = showsToolbar
+        self.autosaves = autosaves
+        self.autosaveDelay = autosaveDelay
 
         super.init()
 
@@ -91,8 +108,14 @@ final class EditorContent: NSObject, WorkspaceEntryContent {
     }
 
     func willClose() {
+        flushPendingAutosave()
         lspSession?.closeDocument(editor: editor, owner: self)
         lspSession = nil
+    }
+
+    func flushPendingAutosave() {
+        pendingAutosaveRequestID = nil
+        autosaveNowIfNeeded()
     }
 
     func attachLspSession(_ session: RighterLspWorkspaceSession) throws {
@@ -209,18 +232,6 @@ final class EditorContent: NSObject, WorkspaceEntryContent {
         footerStack.addArrangedSubview(commandLineView)
         footerStack.addArrangedSubview(errorBar)
 
-        let spacer = NSView()
-        spacer.translatesAutoresizingMaskIntoConstraints = false
-        spacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
-
-        let toolStack = NSStackView(views: [saveButton, symbolsButton, lspButton, modeLabel, pathLabel, spacer, statusLabel])
-        toolStack.orientation = .horizontal
-        toolStack.spacing = 8
-        toolStack.alignment = .centerY
-        toolStack.distribution = .fill
-        toolStack.translatesAutoresizingMaskIntoConstraints = false
-        toolbar.addSubview(toolStack)
-
         scrollView.documentView = editorView
         scrollView.hasVerticalScroller = true
         scrollView.hasHorizontalScroller = true
@@ -229,33 +240,12 @@ final class EditorContent: NSObject, WorkspaceEntryContent {
         scrollView.borderType = .noBorder
         scrollView.translatesAutoresizingMaskIntoConstraints = false
 
-        containerView.addSubview(toolbar)
         containerView.addSubview(scrollView)
         containerView.addSubview(footerStack)
 
-        NSLayoutConstraint.activate([
-            toolbar.leadingAnchor.constraint(equalTo: containerView.leadingAnchor),
-            toolbar.trailingAnchor.constraint(equalTo: containerView.trailingAnchor),
-            toolbar.topAnchor.constraint(equalTo: containerView.topAnchor),
-            toolbar.heightAnchor.constraint(equalToConstant: CormacDesign.Size.toolbarHeight),
-
-            toolStack.leadingAnchor.constraint(equalTo: toolbar.leadingAnchor, constant: 8),
-            toolStack.trailingAnchor.constraint(equalTo: toolbar.trailingAnchor, constant: -8),
-            toolStack.centerYAnchor.constraint(equalTo: toolbar.centerYAnchor),
-
-            saveButton.widthAnchor.constraint(equalToConstant: CormacDesign.Size.toolbarButtonWidth),
-            saveButton.heightAnchor.constraint(equalToConstant: 22),
-            symbolsButton.widthAnchor.constraint(equalToConstant: CormacDesign.Size.toolbarButtonWidth),
-            symbolsButton.heightAnchor.constraint(equalToConstant: 22),
-            lspButton.widthAnchor.constraint(equalToConstant: 40),
-            lspButton.heightAnchor.constraint(equalToConstant: 22),
-            modeLabel.widthAnchor.constraint(greaterThanOrEqualToConstant: 48),
-            modeLabel.heightAnchor.constraint(equalToConstant: 20),
-            statusLabel.widthAnchor.constraint(lessThanOrEqualToConstant: 190),
-
+        var constraints: [NSLayoutConstraint] = [
             scrollView.leadingAnchor.constraint(equalTo: containerView.leadingAnchor),
             scrollView.trailingAnchor.constraint(equalTo: containerView.trailingAnchor),
-            scrollView.topAnchor.constraint(equalTo: toolbar.bottomAnchor),
             scrollView.bottomAnchor.constraint(equalTo: footerStack.topAnchor),
 
             footerStack.leadingAnchor.constraint(equalTo: containerView.leadingAnchor),
@@ -275,7 +265,48 @@ final class EditorContent: NSObject, WorkspaceEntryContent {
             copyErrorButton.centerYAnchor.constraint(equalTo: errorBar.centerYAnchor),
             copyErrorButton.widthAnchor.constraint(equalToConstant: CormacDesign.Size.toolbarButtonWidth),
             copyErrorButton.heightAnchor.constraint(equalToConstant: 22),
-        ])
+        ]
+
+        if showsToolbar {
+            let spacer = NSView()
+            spacer.translatesAutoresizingMaskIntoConstraints = false
+            spacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
+
+            let toolStack = NSStackView(views: [saveButton, symbolsButton, lspButton, modeLabel, pathLabel, spacer, statusLabel])
+            toolStack.orientation = .horizontal
+            toolStack.spacing = 8
+            toolStack.alignment = .centerY
+            toolStack.distribution = .fill
+            toolStack.translatesAutoresizingMaskIntoConstraints = false
+            toolbar.addSubview(toolStack)
+            containerView.addSubview(toolbar)
+
+            constraints.append(contentsOf: [
+                toolbar.leadingAnchor.constraint(equalTo: containerView.leadingAnchor),
+                toolbar.trailingAnchor.constraint(equalTo: containerView.trailingAnchor),
+                toolbar.topAnchor.constraint(equalTo: containerView.topAnchor),
+                toolbar.heightAnchor.constraint(equalToConstant: CormacDesign.Size.toolbarHeight),
+
+                toolStack.leadingAnchor.constraint(equalTo: toolbar.leadingAnchor, constant: 8),
+                toolStack.trailingAnchor.constraint(equalTo: toolbar.trailingAnchor, constant: -8),
+                toolStack.centerYAnchor.constraint(equalTo: toolbar.centerYAnchor),
+
+                saveButton.widthAnchor.constraint(equalToConstant: CormacDesign.Size.toolbarButtonWidth),
+                saveButton.heightAnchor.constraint(equalToConstant: 22),
+                symbolsButton.widthAnchor.constraint(equalToConstant: CormacDesign.Size.toolbarButtonWidth),
+                symbolsButton.heightAnchor.constraint(equalToConstant: 22),
+                lspButton.widthAnchor.constraint(equalToConstant: 40),
+                lspButton.heightAnchor.constraint(equalToConstant: 22),
+                modeLabel.widthAnchor.constraint(greaterThanOrEqualToConstant: 48),
+                modeLabel.heightAnchor.constraint(equalToConstant: 20),
+                statusLabel.widthAnchor.constraint(lessThanOrEqualToConstant: 190),
+                scrollView.topAnchor.constraint(equalTo: toolbar.bottomAnchor),
+            ])
+        } else {
+            constraints.append(scrollView.topAnchor.constraint(equalTo: containerView.topAnchor))
+        }
+
+        NSLayoutConstraint.activate(constraints)
     }
 
     private func wireEditorView() {
@@ -318,6 +349,7 @@ final class EditorContent: NSObject, WorkspaceEntryContent {
             applyEffects(effects)
             clearEditorError(source: .operation)
             refreshSnapshot()
+            scheduleAutosaveIfNeeded()
         } catch {
             present(error)
         }
@@ -332,6 +364,7 @@ final class EditorContent: NSObject, WorkspaceEntryContent {
             applyEffects(effects)
             clearEditorError(source: .operation)
             refreshSnapshot()
+            scheduleAutosaveIfNeeded()
         } catch {
             present(error)
         }
@@ -405,6 +438,7 @@ final class EditorContent: NSObject, WorkspaceEntryContent {
     }
 
     @objc private func saveDocument() {
+        pendingAutosaveRequestID = nil
         guard pendingFormatSaveRequestID == nil else { return }
 
         guard let lspSession, isLspRunning else {
@@ -455,6 +489,24 @@ final class EditorContent: NSObject, WorkspaceEntryContent {
         } catch {
             present(error)
         }
+    }
+
+    private func scheduleAutosaveIfNeeded() {
+        guard autosaves, snapshot.modified else { return }
+        autosaveRequestID &+= 1
+        let requestID = autosaveRequestID
+        pendingAutosaveRequestID = requestID
+
+        DispatchQueue.main.asyncAfter(deadline: .now() + autosaveDelay) { [weak self] in
+            guard let self, self.pendingAutosaveRequestID == requestID else { return }
+            self.pendingAutosaveRequestID = nil
+            self.autosaveNowIfNeeded()
+        }
+    }
+
+    private func autosaveNowIfNeeded() {
+        guard autosaves, snapshot.modified else { return }
+        saveDocument()
     }
 
     private func refreshSnapshot(syncLsp: Bool = true) {
