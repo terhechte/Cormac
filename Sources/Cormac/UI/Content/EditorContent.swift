@@ -1718,9 +1718,18 @@ private final class RighterEditorCanvasView: NSView {
     }
 
     private func visibleLineRange(in dirtyRect: NSRect) -> Range<Int> {
-        guard renderState.rowCount > 0 else { return 0..<0 }
-        let first = max(0, Int(floor((dirtyRect.minY - verticalInset) / lineHeight)))
-        let last = min(renderState.rowCount, Int(ceil((dirtyRect.maxY - verticalInset) / lineHeight)) + 1)
+        guard renderState.rowCount > 0,
+              lineHeight.isFinite,
+              lineHeight > 0,
+              dirtyRect.minY.isFinite,
+              dirtyRect.maxY.isFinite else {
+            return 0..<0
+        }
+
+        let rawFirst = Int(floor((dirtyRect.minY - verticalInset) / lineHeight))
+        let rawLast = Int(ceil((dirtyRect.maxY - verticalInset) / lineHeight)) + 1
+        let first = Self.clamped(rawFirst, lowerBound: 0, upperBound: renderState.rowCount)
+        let last = Self.clamped(rawLast, lowerBound: first, upperBound: renderState.rowCount)
         return first..<last
     }
 
