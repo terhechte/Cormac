@@ -120,6 +120,19 @@ public enum ZedThemeImporter {
         ("color.composerResponseBackground", ["elevated_surface.background", "panel.overlay_background", "surface.background"]),
         ("color.keyRecorderRecordingBackground", ["element.selected", "accent.0", "text.accent"]),
         ("color.keyRecorderIdleBackground", ["element.background", "ghost_element.hover", "surface.background"]),
+        ("color.fileListToolbarBackground", ["editor.subheader.background", "panel.background", "surface.background"]),
+        ("color.fileListBackground", ["editor.background", "panel.background", "background"]),
+        ("color.fileListHeaderBackground", ["editor.subheader.background", "surface.background", "tab.active_background"]),
+        ("color.fileListHeaderText", ["text", "editor.foreground", "terminal.foreground"]),
+        ("color.fileListRowBackground", ["editor.background", "surface.background", "background"]),
+        ("color.fileListAlternateRowBackground", ["editor.active_line.background", "element.background", "surface.background"]),
+        ("color.fileListSelectedRowBackground", ["element.selected", "editor.active_line.background", "accent.0"]),
+        ("color.fileListSelectedRowText", ["text", "editor.foreground", "terminal.foreground"]),
+        ("color.fileListText", ["text", "editor.foreground", "terminal.foreground"]),
+        ("color.fileListSecondaryText", ["text.muted", "editor.line_number", "icon.muted"]),
+        ("color.fileListIcon", ["icon.muted", "icon", "text.muted"]),
+        ("color.fileListFolderIcon", ["icon.accent", "text.accent", "accent.0"]),
+        ("color.fileListGrid", ["border.variant", "pane_group.border", "border"]),
     ]
 }
 

@@ -265,6 +265,60 @@ public enum CormacDesign {
         public static var keyRecorderIdleBackground: NSColor {
             CormacDesign.themeColor("color.keyRecorderIdleBackground", default: CormacThemeDefaults.Color.keyRecorderIdleBackground)
         }
+
+        // MARK: - File list card
+
+        public static var fileListToolbarBackground: NSColor {
+            CormacDesign.themeColor("color.fileListToolbarBackground", default: CormacThemeDefaults.Color.fileListToolbarBackground)
+        }
+
+        public static var fileListBackground: NSColor {
+            CormacDesign.themeColor("color.fileListBackground", default: CormacThemeDefaults.Color.fileListBackground)
+        }
+
+        public static var fileListHeaderBackground: NSColor {
+            CormacDesign.themeColor("color.fileListHeaderBackground", default: CormacThemeDefaults.Color.fileListHeaderBackground)
+        }
+
+        public static var fileListHeaderText: NSColor {
+            CormacDesign.themeColor("color.fileListHeaderText", default: CormacThemeDefaults.Color.fileListHeaderText)
+        }
+
+        public static var fileListRowBackground: NSColor {
+            CormacDesign.themeColor("color.fileListRowBackground", default: CormacThemeDefaults.Color.fileListRowBackground)
+        }
+
+        public static var fileListAlternateRowBackground: NSColor {
+            CormacDesign.themeColor("color.fileListAlternateRowBackground", default: CormacThemeDefaults.Color.fileListAlternateRowBackground)
+        }
+
+        public static var fileListSelectedRowBackground: NSColor {
+            CormacDesign.themeColor("color.fileListSelectedRowBackground", default: CormacThemeDefaults.Color.fileListSelectedRowBackground)
+        }
+
+        public static var fileListSelectedRowText: NSColor {
+            CormacDesign.themeColor("color.fileListSelectedRowText", default: CormacThemeDefaults.Color.fileListSelectedRowText)
+        }
+
+        public static var fileListText: NSColor {
+            CormacDesign.themeColor("color.fileListText", default: CormacThemeDefaults.Color.fileListText)
+        }
+
+        public static var fileListSecondaryText: NSColor {
+            CormacDesign.themeColor("color.fileListSecondaryText", default: CormacThemeDefaults.Color.fileListSecondaryText)
+        }
+
+        public static var fileListIcon: NSColor {
+            CormacDesign.themeColor("color.fileListIcon", default: CormacThemeDefaults.Color.fileListIcon)
+        }
+
+        public static var fileListFolderIcon: NSColor {
+            CormacDesign.themeColor("color.fileListFolderIcon", default: CormacThemeDefaults.Color.fileListFolderIcon)
+        }
+
+        public static var fileListGrid: NSColor {
+            CormacDesign.themeColor("color.fileListGrid", default: CormacThemeDefaults.Color.fileListGrid)
+        }
     }
 
     public enum Opacity {

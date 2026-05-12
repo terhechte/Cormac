@@ -408,6 +408,19 @@ public enum CormacThemeDefaults {
         public static let composerResponseBackground = NSColor.controlBackgroundColor.withAlphaComponent(0.78)
         public static let keyRecorderRecordingBackground = NSColor.selectedControlColor.withAlphaComponent(0.3)
         public static let keyRecorderIdleBackground = NSColor.textBackgroundColor.withAlphaComponent(0.5)
+        public static let fileListToolbarBackground = NSColor(calibratedWhite: 0.16, alpha: 1)
+        public static let fileListBackground = NSColor(calibratedWhite: 0.10, alpha: 1)
+        public static let fileListHeaderBackground = NSColor(calibratedWhite: 0.12, alpha: 1)
+        public static let fileListHeaderText = NSColor.labelColor
+        public static let fileListRowBackground = NSColor(calibratedWhite: 0.10, alpha: 1)
+        public static let fileListAlternateRowBackground = NSColor(calibratedWhite: 0.13, alpha: 1)
+        public static let fileListSelectedRowBackground = NSColor.selectedContentBackgroundColor
+        public static let fileListSelectedRowText = NSColor.selectedTextColor
+        public static let fileListText = NSColor.labelColor
+        public static let fileListSecondaryText = NSColor.secondaryLabelColor
+        public static let fileListIcon = NSColor.secondaryLabelColor
+        public static let fileListFolderIcon = NSColor.systemBlue
+        public static let fileListGrid = NSColor.separatorColor.withAlphaComponent(0.35)
     }
 }
 
@@ -469,6 +482,19 @@ public extension CormacThemeManager {
             .init(id: "color.composerResponseBackground", label: "Composer Response Background", group: .colors, defaultColor: CormacThemeDefaults.Color.composerResponseBackground),
             .init(id: "color.keyRecorderRecordingBackground", label: "Key Recorder Recording Background", group: .colors, defaultColor: CormacThemeDefaults.Color.keyRecorderRecordingBackground),
             .init(id: "color.keyRecorderIdleBackground", label: "Key Recorder Idle Background", group: .colors, defaultColor: CormacThemeDefaults.Color.keyRecorderIdleBackground),
+            .init(id: "color.fileListToolbarBackground", label: "File List Toolbar Background", group: .colors, defaultColor: CormacThemeDefaults.Color.fileListToolbarBackground),
+            .init(id: "color.fileListBackground", label: "File List Background", group: .colors, defaultColor: CormacThemeDefaults.Color.fileListBackground),
+            .init(id: "color.fileListHeaderBackground", label: "File List Header Background", group: .colors, defaultColor: CormacThemeDefaults.Color.fileListHeaderBackground),
+            .init(id: "color.fileListHeaderText", label: "File List Header Text", group: .colors, defaultColor: CormacThemeDefaults.Color.fileListHeaderText),
+            .init(id: "color.fileListRowBackground", label: "File List Row Background", group: .colors, defaultColor: CormacThemeDefaults.Color.fileListRowBackground),
+            .init(id: "color.fileListAlternateRowBackground", label: "File List Alternate Row Background", group: .colors, defaultColor: CormacThemeDefaults.Color.fileListAlternateRowBackground),
+            .init(id: "color.fileListSelectedRowBackground", label: "File List Selected Row Background", group: .colors, defaultColor: CormacThemeDefaults.Color.fileListSelectedRowBackground),
+            .init(id: "color.fileListSelectedRowText", label: "File List Selected Row Text", group: .colors, defaultColor: CormacThemeDefaults.Color.fileListSelectedRowText),
+            .init(id: "color.fileListText", label: "File List Text", group: .colors, defaultColor: CormacThemeDefaults.Color.fileListText),
+            .init(id: "color.fileListSecondaryText", label: "File List Secondary Text", group: .colors, defaultColor: CormacThemeDefaults.Color.fileListSecondaryText),
+            .init(id: "color.fileListIcon", label: "File List Icon", group: .colors, defaultColor: CormacThemeDefaults.Color.fileListIcon),
+            .init(id: "color.fileListFolderIcon", label: "File List Folder Icon", group: .colors, defaultColor: CormacThemeDefaults.Color.fileListFolderIcon),
+            .init(id: "color.fileListGrid", label: "File List Grid", group: .colors, defaultColor: CormacThemeDefaults.Color.fileListGrid),
         ]
     }
 

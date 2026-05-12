@@ -25,6 +25,7 @@ final class FileListContent: NSObject, WorkspaceEntryContent {
     private var currentURL: URL
     private var rows: [FileRow] = []
     private var visualAnchorRow: Int?
+    private var themeObserverToken: NSObjectProtocol?
 
     private(set) var title: String
     var onTitleChange: ((String) -> Void)?
@@ -55,7 +56,6 @@ final class FileListContent: NSObject, WorkspaceEntryContent {
         openHereButton.action = #selector(openTerminalHere)
 
         pathLabel.applyCormacLabelStyle(.captionMedium)
-        pathLabel.textColor = .secondaryLabelColor
         pathLabel.lineBreakMode = .byTruncatingMiddle
         pathLabel.stringValue = currentURL.path
 
@@ -71,11 +71,12 @@ final class FileListContent: NSObject, WorkspaceEntryContent {
         toolStack.translatesAutoresizingMaskIntoConstraints = false
         toolbar.addSubview(toolStack)
 
-        tableView.usesAlternatingRowBackgroundColors = true
+        tableView.usesAlternatingRowBackgroundColors = false
         tableView.rowHeight = 20
         tableView.allowsColumnResizing = true
         tableView.allowsMultipleSelection = true
         tableView.style = .inset
+        tableView.selectionHighlightStyle = .regular
         tableView.target = self
         tableView.doubleAction = #selector(rowDoubleClicked)
         tableView.dataSource = self
@@ -86,6 +87,7 @@ final class FileListContent: NSObject, WorkspaceEntryContent {
 
         let nameColumn = NSTableColumn(identifier: .init("name"))
         nameColumn.title = "Name"
+        nameColumn.headerCell = FileListHeaderCell(textCell: "Name")
         nameColumn.width = 260
         nameColumn.minWidth = 120
         nameColumn.sortDescriptorPrototype = NSSortDescriptor(key: "name", ascending: true)
@@ -93,6 +95,8 @@ final class FileListContent: NSObject, WorkspaceEntryContent {
 
         let sizeColumn = NSTableColumn(identifier: .init("size"))
         sizeColumn.title = "Size"
+        sizeColumn.headerCell = FileListHeaderCell(textCell: "Size")
+        sizeColumn.headerCell.alignment = .right
         sizeColumn.width = 80
         sizeColumn.minWidth = 60
         sizeColumn.sortDescriptorPrototype = NSSortDescriptor(key: "size", ascending: false)
@@ -100,6 +104,7 @@ final class FileListContent: NSObject, WorkspaceEntryContent {
 
         let dateColumn = NSTableColumn(identifier: .init("date"))
         dateColumn.title = "Modified"
+        dateColumn.headerCell = FileListHeaderCell(textCell: "Modified")
         dateColumn.width = 150
         dateColumn.minWidth = 100
         dateColumn.sortDescriptorPrototype = NSSortDescriptor(key: "date", ascending: false)
@@ -109,10 +114,13 @@ final class FileListContent: NSObject, WorkspaceEntryContent {
 
         scrollView.documentView = tableView
         scrollView.hasVerticalScroller = true
+        scrollView.borderType = .noBorder
         scrollView.translatesAutoresizingMaskIntoConstraints = false
 
         containerView.addSubview(toolbar)
         containerView.addSubview(scrollView)
+        installThemeObserver()
+        applyTheme()
 
         NSLayoutConstraint.activate([
             toolbar.leadingAnchor.constraint(equalTo: containerView.leadingAnchor),
@@ -276,23 +284,92 @@ final class FileListContent: NSObject, WorkspaceEntryContent {
         NSPasteboard.general.setString(selected.joined(separator: "\n"), forType: .string)
     }
 
-    private func cell(for identifier: String) -> NSTableCellView {
+    private func installThemeObserver() {
+        guard themeObserverToken == nil else { return }
+        themeObserverToken = NotificationCenter.default.addObserver(
+            forName: CormacThemeManager.didChange,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.applyTheme()
+            }
+        }
+    }
+
+    private func removeThemeObserver() {
+        if let themeObserverToken {
+            NotificationCenter.default.removeObserver(themeObserverToken)
+            self.themeObserverToken = nil
+        }
+    }
+
+    private func applyTheme() {
+        containerView.layer?.backgroundColor = CormacDesign.Color.fileListBackground.cgColor
+        toolbar.layer?.backgroundColor = CormacDesign.Color.fileListToolbarBackground.cgColor
+        pathLabel.textColor = CormacDesign.Color.fileListSecondaryText
+        tableView.backgroundColor = CormacDesign.Color.fileListBackground
+        tableView.gridColor = CormacDesign.Color.fileListGrid
+        tableView.headerView?.needsDisplay = true
+        tableView.reloadData()
+        scrollView.drawsBackground = true
+        scrollView.backgroundColor = CormacDesign.Color.fileListBackground
+        scrollView.contentView.backgroundColor = CormacDesign.Color.fileListBackground
+        scrollView.needsDisplay = true
+    }
+
+    private func textColor(for row: Int, secondary: Bool = false) -> NSColor {
+        if tableView.isRowSelected(row) {
+            return CormacDesign.Color.fileListSelectedRowText
+        }
+        return secondary ? CormacDesign.Color.fileListSecondaryText : CormacDesign.Color.fileListText
+    }
+
+    private func cell(for identifier: String, hasImage: Bool = false) -> NSTableCellView {
         if let reused = tableView.makeView(withIdentifier: .init(identifier), owner: nil) as? NSTableCellView {
             return reused
         }
         let cell = NSTableCellView()
         cell.identifier = NSUserInterfaceItemIdentifier(identifier)
+
+        let imageView: NSImageView?
+        if hasImage {
+            let view = NSImageView()
+            view.translatesAutoresizingMaskIntoConstraints = false
+            view.symbolConfiguration = NSImage.SymbolConfiguration(pointSize: 13, weight: .regular)
+            view.contentTintColor = CormacDesign.Color.fileListIcon
+            cell.addSubview(view)
+            cell.imageView = view
+            imageView = view
+        } else {
+            imageView = nil
+        }
+
         let text = NSTextField(labelWithString: "")
         text.translatesAutoresizingMaskIntoConstraints = false
         text.applyCormacLabelStyle(.caption)
         text.lineBreakMode = .byTruncatingTail
         cell.addSubview(text)
         cell.textField = text
-        NSLayoutConstraint.activate([
-            text.leadingAnchor.constraint(equalTo: cell.leadingAnchor, constant: 4),
-            text.trailingAnchor.constraint(equalTo: cell.trailingAnchor, constant: -4),
-            text.centerYAnchor.constraint(equalTo: cell.centerYAnchor),
-        ])
+
+        if let imageView {
+            NSLayoutConstraint.activate([
+                imageView.leadingAnchor.constraint(equalTo: cell.leadingAnchor, constant: 4),
+                imageView.centerYAnchor.constraint(equalTo: cell.centerYAnchor),
+                imageView.widthAnchor.constraint(equalToConstant: 16),
+                imageView.heightAnchor.constraint(equalToConstant: 16),
+
+                text.leadingAnchor.constraint(equalTo: imageView.trailingAnchor, constant: 6),
+                text.trailingAnchor.constraint(equalTo: cell.trailingAnchor, constant: -4),
+                text.centerYAnchor.constraint(equalTo: cell.centerYAnchor),
+            ])
+        } else {
+            NSLayoutConstraint.activate([
+                text.leadingAnchor.constraint(equalTo: cell.leadingAnchor, constant: 4),
+                text.trailingAnchor.constraint(equalTo: cell.trailingAnchor, constant: -4),
+                text.centerYAnchor.constraint(equalTo: cell.centerYAnchor),
+            ])
+        }
         return cell
     }
 
@@ -319,7 +396,9 @@ final class FileListContent: NSObject, WorkspaceEntryContent {
         tableView.window?.makeFirstResponder(tableView)
     }
 
-    func willClose() {}
+    func willClose() {
+        removeThemeObserver()
+    }
 }
 
 @MainActor
@@ -335,6 +414,68 @@ private final class FileListTableView: NSTableView {
         }
         selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
         onContextMenu?(row, event)
+    }
+
+    override func drawBackground(inClipRect clipRect: NSRect) {
+        CormacDesign.Color.fileListBackground.setFill()
+        clipRect.fill()
+    }
+}
+
+@MainActor
+private final class FileListRowView: NSTableRowView {
+    var rowIndex = 0
+
+    override func drawBackground(in dirtyRect: NSRect) {
+        guard !isSelected else { return }
+        let background = rowIndex.isMultiple(of: 2)
+            ? CormacDesign.Color.fileListRowBackground
+            : CormacDesign.Color.fileListAlternateRowBackground
+        background.setFill()
+        dirtyRect.fill()
+    }
+
+    override func drawSelection(in dirtyRect: NSRect) {
+        guard selectionHighlightStyle != .none else { return }
+        let rect = bounds.insetBy(dx: 4, dy: 1)
+        let path = NSBezierPath(roundedRect: rect, xRadius: CormacDesign.CornerRadius.sidebarRow, yRadius: CormacDesign.CornerRadius.sidebarRow)
+        CormacDesign.Color.fileListSelectedRowBackground.setFill()
+        path.fill()
+    }
+}
+
+@MainActor
+private final class FileListHeaderCell: NSTableHeaderCell {
+    override func draw(withFrame cellFrame: NSRect, in controlView: NSView) {
+        CormacDesign.Color.fileListHeaderBackground.setFill()
+        cellFrame.fill()
+
+        let bottomLine = NSRect(x: cellFrame.minX, y: cellFrame.maxY - 1, width: cellFrame.width, height: 1)
+        CormacDesign.Color.fileListGrid.setFill()
+        bottomLine.fill()
+
+        let rightLine = NSRect(x: cellFrame.maxX - 1, y: cellFrame.minY + 4, width: 1, height: cellFrame.height - 8)
+        rightLine.fill()
+
+        let font = NSFont.systemFont(ofSize: CormacDesign.Typography.caption, weight: .semibold)
+        let paragraph = NSMutableParagraphStyle()
+        paragraph.alignment = alignment
+        paragraph.lineBreakMode = .byTruncatingTail
+
+        let attributes: [NSAttributedString.Key: Any] = [
+            .font: font,
+            .foregroundColor: CormacDesign.Color.fileListHeaderText,
+            .paragraphStyle: paragraph,
+        ]
+        let title = stringValue as NSString
+        let titleHeight = ceil(font.ascender - font.descender)
+        let titleRect = NSRect(
+            x: cellFrame.minX + 8,
+            y: cellFrame.midY - titleHeight / 2,
+            width: max(0, cellFrame.width - 16),
+            height: titleHeight
+        )
+        title.draw(in: titleRect, withAttributes: attributes)
     }
 }
 
@@ -418,20 +559,39 @@ extension FileListContent: NSTableViewDataSource {
 }
 
 extension FileListContent: NSTableViewDelegate {
+    func tableView(_ tableView: NSTableView, rowViewForRow row: Int) -> NSTableRowView? {
+        let rowView = FileListRowView()
+        rowView.rowIndex = row
+        return rowView
+    }
+
+    func tableViewSelectionDidChange(_ notification: Notification) {
+        tableView.reloadData()
+    }
+
     func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
         guard rows.indices.contains(row), let id = tableColumn?.identifier.rawValue else {
             return nil
         }
         let entry = rows[row]
-        let cellView = cell(for: id + "Cell")
+        let cellView = cell(for: id + "Cell", hasImage: id == "name")
 
         switch id {
         case "name":
-            cellView.textField?.stringValue = (entry.isDirectory ? "📁 " : "") + entry.name
+            let symbolName = entry.isDirectory ? "folder.fill" : "doc"
+            let image = NSImage(systemSymbolName: symbolName, accessibilityDescription: nil)?.copy() as? NSImage
+            image?.isTemplate = true
+            cellView.imageView?.image = image
+            cellView.imageView?.contentTintColor = entry.isDirectory
+                ? CormacDesign.Color.fileListFolderIcon
+                : CormacDesign.Color.fileListIcon
+            cellView.textField?.stringValue = entry.name
             cellView.textField?.alignment = .left
+            cellView.textField?.textColor = textColor(for: row)
         case "size":
             cellView.textField?.stringValue = entry.isDirectory ? "—" : Self.byteFormatter.string(fromByteCount: entry.size ?? 0)
             cellView.textField?.alignment = .right
+            cellView.textField?.textColor = textColor(for: row, secondary: true)
         case "date":
             if let date = entry.modificationDate {
                 cellView.textField?.stringValue = Self.dateFormatter.string(from: date)
@@ -439,6 +599,7 @@ extension FileListContent: NSTableViewDelegate {
                 cellView.textField?.stringValue = "—"
             }
             cellView.textField?.alignment = .left
+            cellView.textField?.textColor = textColor(for: row, secondary: true)
         default:
             cellView.textField?.stringValue = ""
         }

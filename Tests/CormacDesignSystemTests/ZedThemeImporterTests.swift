@@ -20,8 +20,10 @@ final class ZedThemeImporterTests: XCTestCase {
                 "tab.inactive_background": "#cccccc",
                 "tab.active_background": "#ffffff",
                 "toolbar.background": "#fafafa",
+                "element.selected": "#cccccc4d",
                 "editor.background": "#ffffff",
                 "editor.foreground": "#111111",
+                "editor.active_line.background": "#22222212",
                 "editor.gutter.background": "#f7f7f7",
                 "text": "#222222",
                 "text.muted": "#777777",
@@ -64,6 +66,10 @@ final class ZedThemeImporterTests: XCTestCase {
         XCTAssertEqual(imported[0].colors["color.diffRemovedLineBackground"], "#FF000033")
         XCTAssertEqual(imported[0].colors["color.diffRemovedLineForeground"], "#CC2233")
         XCTAssertEqual(imported[0].colors["color.vimModeAccent"], "#CC8800")
+        XCTAssertEqual(imported[0].colors["color.fileListBackground"], "#FFFFFF")
+        XCTAssertEqual(imported[0].colors["color.fileListAlternateRowBackground"], "#22222212")
+        XCTAssertEqual(imported[0].colors["color.fileListSelectedRowBackground"], "#CCCCCC4D")
+        XCTAssertEqual(imported[0].colors["color.fileListFolderIcon"], "#339CFF")
         XCTAssertEqual(imported[1].colors["color.appBackground"], "#111111")
     }
 
