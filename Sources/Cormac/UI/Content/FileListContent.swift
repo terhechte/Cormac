@@ -328,6 +328,34 @@ final class FileListContent: NSObject, WorkspaceEntryContent {
         return secondary ? CormacDesign.Color.fileListSecondaryText : CormacDesign.Color.fileListText
     }
 
+    private func updateVisibleSelectionAppearance() {
+        let visibleRows = tableView.rows(in: tableView.visibleRect)
+        guard visibleRows.location != NSNotFound, visibleRows.length > 0 else { return }
+
+        let end = min(rows.count, visibleRows.location + visibleRows.length)
+        guard visibleRows.location < end else { return }
+
+        for row in visibleRows.location..<end {
+            updateSelectionAppearance(for: row)
+        }
+    }
+
+    private func updateSelectionAppearance(for row: Int) {
+        guard rows.indices.contains(row) else { return }
+
+        for column in 0..<tableView.numberOfColumns {
+            guard let cell = tableView.view(atColumn: column, row: row, makeIfNecessary: false) as? NSTableCellView else {
+                continue
+            }
+
+            let columnID = tableView.tableColumns[column].identifier.rawValue
+            let secondary = columnID == "size" || columnID == "date"
+            cell.textField?.textColor = textColor(for: row, secondary: secondary)
+        }
+
+        tableView.rowView(atRow: row, makeIfNecessary: false)?.needsDisplay = true
+    }
+
     private func cell(for identifier: String, hasImage: Bool = false) -> NSTableCellView {
         if let reused = tableView.makeView(withIdentifier: .init(identifier), owner: nil) as? NSTableCellView {
             return reused
@@ -569,7 +597,7 @@ extension FileListContent: NSTableViewDelegate {
     }
 
     func tableViewSelectionDidChange(_ notification: Notification) {
-        tableView.reloadData()
+        updateVisibleSelectionAppearance()
     }
 
     func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
