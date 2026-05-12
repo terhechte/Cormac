@@ -74,6 +74,7 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
     private var preferencesObserverToken: NSObjectProtocol?
     private var acpClientsObserverToken: NSObjectProtocol?
     private var agentAttentionObserverToken: NSObjectProtocol?
+    private var themeObserverToken: NSObjectProtocol?
 
     private let minimapOverlay = MinimapOverlayView()
     private let workspaceMinimapOverlay = WorkspaceMinimapOverlayView()
@@ -184,6 +185,16 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
         ) { [weak self] _ in
             MainActor.assumeIsolated {
                 self?.refreshAgentAttentionHighlights()
+            }
+        }
+
+        themeObserverToken = NotificationCenter.default.addObserver(
+            forName: CormacThemeManager.didChange,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.applyTheme()
             }
         }
 
@@ -2735,6 +2746,28 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
 
     // MARK: - Setup
 
+    private func applyTheme() {
+        rootContentView.layer?.backgroundColor = CormacDesign.Color.appBackground.cgColor
+        workspaceViewport.layer?.backgroundColor = CormacDesign.Color.appBackground.cgColor
+        fileNavigatorToggleButton.setCormacIconButtonActive(isFileNavigatorVisible)
+        workNotesToggleButton.setCormacIconButtonActive(isWorkNotesVisible)
+        tabBarView.applyTheme()
+        fileNavigatorSidebar.applyTheme()
+        workNotesSidebar.applyTheme()
+        statusBarView.applyTheme()
+        indexingIndicator.applyTheme()
+        noWorkspacesView.applyTheme()
+        emptyStateViews.values.forEach { $0.applyTheme() }
+        stripViews.values.forEach { $0.applyTheme() }
+        for containers in containersByWorkspace.values {
+            containers.values.forEach { $0.applyTheme() }
+        }
+        minimapOverlay.needsDisplay = true
+        workspaceMinimapOverlay.needsDisplay = true
+        rootContentView.needsLayout = true
+        workspaceViewport.needsLayout = true
+    }
+
     private func installContentView() {
         guard let window else { return }
 
@@ -4481,6 +4514,10 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
             NotificationCenter.default.removeObserver(agentAttentionObserverToken)
             self.agentAttentionObserverToken = nil
         }
+        if let themeObserverToken {
+            NotificationCenter.default.removeObserver(themeObserverToken)
+            self.themeObserverToken = nil
+        }
         if let storeObserverToken {
             store.removeObserver(storeObserverToken)
             self.storeObserverToken = nil
@@ -5680,6 +5717,16 @@ private final class WorkspaceFileNavigatorSidebarView: NSView, NSOutlineViewData
         configure(workspace: workspace)
     }
 
+    func applyTheme() {
+        emptyLabel.applyCormacLabelStyle(.caption, color: CormacDesign.Color.sidebarSecondaryText)
+        CormacSidebarStyling.applyOutlineView(outlineView)
+        CormacSidebarStyling.applyInteractionTableView(interactionTableView)
+        updateFilterButtonTint()
+        outlineView.reloadData()
+        interactionTableView.reloadData()
+        needsDisplay = true
+    }
+
     func showFiles() {
         setMode(.files)
     }
@@ -6327,6 +6374,11 @@ private final class WorkspaceNotesSidebarView: NSView {
         closeEditor()
     }
 
+    func applyTheme() {
+        placeholderLabel.applyCormacLabelStyle(.caption, color: CormacDesign.Color.sidebarSecondaryText)
+        needsDisplay = true
+    }
+
     func containsResponder(_ responder: NSResponder?) -> Bool {
         var view = responder as? NSView
         while let current = view {
@@ -6450,6 +6502,14 @@ private final class WorkspaceStatusBarView: NSView {
         untrackedLabel.stringValue = "? \(git.untrackedCount)"
     }
 
+    func applyTheme() {
+        backgroundView.applyTheme()
+        pathLabel.applyCormacLabelStyle(.caption, color: CormacDesign.Color.statusBarText)
+        branchLabel.applyCormacLabelStyle(.captionMedium, color: CormacDesign.Color.statusBarText)
+        modifiedLabel.applyCormacLabelStyle(.monospaceCaptionSemibold, color: CormacDesign.Color.statusBarText)
+        untrackedLabel.applyCormacLabelStyle(.monospaceCaptionSemibold, color: CormacDesign.Color.statusBarText)
+    }
+
     private func setupViews() {
         wantsLayer = true
 
@@ -6562,6 +6622,10 @@ final class IndexingIndicatorView: NSView {
             spinner.stopAnimation(nil)
             isHidden = true
         }
+    }
+
+    func applyTheme() {
+        background.layer?.cornerRadius = CormacDesign.CornerRadius.statusPill
     }
 }
 

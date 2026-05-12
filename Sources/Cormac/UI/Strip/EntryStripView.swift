@@ -17,6 +17,11 @@ final class EntryStripView: NSView {
         fatalError("init(coder:) has not been implemented")
     }
 
+    func applyTheme() {
+        layer?.backgroundColor = CormacDesign.Color.stripBackground.cgColor
+        stripContent.needsDisplay = true
+    }
+
     private func setupScrollView() {
         scrollView.translatesAutoresizingMaskIntoConstraints = false
         scrollView.hasHorizontalScroller = true

@@ -29,47 +29,47 @@ public extension CormacDesign {
         }
 
         public enum Spacings {
-            public static let small: CGFloat = CormacDesign.Spacing.medium
-            public static let medium: CGFloat = CormacDesign.Spacing.panelInset
-            public static let large: CGFloat = CormacDesign.Spacing.settingsInset
+            public static var small: CGFloat { CormacDesign.Spacing.medium }
+            public static var medium: CGFloat { CormacDesign.Spacing.panelInset }
+            public static var large: CGFloat { CormacDesign.Spacing.settingsInset }
         }
 
         public enum Radii {
-            public static let small: CGFloat = CormacDesign.Radius.small
-            public static let medium: CGFloat = CormacDesign.Radius.bubble
-            public static let large: CGFloat = CormacDesign.Radius.largeBubble
+            public static var small: CGFloat { CormacDesign.Radius.small }
+            public static var medium: CGFloat { CormacDesign.Radius.bubble }
+            public static var large: CGFloat { CormacDesign.Radius.largeBubble }
         }
 
         public enum CornerRadii {
-            public static let control: CGFloat = CormacDesign.CornerRadius.control
-            public static let card: CGFloat = CormacDesign.CornerRadius.card
-            public static let cardHeader: CGFloat = CormacDesign.CornerRadius.cardHeader
-            public static let workspaceTab: CGFloat = CormacDesign.CornerRadius.workspaceTab
-            public static let sidebarRow: CGFloat = CormacDesign.CornerRadius.sidebarRow
-            public static let overlay: CGFloat = CormacDesign.CornerRadius.overlay
-            public static let pill: CGFloat = CormacDesign.CornerRadius.pill
+            public static var control: CGFloat { CormacDesign.CornerRadius.control }
+            public static var card: CGFloat { CormacDesign.CornerRadius.card }
+            public static var cardHeader: CGFloat { CormacDesign.CornerRadius.cardHeader }
+            public static var workspaceTab: CGFloat { CormacDesign.CornerRadius.workspaceTab }
+            public static var sidebarRow: CGFloat { CormacDesign.CornerRadius.sidebarRow }
+            public static var overlay: CGFloat { CormacDesign.CornerRadius.overlay }
+            public static var pill: CGFloat { CormacDesign.CornerRadius.pill }
         }
 
         public enum Paddings {
-            public static let xsmall: CGFloat = CormacDesign.Padding.xsmall
-            public static let small: CGFloat = CormacDesign.Padding.small
-            public static let medium: CGFloat = CormacDesign.Padding.medium
-            public static let large: CGFloat = CormacDesign.Padding.large
-            public static let panel: CGFloat = CormacDesign.Padding.panel
-            public static let settings: CGFloat = CormacDesign.Padding.settings
+            public static var xsmall: CGFloat { CormacDesign.Padding.xsmall }
+            public static var small: CGFloat { CormacDesign.Padding.small }
+            public static var medium: CGFloat { CormacDesign.Padding.medium }
+            public static var large: CGFloat { CormacDesign.Padding.large }
+            public static var panel: CGFloat { CormacDesign.Padding.panel }
+            public static var settings: CGFloat { CormacDesign.Padding.settings }
         }
 
         public enum Margins {
-            public static let small: CGFloat = CormacDesign.Spacing.small
-            public static let medium: CGFloat = CormacDesign.Spacing.medium
-            public static let large: CGFloat = CormacDesign.Spacing.large
-            public static let panel: CGFloat = CormacDesign.Spacing.panelInset
-            public static let settings: CGFloat = CormacDesign.Spacing.settingsInset
+            public static var small: CGFloat { CormacDesign.Spacing.small }
+            public static var medium: CGFloat { CormacDesign.Spacing.medium }
+            public static var large: CGFloat { CormacDesign.Spacing.large }
+            public static var panel: CGFloat { CormacDesign.Spacing.panelInset }
+            public static var settings: CGFloat { CormacDesign.Spacing.settingsInset }
         }
 
         public enum TypographySizes {
-            public static let body: CGFloat = 14
-            public static let caption: CGFloat = 12
+            public static var body: CGFloat { CormacDesign.Typography.body }
+            public static var caption: CGFloat { CormacDesign.Typography.caption }
         }
 
         public static let hairlineOpacity: Double = CormacDesign.Opacity.hairline

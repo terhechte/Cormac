@@ -17,8 +17,8 @@ enum CodingAgentPickerSelection: Equatable {
 /// resize handle. Owns the WorkspaceEntryContent for one entry.
 @MainActor
 final class EntryContainerView: NSView {
-    static let headerHeight: CGFloat = CormacDesign.Size.entryHeaderHeight
-    static let cardInset: CGFloat = CormacDesign.Margin.EntryCard.cardInset
+    static var headerHeight: CGFloat { CormacDesign.Size.entryHeaderHeight }
+    static var cardInset: CGFloat { CormacDesign.Margin.EntryCard.cardInset }
 
     private let entryID: WorkspaceEntry.ID
     private let cardDecorationView = CormacEntryCardBackgroundView()
@@ -147,6 +147,17 @@ final class EntryContainerView: NSView {
     func viewportDidChange() {
         contentContainer.needsDisplay = true
         splitTreeView.needsLayout = true
+    }
+
+    func applyTheme() {
+        contentContainer.layer?.backgroundColor = CormacDesign.Color.cardBackground.cgColor
+        cardDecorationView.applyTheme()
+        borderOverlayView.applyTheme()
+        headerModel.themeRevision += 1
+        splitTreeView.needsDisplay = true
+        splitTreeView.needsLayout = true
+        vimHelpOverlay.applyTheme()
+        needsLayout = true
     }
 
     override func hitTest(_ point: NSPoint) -> NSView? {

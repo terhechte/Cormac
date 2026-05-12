@@ -20,6 +20,12 @@ public final class CormacComposerSurface: NSView {
     public required init?(coder: NSCoder) {
         fatalError("init(coder:) has not been implemented")
     }
+
+    public func applyTheme() {
+        layer?.cornerRadius = CormacDesign.CornerRadius.composer
+        layer?.borderColor = CormacDesign.Color.composerBorder.cgColor
+        layer?.backgroundColor = CormacDesign.Color.composerBackground.cgColor
+    }
 }
 
 @MainActor
@@ -75,6 +81,13 @@ public final class CormacHelpOverlay: NSView {
 
     public required init?(coder: NSCoder) {
         fatalError("init(coder:) has not been implemented")
+    }
+
+    public func applyTheme() {
+        layer?.backgroundColor = CormacDesign.Color.helpBackground.cgColor
+        layer?.cornerRadius = CormacDesign.CornerRadius.overlay
+        layer?.borderColor = CormacDesign.Color.elevatedBorder.cgColor
+        needsLayout = true
     }
 
     public override func layout() {
@@ -141,6 +154,11 @@ public final class CormacKeyRecorderField: NSView {
 
     public required init?(coder: NSCoder) {
         fatalError("init(coder:) has not been implemented")
+    }
+
+    public func applyTheme(recording: Bool) {
+        layer?.cornerRadius = CormacDesign.CornerRadius.control
+        setRecording(recording)
     }
 
     public func setRecording(_ recording: Bool) {

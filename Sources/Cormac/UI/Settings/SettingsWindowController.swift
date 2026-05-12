@@ -1,6 +1,7 @@
 import AppKit
 import CormacACP
 import CormacAI
+import CormacDesignSystem
 
 /// Singleton settings window driven by an `NSToolbar`. Opens / focuses on `⌘,`;
 /// closing the window keeps the controller alive so the next open is
@@ -16,6 +17,7 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
         case agentAlerts
         case agents
         case shortcuts
+        case theming
 
         var label: String {
             switch self {
@@ -25,6 +27,7 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
             case .agentAlerts: return "Agent Alerts"
             case .agents: return "Coding Agents"
             case .shortcuts: return "Shortcuts"
+            case .theming: return "Theming"
             }
         }
 
@@ -36,6 +39,7 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
             case .agentAlerts: return "bell.badge"
             case .agents: return "sparkles.rectangle.stack"
             case .shortcuts: return "keyboard"
+            case .theming: return "paintpalette"
             }
         }
     }
@@ -48,12 +52,13 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
     private var agentAlertsVC: AgentAlertsSettingsViewController?
     private var agentsVC: ACPClientsSettingsViewController?
     private var shortcutsVC: ShortcutsSettingsViewController?
+    private var themingVC: ThemingSettingsViewController?
     private var currentVC: NSViewController?
     private var currentTab: Tab = .general
     private var pendingAIMessage: String?
 
     init() {
-        let contentRect = NSRect(x: 0, y: 0, width: 640, height: 500)
+        let contentRect = NSRect(x: 0, y: 0, width: 720, height: 560)
         let window = NSWindow(
             contentRect: contentRect,
             styleMask: [.titled, .closable],
@@ -151,6 +156,9 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
         case .shortcuts:
             if shortcutsVC == nil { shortcutsVC = ShortcutsSettingsViewController() }
             vc = shortcutsVC!
+        case .theming:
+            if themingVC == nil { themingVC = ThemingSettingsViewController() }
+            vc = themingVC!
         }
 
         vc.view.frame = contentView.bounds

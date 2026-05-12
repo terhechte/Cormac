@@ -1,0 +1,503 @@
+import AppKit
+import Foundation
+
+public enum CormacThemeTokenKind: String, CaseIterable, Codable, Sendable {
+    case color
+    case number
+}
+
+public enum CormacThemeTokenGroup: String, CaseIterable, Codable, Sendable {
+    case colors = "Colors"
+    case baseRadii = "Base Radii"
+    case cornerRadii = "Corner Radii"
+    case spacing = "Spacing"
+    case typography = "Typography"
+    case padding = "Padding"
+    case margins = "Margins"
+    case sizes = "Sizes"
+    case agentAttention = "Agent Attention"
+}
+
+public struct CormacThemeToken: Identifiable, Hashable, Sendable {
+    public let id: String
+    public let label: String
+    public let group: CormacThemeTokenGroup
+    public let kind: CormacThemeTokenKind
+    public let defaultColorHex: String?
+    public let defaultNumber: Double?
+    public let minValue: Double?
+    public let maxValue: Double?
+    public let step: Double?
+    public let unit: String?
+
+    public init(
+        id: String,
+        label: String,
+        group: CormacThemeTokenGroup,
+        defaultColor: NSColor
+    ) {
+        self.id = id
+        self.label = label
+        self.group = group
+        self.kind = .color
+        self.defaultColorHex = defaultColor.cormacHexString
+        self.defaultNumber = nil
+        self.minValue = nil
+        self.maxValue = nil
+        self.step = nil
+        self.unit = nil
+    }
+
+    public init(
+        id: String,
+        label: String,
+        group: CormacThemeTokenGroup,
+        defaultNumber: Double,
+        minValue: Double = 0,
+        maxValue: Double = 240,
+        step: Double = 1,
+        unit: String = "pt"
+    ) {
+        self.id = id
+        self.label = label
+        self.group = group
+        self.kind = .number
+        self.defaultColorHex = nil
+        self.defaultNumber = defaultNumber
+        self.minValue = minValue
+        self.maxValue = maxValue
+        self.step = step
+        self.unit = unit
+    }
+}
+
+public struct CormacTheme: Codable, Equatable, Sendable {
+    public var colors: [String: String]
+    public var numbers: [String: Double]
+
+    public init(colors: [String: String] = [:], numbers: [String: Double] = [:]) {
+        self.colors = colors
+        self.numbers = numbers
+    }
+}
+
+public final class CormacThemeManager: @unchecked Sendable {
+    public nonisolated static let didChange = Notification.Name("CormacThemeManager.didChange")
+    public static let shared = CormacThemeManager()
+
+    private let defaults: UserDefaults
+    private let defaultsKey = "Cormac.design.theme"
+    private let lock = NSRecursiveLock()
+    private var storedTheme: CormacTheme
+
+    public init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+        if let data = defaults.data(forKey: defaultsKey),
+           let decoded = try? JSONDecoder().decode(CormacTheme.self, from: data) {
+            storedTheme = decoded
+        } else {
+            storedTheme = CormacTheme()
+        }
+    }
+
+    public var theme: CormacTheme {
+        get {
+            lock.lock()
+            defer { lock.unlock() }
+            return storedTheme
+        }
+        set {
+            save(newValue)
+        }
+    }
+
+    public var hasOverrides: Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return !storedTheme.colors.isEmpty || !storedTheme.numbers.isEmpty
+    }
+
+    public func color(id: String, default defaultColor: NSColor) -> NSColor {
+        lock.lock()
+        let override = storedTheme.colors[id]
+        lock.unlock()
+
+        guard let override, let color = NSColor(cormacHex: override) else {
+            return defaultColor
+        }
+        return color
+    }
+
+    public func colorHex(id: String, default defaultColor: NSColor) -> String {
+        lock.lock()
+        let override = storedTheme.colors[id]
+        lock.unlock()
+        return override ?? defaultColor.cormacHexString
+    }
+
+    public func number(id: String, default defaultNumber: CGFloat) -> CGFloat {
+        lock.lock()
+        let override = storedTheme.numbers[id]
+        lock.unlock()
+        if let override {
+            return CGFloat(override)
+        }
+        return defaultNumber
+    }
+
+    public func numberValue(id: String, default defaultNumber: Double) -> Double {
+        lock.lock()
+        let override = storedTheme.numbers[id]
+        lock.unlock()
+        return override ?? defaultNumber
+    }
+
+    public func setColor(id: String, hex: String) {
+        let normalized = NSColor(cormacHex: hex)?.cormacHexString ?? hex
+        lock.lock()
+        var next = storedTheme
+        next.colors[id] = normalized
+        lock.unlock()
+        save(next)
+    }
+
+    public func setNumber(id: String, value: Double) {
+        lock.lock()
+        var next = storedTheme
+        next.numbers[id] = value
+        lock.unlock()
+        save(next)
+    }
+
+    public func resetToken(id: String) {
+        lock.lock()
+        var next = storedTheme
+        next.colors.removeValue(forKey: id)
+        next.numbers.removeValue(forKey: id)
+        lock.unlock()
+        save(next)
+    }
+
+    public func resetAll() {
+        save(CormacTheme())
+    }
+
+    private func save(_ next: CormacTheme) {
+        lock.lock()
+        storedTheme = next
+        let data = try? JSONEncoder().encode(next)
+        if let data {
+            defaults.set(data, forKey: defaultsKey)
+        } else {
+            defaults.removeObject(forKey: defaultsKey)
+        }
+        lock.unlock()
+
+        let post = {
+            NotificationCenter.default.post(name: Self.didChange, object: self)
+        }
+        if Thread.isMainThread {
+            post()
+        } else {
+            DispatchQueue.main.async {
+                post()
+            }
+        }
+    }
+}
+
+public extension NSColor {
+    convenience init?(cormacHex: String) {
+        let trimmed = cormacHex.trimmingCharacters(in: .whitespacesAndNewlines)
+        let raw = trimmed.hasPrefix("#") ? String(trimmed.dropFirst()) : trimmed
+        guard raw.count == 6 || raw.count == 8,
+              let value = UInt64(raw, radix: 16) else {
+            return nil
+        }
+
+        let red: CGFloat
+        let green: CGFloat
+        let blue: CGFloat
+        let alpha: CGFloat
+        if raw.count == 8 {
+            red = CGFloat((value & 0xFF00_0000) >> 24) / 255
+            green = CGFloat((value & 0x00FF_0000) >> 16) / 255
+            blue = CGFloat((value & 0x0000_FF00) >> 8) / 255
+            alpha = CGFloat(value & 0x0000_00FF) / 255
+        } else {
+            red = CGFloat((value & 0xFF0000) >> 16) / 255
+            green = CGFloat((value & 0x00FF00) >> 8) / 255
+            blue = CGFloat(value & 0x0000FF) / 255
+            alpha = 1
+        }
+
+        self.init(srgbRed: red, green: green, blue: blue, alpha: alpha)
+    }
+
+    var cormacHexString: String {
+        let color = usingColorSpace(.sRGB) ?? usingColorSpace(.deviceRGB) ?? self
+        let red = Int((color.redComponent * 255).rounded())
+        let green = Int((color.greenComponent * 255).rounded())
+        let blue = Int((color.blueComponent * 255).rounded())
+        let alpha = Int((color.alphaComponent * 255).rounded())
+        if alpha < 255 {
+            return String(format: "#%02X%02X%02X%02X", red, green, blue, alpha)
+        }
+        return String(format: "#%02X%02X%02X", red, green, blue)
+    }
+}
+
+public enum CormacThemeDefaults {
+    public enum Color {
+        public static let appBackground = NSColor(calibratedWhite: 0.07, alpha: 1.0)
+        public static let stripBackground = NSColor(calibratedWhite: 0.08, alpha: 1.0)
+        public static let cardBackground = NSColor.black
+        public static let inactiveCardHeaderBackground = NSColor(calibratedRed: 0x15 / 255, green: 0x15 / 255, blue: 0x15 / 255, alpha: 1.0)
+        public static let activeCardHeaderBackground = NSColor(calibratedRed: 0x20 / 255, green: 0x20 / 255, blue: 0x20 / 255, alpha: 1.0)
+        public static let inactiveCardHeaderText = NSColor(calibratedRed: 0xAB / 255, green: 0xAB / 255, blue: 0xAB / 255, alpha: 1.0)
+        public static let activeCardHeaderText = NSColor.white
+        public static let toolbarBackground = NSColor.windowBackgroundColor.withAlphaComponent(0.6)
+        public static let floatingChromeBackground = NSColor.windowBackgroundColor.withAlphaComponent(0.72)
+        public static let sidebarBorder = NSColor.separatorColor.withAlphaComponent(0.28)
+        public static let sidebarIcon = NSColor.secondaryLabelColor
+        public static let sidebarFolderIcon = NSColor.systemBlue
+        public static let sidebarSecondaryText = NSColor.secondaryLabelColor
+        public static let sidebarControlInactive = NSColor.secondaryLabelColor
+        public static let sidebarControlActive = NSColor.controlAccentColor
+        public static let statusBarBorder = NSColor.separatorColor.withAlphaComponent(0.28)
+        public static let statusBarText = NSColor.secondaryLabelColor
+        public static let overlayScrim = NSColor.black.withAlphaComponent(0.35)
+        public static let activeBorder = NSColor(calibratedRed: 0x97 / 255, green: 0x97 / 255, blue: 0x97 / 255, alpha: 1.0)
+        public static let inactiveBorder = NSColor.clear
+        public static let elevatedBorder = NSColor.separatorColor.withAlphaComponent(0.65)
+        public static let helpBackground = NSColor(calibratedWhite: 0.04, alpha: 0.92)
+        public static let diffFileBackground = NSColor(calibratedWhite: 0.12, alpha: 1)
+        public static let diffFileHeaderBackground = NSColor(calibratedWhite: 0.16, alpha: 1)
+        public static let diffHunkHeaderBackground = NSColor.systemBlue.withAlphaComponent(0.16)
+        public static let diffContextLineBackground = NSColor(calibratedWhite: 0.10, alpha: 1)
+        public static let diffAddedLineBackground = NSColor.systemGreen.withAlphaComponent(0.16)
+        public static let diffAddedLineForeground = NSColor(calibratedRed: 0.70, green: 0.95, blue: 0.76, alpha: 1)
+        public static let diffRemovedLineBackground = NSColor.systemRed.withAlphaComponent(0.17)
+        public static let diffRemovedLineForeground = NSColor(calibratedRed: 1.0, green: 0.72, blue: 0.70, alpha: 1)
+        public static let diffLineNumberBackground = NSColor.black.withAlphaComponent(0.18)
+        public static let diffCommentIndicator = NSColor.systemYellow.withAlphaComponent(0.8)
+        public static let splitDividerBackground = NSColor(calibratedWhite: 0.42, alpha: 0.9)
+        public static let quickTerminalBorder = NSColor.separatorColor.withAlphaComponent(0.35)
+        public static let minimapTileBackground = NSColor(calibratedWhite: 0.18, alpha: 0.94)
+        public static let minimapTileBorder = NSColor.white.withAlphaComponent(0.18)
+        public static let minimapLetterPillBackground = NSColor.black.withAlphaComponent(0.86)
+        public static let minimapInternalDivider = NSColor.white.withAlphaComponent(0.18)
+        public static let minimapPaneIdleText = NSColor.white.withAlphaComponent(0.62)
+        public static let pendingBorder = NSColor.systemCyan
+        public static let agentAttentionBorder = NSColor(calibratedRed: 0.28, green: 0.64, blue: 1.0, alpha: 1.0)
+        public static let agentAttentionIcon = NSColor(calibratedRed: 0.62, green: 0.84, blue: 1.0, alpha: 1.0)
+        public static let runningIndicator = NSColor.systemGreen
+        public static let vimModeAccent = NSColor.systemYellow
+        public static let composerBorder = NSColor.separatorColor.withAlphaComponent(0.65)
+        public static let composerBackground = NSColor.windowBackgroundColor.withAlphaComponent(0.92)
+        public static let composerPromptBackground = NSColor.textBackgroundColor.withAlphaComponent(0.28)
+        public static let composerPromptBorder = NSColor.separatorColor.withAlphaComponent(0.5)
+        public static let composerResponseBackground = NSColor.controlBackgroundColor.withAlphaComponent(0.78)
+        public static let keyRecorderRecordingBackground = NSColor.selectedControlColor.withAlphaComponent(0.3)
+        public static let keyRecorderIdleBackground = NSColor.textBackgroundColor.withAlphaComponent(0.5)
+    }
+}
+
+public extension CormacThemeManager {
+    static var tokens: [CormacThemeToken] {
+        colorTokens + numberTokens
+    }
+
+    private static var colorTokens: [CormacThemeToken] {
+        [
+            .init(id: "color.appBackground", label: "App Background", group: .colors, defaultColor: CormacThemeDefaults.Color.appBackground),
+            .init(id: "color.stripBackground", label: "Strip Background", group: .colors, defaultColor: CormacThemeDefaults.Color.stripBackground),
+            .init(id: "color.cardBackground", label: "Card Background", group: .colors, defaultColor: CormacThemeDefaults.Color.cardBackground),
+            .init(id: "color.inactiveCardHeaderBackground", label: "Inactive Card Header Background", group: .colors, defaultColor: CormacThemeDefaults.Color.inactiveCardHeaderBackground),
+            .init(id: "color.activeCardHeaderBackground", label: "Active Card Header Background", group: .colors, defaultColor: CormacThemeDefaults.Color.activeCardHeaderBackground),
+            .init(id: "color.inactiveCardHeaderText", label: "Inactive Card Header Text", group: .colors, defaultColor: CormacThemeDefaults.Color.inactiveCardHeaderText),
+            .init(id: "color.activeCardHeaderText", label: "Active Card Header Text", group: .colors, defaultColor: CormacThemeDefaults.Color.activeCardHeaderText),
+            .init(id: "color.toolbarBackground", label: "Toolbar Background", group: .colors, defaultColor: CormacThemeDefaults.Color.toolbarBackground),
+            .init(id: "color.floatingChromeBackground", label: "Floating Chrome Background", group: .colors, defaultColor: CormacThemeDefaults.Color.floatingChromeBackground),
+            .init(id: "color.sidebarBorder", label: "Sidebar Border", group: .colors, defaultColor: CormacThemeDefaults.Color.sidebarBorder),
+            .init(id: "color.sidebarIcon", label: "Sidebar Icon", group: .colors, defaultColor: CormacThemeDefaults.Color.sidebarIcon),
+            .init(id: "color.sidebarFolderIcon", label: "Sidebar Folder Icon", group: .colors, defaultColor: CormacThemeDefaults.Color.sidebarFolderIcon),
+            .init(id: "color.sidebarSecondaryText", label: "Sidebar Secondary Text", group: .colors, defaultColor: CormacThemeDefaults.Color.sidebarSecondaryText),
+            .init(id: "color.sidebarControlInactive", label: "Sidebar Control Inactive", group: .colors, defaultColor: CormacThemeDefaults.Color.sidebarControlInactive),
+            .init(id: "color.sidebarControlActive", label: "Sidebar Control Active", group: .colors, defaultColor: CormacThemeDefaults.Color.sidebarControlActive),
+            .init(id: "color.statusBarBorder", label: "Status Bar Border", group: .colors, defaultColor: CormacThemeDefaults.Color.statusBarBorder),
+            .init(id: "color.statusBarText", label: "Status Bar Text", group: .colors, defaultColor: CormacThemeDefaults.Color.statusBarText),
+            .init(id: "color.overlayScrim", label: "Overlay Scrim", group: .colors, defaultColor: CormacThemeDefaults.Color.overlayScrim),
+            .init(id: "color.activeBorder", label: "Active Border", group: .colors, defaultColor: CormacThemeDefaults.Color.activeBorder),
+            .init(id: "color.inactiveBorder", label: "Inactive Border", group: .colors, defaultColor: CormacThemeDefaults.Color.inactiveBorder),
+            .init(id: "color.elevatedBorder", label: "Elevated Border", group: .colors, defaultColor: CormacThemeDefaults.Color.elevatedBorder),
+            .init(id: "color.helpBackground", label: "Help Background", group: .colors, defaultColor: CormacThemeDefaults.Color.helpBackground),
+            .init(id: "color.diffFileBackground", label: "Diff File Background", group: .colors, defaultColor: CormacThemeDefaults.Color.diffFileBackground),
+            .init(id: "color.diffFileHeaderBackground", label: "Diff File Header Background", group: .colors, defaultColor: CormacThemeDefaults.Color.diffFileHeaderBackground),
+            .init(id: "color.diffHunkHeaderBackground", label: "Diff Hunk Header Background", group: .colors, defaultColor: CormacThemeDefaults.Color.diffHunkHeaderBackground),
+            .init(id: "color.diffContextLineBackground", label: "Diff Context Line Background", group: .colors, defaultColor: CormacThemeDefaults.Color.diffContextLineBackground),
+            .init(id: "color.diffAddedLineBackground", label: "Diff Added Line Background", group: .colors, defaultColor: CormacThemeDefaults.Color.diffAddedLineBackground),
+            .init(id: "color.diffAddedLineForeground", label: "Diff Added Line Foreground", group: .colors, defaultColor: CormacThemeDefaults.Color.diffAddedLineForeground),
+            .init(id: "color.diffRemovedLineBackground", label: "Diff Removed Line Background", group: .colors, defaultColor: CormacThemeDefaults.Color.diffRemovedLineBackground),
+            .init(id: "color.diffRemovedLineForeground", label: "Diff Removed Line Foreground", group: .colors, defaultColor: CormacThemeDefaults.Color.diffRemovedLineForeground),
+            .init(id: "color.diffLineNumberBackground", label: "Diff Line Number Background", group: .colors, defaultColor: CormacThemeDefaults.Color.diffLineNumberBackground),
+            .init(id: "color.diffCommentIndicator", label: "Diff Comment Indicator", group: .colors, defaultColor: CormacThemeDefaults.Color.diffCommentIndicator),
+            .init(id: "color.splitDividerBackground", label: "Split Divider Background", group: .colors, defaultColor: CormacThemeDefaults.Color.splitDividerBackground),
+            .init(id: "color.quickTerminalBorder", label: "Quick Terminal Border", group: .colors, defaultColor: CormacThemeDefaults.Color.quickTerminalBorder),
+            .init(id: "color.minimapTileBackground", label: "Minimap Tile Background", group: .colors, defaultColor: CormacThemeDefaults.Color.minimapTileBackground),
+            .init(id: "color.minimapTileBorder", label: "Minimap Tile Border", group: .colors, defaultColor: CormacThemeDefaults.Color.minimapTileBorder),
+            .init(id: "color.minimapLetterPillBackground", label: "Minimap Letter Pill Background", group: .colors, defaultColor: CormacThemeDefaults.Color.minimapLetterPillBackground),
+            .init(id: "color.minimapInternalDivider", label: "Minimap Internal Divider", group: .colors, defaultColor: CormacThemeDefaults.Color.minimapInternalDivider),
+            .init(id: "color.minimapPaneIdleText", label: "Minimap Pane Idle Text", group: .colors, defaultColor: CormacThemeDefaults.Color.minimapPaneIdleText),
+            .init(id: "color.pendingBorder", label: "Pending Border", group: .colors, defaultColor: CormacThemeDefaults.Color.pendingBorder),
+            .init(id: "color.agentAttentionBorder", label: "Agent Attention Border", group: .colors, defaultColor: CormacThemeDefaults.Color.agentAttentionBorder),
+            .init(id: "color.agentAttentionIcon", label: "Agent Attention Icon", group: .colors, defaultColor: CormacThemeDefaults.Color.agentAttentionIcon),
+            .init(id: "color.runningIndicator", label: "Running Indicator", group: .colors, defaultColor: CormacThemeDefaults.Color.runningIndicator),
+            .init(id: "color.vimModeAccent", label: "Vim Mode Accent", group: .colors, defaultColor: CormacThemeDefaults.Color.vimModeAccent),
+            .init(id: "color.composerBorder", label: "Composer Border", group: .colors, defaultColor: CormacThemeDefaults.Color.composerBorder),
+            .init(id: "color.composerBackground", label: "Composer Background", group: .colors, defaultColor: CormacThemeDefaults.Color.composerBackground),
+            .init(id: "color.composerPromptBackground", label: "Composer Prompt Background", group: .colors, defaultColor: CormacThemeDefaults.Color.composerPromptBackground),
+            .init(id: "color.composerPromptBorder", label: "Composer Prompt Border", group: .colors, defaultColor: CormacThemeDefaults.Color.composerPromptBorder),
+            .init(id: "color.composerResponseBackground", label: "Composer Response Background", group: .colors, defaultColor: CormacThemeDefaults.Color.composerResponseBackground),
+            .init(id: "color.keyRecorderRecordingBackground", label: "Key Recorder Recording Background", group: .colors, defaultColor: CormacThemeDefaults.Color.keyRecorderRecordingBackground),
+            .init(id: "color.keyRecorderIdleBackground", label: "Key Recorder Idle Background", group: .colors, defaultColor: CormacThemeDefaults.Color.keyRecorderIdleBackground),
+        ]
+    }
+
+    private static var numberTokens: [CormacThemeToken] {
+        [
+            .init(id: "radius.control", label: "Control", group: .baseRadii, defaultNumber: 5, maxValue: 48),
+            .init(id: "radius.small", label: "Small", group: .baseRadii, defaultNumber: 6, maxValue: 48),
+            .init(id: "radius.medium", label: "Medium", group: .baseRadii, defaultNumber: 10, maxValue: 64),
+            .init(id: "radius.overlay", label: "Overlay", group: .baseRadii, defaultNumber: 12, maxValue: 80),
+            .init(id: "radius.composer", label: "Composer", group: .baseRadii, defaultNumber: 18, maxValue: 96),
+            .init(id: "radius.pill", label: "Pill", group: .baseRadii, defaultNumber: 9, maxValue: 80),
+            .init(id: "radius.tile", label: "Tile", group: .baseRadii, defaultNumber: 7, maxValue: 48),
+            .init(id: "radius.bubble", label: "Bubble", group: .baseRadii, defaultNumber: 14, maxValue: 96),
+            .init(id: "radius.largeBubble", label: "Large Bubble", group: .baseRadii, defaultNumber: 22, maxValue: 120),
+
+            .init(id: "cornerRadius.control", label: "Control", group: .cornerRadii, defaultNumber: 5, maxValue: 48),
+            .init(id: "cornerRadius.card", label: "Card", group: .cornerRadii, defaultNumber: 6, maxValue: 48),
+            .init(id: "cornerRadius.cardHeader", label: "Card Header", group: .cornerRadii, defaultNumber: 6, maxValue: 48),
+            .init(id: "cornerRadius.workspaceTab", label: "Workspace Tab", group: .cornerRadii, defaultNumber: 6, maxValue: 48),
+            .init(id: "cornerRadius.sidebarRow", label: "Sidebar Row", group: .cornerRadii, defaultNumber: 6, maxValue: 48),
+            .init(id: "cornerRadius.statusPill", label: "Status Pill", group: .cornerRadii, defaultNumber: 10, maxValue: 64),
+            .init(id: "cornerRadius.overlay", label: "Overlay", group: .cornerRadii, defaultNumber: 12, maxValue: 80),
+            .init(id: "cornerRadius.composer", label: "Composer", group: .cornerRadii, defaultNumber: 18, maxValue: 96),
+            .init(id: "cornerRadius.pill", label: "Pill", group: .cornerRadii, defaultNumber: 9, maxValue: 80),
+            .init(id: "cornerRadius.tile", label: "Tile", group: .cornerRadii, defaultNumber: 7, maxValue: 48),
+            .init(id: "cornerRadius.bubble", label: "Bubble", group: .cornerRadii, defaultNumber: 14, maxValue: 96),
+            .init(id: "cornerRadius.largeBubble", label: "Large Bubble", group: .cornerRadii, defaultNumber: 22, maxValue: 120),
+
+            .init(id: "spacing.xsmall", label: "Extra Small", group: .spacing, defaultNumber: 4, maxValue: 64),
+            .init(id: "spacing.small", label: "Small", group: .spacing, defaultNumber: 6, maxValue: 64),
+            .init(id: "spacing.medium", label: "Medium", group: .spacing, defaultNumber: 8, maxValue: 80),
+            .init(id: "spacing.large", label: "Large", group: .spacing, defaultNumber: 10, maxValue: 96),
+            .init(id: "spacing.xlarge", label: "Extra Large", group: .spacing, defaultNumber: 12, maxValue: 120),
+            .init(id: "spacing.panelInset", label: "Panel Inset", group: .spacing, defaultNumber: 16, maxValue: 160),
+            .init(id: "spacing.settingsInset", label: "Settings Inset", group: .spacing, defaultNumber: 24, maxValue: 200),
+
+            .init(id: "typography.largeTitle", label: "Large Title", group: .typography, defaultNumber: 24, minValue: 8, maxValue: 48, step: 0.5),
+            .init(id: "typography.title", label: "Title", group: .typography, defaultNumber: 15, minValue: 8, maxValue: 36, step: 0.5),
+            .init(id: "typography.titleSmall", label: "Small Title", group: .typography, defaultNumber: 14, minValue: 8, maxValue: 32, step: 0.5),
+            .init(id: "typography.body", label: "Body", group: .typography, defaultNumber: 13, minValue: 8, maxValue: 28, step: 0.5),
+            .init(id: "typography.caption", label: "Caption", group: .typography, defaultNumber: 12, minValue: 8, maxValue: 24, step: 0.5),
+            .init(id: "typography.captionSmall", label: "Small Caption", group: .typography, defaultNumber: 11, minValue: 8, maxValue: 22, step: 0.5),
+            .init(id: "typography.monospaceCaption", label: "Monospace Caption", group: .typography, defaultNumber: 10, minValue: 8, maxValue: 24, step: 0.5),
+            .init(id: "typography.monospaceSmall", label: "Monospace Small", group: .typography, defaultNumber: 11, minValue: 8, maxValue: 24, step: 0.5),
+            .init(id: "typography.monospaceBody", label: "Monospace Body", group: .typography, defaultNumber: 12, minValue: 8, maxValue: 28, step: 0.5),
+
+            .init(id: "padding.cardHeader.horizontal", label: "Card Header Horizontal", group: .padding, defaultNumber: 10, maxValue: 120),
+            .init(id: "padding.cardHeader.itemSpacing", label: "Card Header Item Spacing", group: .padding, defaultNumber: 6, maxValue: 80),
+            .init(id: "padding.cardHeader.compactItemSpacing", label: "Card Header Compact Item Spacing", group: .padding, defaultNumber: 4, maxValue: 80),
+            .init(id: "padding.cardHeader.badgeHorizontal", label: "Card Header Badge Horizontal", group: .padding, defaultNumber: 4, maxValue: 80),
+            .init(id: "padding.sidebar.controlHorizontal", label: "Sidebar Control Horizontal", group: .padding, defaultNumber: 8, maxValue: 120),
+            .init(id: "padding.sidebar.controlTop", label: "Sidebar Control Top", group: .padding, defaultNumber: 8, maxValue: 120),
+            .init(id: "padding.sidebar.controlGap", label: "Sidebar Control Gap", group: .padding, defaultNumber: 8, maxValue: 120),
+            .init(id: "padding.sidebar.searchLeading", label: "Sidebar Search Leading", group: .padding, defaultNumber: 10, maxValue: 160),
+            .init(id: "padding.sidebar.searchBottom", label: "Sidebar Search Bottom", group: .padding, defaultNumber: 10, maxValue: 160),
+            .init(id: "padding.sidebar.emptyHorizontal", label: "Sidebar Empty Horizontal", group: .padding, defaultNumber: 18, maxValue: 180),
+            .init(id: "padding.sidebar.notesPlaceholderHorizontal", label: "Sidebar Notes Placeholder Horizontal", group: .padding, defaultNumber: 24, maxValue: 200),
+            .init(id: "padding.sidebar.fileIconLeading", label: "Sidebar File Icon Leading", group: .padding, defaultNumber: 2, maxValue: 80),
+            .init(id: "padding.sidebar.fileIconGap", label: "Sidebar File Icon Gap", group: .padding, defaultNumber: 4, maxValue: 80),
+            .init(id: "padding.sidebar.fileTrailing", label: "Sidebar File Trailing", group: .padding, defaultNumber: 6, maxValue: 100),
+            .init(id: "padding.sidebar.interactionHorizontal", label: "Sidebar Interaction Horizontal", group: .padding, defaultNumber: 12, maxValue: 160),
+            .init(id: "padding.sidebar.interactionTop", label: "Sidebar Interaction Top", group: .padding, defaultNumber: 7, maxValue: 80),
+            .init(id: "padding.sidebar.interactionSubtitleGap", label: "Sidebar Interaction Subtitle Gap", group: .padding, defaultNumber: 2, maxValue: 64),
+            .init(id: "padding.statusBar.horizontal", label: "Status Bar Horizontal", group: .padding, defaultNumber: 12, maxValue: 160),
+            .init(id: "padding.statusBar.pathToGitGap", label: "Status Bar Path To Git Gap", group: .padding, defaultNumber: 16, maxValue: 180),
+            .init(id: "padding.statusBar.gitItemGap", label: "Status Bar Git Item Gap", group: .padding, defaultNumber: 12, maxValue: 160),
+            .init(id: "padding.statusPill.leading", label: "Status Pill Leading", group: .padding, defaultNumber: 8, maxValue: 120),
+            .init(id: "padding.statusPill.itemGap", label: "Status Pill Item Gap", group: .padding, defaultNumber: 8, maxValue: 120),
+            .init(id: "padding.statusPill.trailing", label: "Status Pill Trailing", group: .padding, defaultNumber: 10, maxValue: 120),
+            .init(id: "padding.workspaceTab.contentTop", label: "Workspace Tab Content Top", group: .padding, defaultNumber: 2, maxValue: 80),
+            .init(id: "padding.workspaceTab.contentLeft", label: "Workspace Tab Content Left", group: .padding, defaultNumber: 10, maxValue: 120),
+            .init(id: "padding.workspaceTab.contentBottom", label: "Workspace Tab Content Bottom", group: .padding, defaultNumber: 2, maxValue: 80),
+            .init(id: "padding.workspaceTab.contentRight", label: "Workspace Tab Content Right", group: .padding, defaultNumber: 6, maxValue: 120),
+            .init(id: "padding.workspaceTab.itemSpacing", label: "Workspace Tab Item Spacing", group: .padding, defaultNumber: 6, maxValue: 80),
+            .init(id: "padding.overlay.helpContent", label: "Overlay Help Content", group: .padding, defaultNumber: 12, maxValue: 160),
+            .init(id: "padding.overlay.keyRecorderHorizontal", label: "Overlay Key Recorder Horizontal", group: .padding, defaultNumber: 6, maxValue: 120),
+            .init(id: "padding.previewCatalog.content", label: "Preview Catalog Content", group: .padding, defaultNumber: 24, maxValue: 200),
+            .init(id: "padding.previewCatalog.rowSampleHorizontal", label: "Preview Catalog Row Sample Horizontal", group: .padding, defaultNumber: 14, maxValue: 160),
+
+            .init(id: "margin.windowChrome.leadingToolbarOffset", label: "Window Leading Toolbar Offset", group: .margins, defaultNumber: 72, maxValue: 260),
+            .init(id: "margin.windowChrome.trailingToolbarButton", label: "Window Trailing Toolbar Button", group: .margins, defaultNumber: 12, maxValue: 160),
+            .init(id: "margin.windowChrome.toolbarButtonTop", label: "Window Toolbar Button Top", group: .margins, defaultNumber: 7, maxValue: 100),
+            .init(id: "margin.windowChrome.tabBarTop", label: "Window Tab Bar Top", group: .margins, defaultNumber: 4, maxValue: 100),
+            .init(id: "margin.windowChrome.tabBarHeight", label: "Window Tab Bar Height", group: .margins, defaultNumber: 34, maxValue: 120),
+            .init(id: "margin.windowChrome.tabBarHorizontalGap", label: "Window Tab Bar Horizontal Gap", group: .margins, defaultNumber: 8, maxValue: 120),
+            .init(id: "margin.windowChrome.sidebarTop", label: "Window Sidebar Top", group: .margins, defaultNumber: 6, maxValue: 120),
+            .init(id: "margin.windowChrome.indexingTrailing", label: "Window Indexing Trailing", group: .margins, defaultNumber: 12, maxValue: 200),
+            .init(id: "margin.windowChrome.indexingBottom", label: "Window Indexing Bottom", group: .margins, defaultNumber: 10, maxValue: 200),
+            .init(id: "margin.sidebar.modeToListGap", label: "Sidebar Mode To List Gap", group: .margins, defaultNumber: 8, maxValue: 120),
+            .init(id: "margin.sidebar.searchToControlsGap", label: "Sidebar Search To Controls Gap", group: .margins, defaultNumber: 8, maxValue: 120),
+            .init(id: "margin.sidebar.interactionBottom", label: "Sidebar Interaction Bottom", group: .margins, defaultNumber: 8, maxValue: 120),
+            .init(id: "margin.entryCard.cardInset", label: "Entry Card Inset", group: .margins, defaultNumber: 6, maxValue: 120),
+            .init(id: "margin.entryCard.helpHorizontal", label: "Entry Card Help Horizontal", group: .margins, defaultNumber: 12, maxValue: 160),
+            .init(id: "margin.entryCard.helpBottom", label: "Entry Card Help Bottom", group: .margins, defaultNumber: 12, maxValue: 160),
+            .init(id: "margin.previewCatalog.sectionGap", label: "Preview Catalog Section Gap", group: .margins, defaultNumber: 24, maxValue: 200),
+            .init(id: "margin.previewCatalog.rowGap", label: "Preview Catalog Row Gap", group: .margins, defaultNumber: 12, maxValue: 160),
+
+            .init(id: "size.headerButton.width", label: "Header Button Width", group: .sizes, defaultNumber: 18, maxValue: 100),
+            .init(id: "size.headerButton.height", label: "Header Button Height", group: .sizes, defaultNumber: 18, maxValue: 100),
+            .init(id: "size.toolbarButtonWidth", label: "Toolbar Button Width", group: .sizes, defaultNumber: 24, maxValue: 120),
+            .init(id: "size.toolbarHeight", label: "Toolbar Height", group: .sizes, defaultNumber: 30, maxValue: 120),
+            .init(id: "size.toolbarIconButton.width", label: "Toolbar Icon Button Width", group: .sizes, defaultNumber: 24, maxValue: 120),
+            .init(id: "size.toolbarIconButton.height", label: "Toolbar Icon Button Height", group: .sizes, defaultNumber: 22, maxValue: 120),
+            .init(id: "size.sidebarControlButton.width", label: "Sidebar Control Button Width", group: .sizes, defaultNumber: 22, maxValue: 120),
+            .init(id: "size.sidebarControlButton.height", label: "Sidebar Control Button Height", group: .sizes, defaultNumber: 20, maxValue: 120),
+            .init(id: "size.sidebarModeControlHeight", label: "Sidebar Mode Control Height", group: .sizes, defaultNumber: 22, maxValue: 100),
+            .init(id: "size.sidebarSearchHeight", label: "Sidebar Search Height", group: .sizes, defaultNumber: 26, maxValue: 120),
+            .init(id: "size.sidebarRowHeight", label: "Sidebar Row Height", group: .sizes, defaultNumber: 22, maxValue: 120),
+            .init(id: "size.sidebarInteractionRowHeight", label: "Sidebar Interaction Row Height", group: .sizes, defaultNumber: 50, maxValue: 180),
+            .init(id: "size.sidebarIcon", label: "Sidebar Icon", group: .sizes, defaultNumber: 16, maxValue: 80),
+            .init(id: "size.sidebarTrailingBadgeWidth", label: "Sidebar Trailing Badge Width", group: .sizes, defaultNumber: 18, maxValue: 120),
+            .init(id: "size.sidebarMetaWidth", label: "Sidebar Meta Width", group: .sizes, defaultNumber: 44, maxValue: 200),
+            .init(id: "size.sidebarIndentation", label: "Sidebar Indentation", group: .sizes, defaultNumber: 14, maxValue: 120),
+            .init(id: "size.overlaySearchHeight", label: "Overlay Search Height", group: .sizes, defaultNumber: 32, maxValue: 120),
+            .init(id: "size.statusPillHeight", label: "Status Pill Height", group: .sizes, defaultNumber: 26, maxValue: 120),
+            .init(id: "size.statusPillMinWidth", label: "Status Pill Minimum Width", group: .sizes, defaultNumber: 140, maxValue: 360),
+            .init(id: "size.inlineSpinner", label: "Inline Spinner", group: .sizes, defaultNumber: 14, maxValue: 80),
+            .init(id: "size.statusDot", label: "Status Dot", group: .sizes, defaultNumber: 6, maxValue: 48),
+            .init(id: "size.kindDot", label: "Kind Dot", group: .sizes, defaultNumber: 8, maxValue: 48),
+            .init(id: "size.entryHeaderHeight", label: "Entry Header Height", group: .sizes, defaultNumber: 28, maxValue: 120),
+            .init(id: "size.workspaceTabHeight", label: "Workspace Tab Height", group: .sizes, defaultNumber: 26, maxValue: 120),
+            .init(id: "size.diffFileHeaderHeight", label: "Diff File Header Height", group: .sizes, defaultNumber: 34, maxValue: 140),
+            .init(id: "size.diffHunkHeaderHeight", label: "Diff Hunk Header Height", group: .sizes, defaultNumber: 28, maxValue: 140),
+            .init(id: "size.diffLineHeight", label: "Diff Line Height", group: .sizes, defaultNumber: 24, maxValue: 120),
+            .init(id: "size.splitDividerThickness", label: "Split Divider Thickness", group: .sizes, defaultNumber: 4, maxValue: 48),
+            .init(id: "size.internalDividerThickness", label: "Internal Divider Thickness", group: .sizes, defaultNumber: 1, maxValue: 16, step: 0.5),
+            .init(id: "size.minimapTileWidth", label: "Minimap Tile Width", group: .sizes, defaultNumber: 210, maxValue: 520),
+            .init(id: "size.minimapKindBarHeight", label: "Minimap Kind Bar Height", group: .sizes, defaultNumber: 2, maxValue: 32),
+            .init(id: "size.letterPillHeight", label: "Letter Pill Height", group: .sizes, defaultNumber: 18, maxValue: 100),
+            .init(id: "size.letterPillMinWidth", label: "Letter Pill Minimum Width", group: .sizes, defaultNumber: 22, maxValue: 120),
+
+            .init(id: "agentAttention.workspaceTabIcon.width", label: "Workspace Tab Icon Width", group: .agentAttention, defaultNumber: 13, maxValue: 80),
+            .init(id: "agentAttention.workspaceTabIcon.height", label: "Workspace Tab Icon Height", group: .agentAttention, defaultNumber: 13, maxValue: 80),
+            .init(id: "agentAttention.workspaceTabBorderWidth", label: "Workspace Tab Border Width", group: .agentAttention, defaultNumber: 1, maxValue: 16, step: 0.5),
+            .init(id: "agentAttention.cardBorderWidth", label: "Card Border Width", group: .agentAttention, defaultNumber: 2, maxValue: 24, step: 0.5),
+            .init(id: "agentAttention.paneBorderWidth", label: "Pane Border Width", group: .agentAttention, defaultNumber: 2, maxValue: 24, step: 0.5),
+            .init(id: "agentAttention.minimapWorkspaceBorderWidth", label: "Minimap Workspace Border Width", group: .agentAttention, defaultNumber: 2, maxValue: 24, step: 0.5),
+        ]
+    }
+}

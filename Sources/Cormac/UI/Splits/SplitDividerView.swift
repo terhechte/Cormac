@@ -3,7 +3,7 @@ import CormacDesignSystem
 
 @MainActor
 final class SplitDividerView: NSView {
-    static let thickness: CGFloat = CormacDesign.Size.splitDividerThickness
+    static var thickness: CGFloat { CormacDesign.Size.splitDividerThickness }
 
     let axis: SplitAxis
     var onDrag: ((CGFloat) -> Void)?

@@ -28,7 +28,7 @@ final class MinimapOverlayView: NSView {
     /// Target per-tile width when the workspace has room for everyone.
     /// Tiles shrink below this when there are more cards than fit; they
     /// never grow larger.
-    static let targetTileWidth: CGFloat = CormacDesign.Size.minimapTileWidth
+    static var targetTileWidth: CGFloat { CormacDesign.Size.minimapTileWidth }
     static let tileSpacing: CGFloat = 12
     static let horizontalInset: CGFloat = 16
 

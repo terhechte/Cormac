@@ -25,6 +25,13 @@ final class NoWorkspacesEmptyStateView: NSView {
         fatalError("init(coder:) has not been implemented")
     }
 
+    func applyTheme() {
+        layer?.backgroundColor = CormacDesign.Color.appBackground.cgColor
+        titleLabel.applyCormacLabelStyle(.largeTitle)
+        subtitleLabel.applyCormacLabelStyle(.body, color: .secondaryLabelColor)
+        recentHeader.applyCormacLabelStyle(.captionMedium, color: .tertiaryLabelColor)
+    }
+
     private func setupViews() {
         rootStack.orientation = .vertical
         rootStack.alignment = .centerX

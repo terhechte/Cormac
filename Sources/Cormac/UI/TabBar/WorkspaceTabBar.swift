@@ -120,6 +120,14 @@ final class WorkspaceTabBarView: NSView {
         newCardButton.isEnabled = !items.isEmpty
     }
 
+    func applyTheme() {
+        layer?.backgroundColor = CormacDesign.Color.floatingChromeBackground.cgColor
+        layer?.cornerRadius = CormacDesign.Radius.medium
+        stackView.spacing = CormacDesign.Spacing.small
+        newCardButton.contentTintColor = CormacDesign.Color.sidebarControlInactive
+        tabViews.forEach { $0.applyTheme() }
+    }
+
     private func handleDragMove(for id: Workspace.ID, translationX: CGFloat) {
         guard let draggedIndex = tabViews.firstIndex(where: { $0.workspaceID == id }) else { return }
         let draggedTab = tabViews[draggedIndex]
@@ -230,9 +238,9 @@ private final class WorkspaceTabView: NSView {
         contentStack.orientation = .horizontal
         contentStack.alignment = .centerY
         contentStack.distribution = .fill
-        contentStack.spacing = 6
+        contentStack.spacing = CormacDesign.Padding.WorkspaceTab.itemSpacing
         contentStack.translatesAutoresizingMaskIntoConstraints = false
-        contentStack.edgeInsets = NSEdgeInsets(top: 2, left: 10, bottom: 2, right: 6)
+        contentStack.edgeInsets = CormacDesign.Padding.WorkspaceTab.content.nsEdgeInsets
         contentStack.setHuggingPriority(.required, for: .horizontal)
 
         contentStack.addArrangedSubview(accentDot)
@@ -284,6 +292,19 @@ private final class WorkspaceTabView: NSView {
             layer?.borderColor = NSColor.clear.cgColor
             layer?.borderWidth = 0
         }
+    }
+
+    func applyTheme() {
+        layer?.cornerRadius = CormacDesign.Radius.small
+        accentDot.layer?.cornerRadius = CormacDesign.Size.kindDot / 2
+        runningDot.layer?.cornerRadius = CormacDesign.Size.statusDot / 2
+        attentionIcon.contentTintColor = CormacDesign.Color.agentAttentionIcon
+        titleLabel.applyCormacLabelStyle(.captionMedium)
+        countLabel.applyCormacLabelStyle(.caption, color: .tertiaryLabelColor)
+        closeButton.applyCormacButtonStyle(.chrome)
+        contentStack.spacing = CormacDesign.Padding.WorkspaceTab.itemSpacing
+        contentStack.edgeInsets = CormacDesign.Padding.WorkspaceTab.content.nsEdgeInsets
+        configure()
     }
 
     // MARK: - Mouse

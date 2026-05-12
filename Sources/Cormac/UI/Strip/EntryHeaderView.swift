@@ -18,6 +18,7 @@ final class EntryHeaderModel {
     var vimMode: VimMode = .insert
     var codingAgentItems: [CodingAgentPickerItem] = []
     var codingAgentSelectedClientID: UUID? = nil
+    var themeRevision: Int = 0
 
     @ObservationIgnored var onSplit: (() -> Void)?
     @ObservationIgnored var onClose: (() -> Void)?
@@ -32,7 +33,7 @@ struct EntryHeaderView: View {
     var body: some View {
         HStack(spacing: CormacDesign.Padding.CardHeader.itemSpacing) {
             Text(model.title)
-                .font(.system(size: 12, design: .monospaced))
+                .font(.system(size: CormacDesign.Typography.monospaceBody, design: .monospaced))
                 .foregroundStyle(textColor)
                 .lineLimit(1)
                 .truncationMode(.tail)
@@ -78,6 +79,7 @@ struct EntryHeaderView: View {
                 topTrailingRadius: CormacDesign.CornerRadius.cardHeader
             )
         )
+        .id(model.themeRevision)
     }
 
     private var isHighlighted: Bool {
@@ -106,10 +108,10 @@ struct EntryHeaderView: View {
         } label: {
             HStack(spacing: CormacDesign.Padding.CardHeader.compactItemSpacing) {
                 Text(currentCodingAgentTitle)
-                    .font(.system(size: 11, weight: .medium))
+                    .font(.system(size: CormacDesign.Typography.captionSmall, weight: .medium))
                     .lineLimit(1)
                 Image(systemName: "chevron.down")
-                    .font(.system(size: 8, weight: .medium))
+                    .font(.system(size: max(8, CormacDesign.Typography.captionSmall - 3), weight: .medium))
             }
             .foregroundStyle(textColor)
         }

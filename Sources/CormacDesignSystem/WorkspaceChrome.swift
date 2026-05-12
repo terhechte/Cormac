@@ -388,6 +388,10 @@ public final class CormacStatusBarChromeView: NSView {
             topBorder.heightAnchor.constraint(equalToConstant: CormacDesign.Size.internalDividerThickness),
         ])
     }
+
+    public func applyTheme() {
+        topBorder.layer?.backgroundColor = CormacDesign.Color.statusBarBorder.cgColor
+    }
 }
 
 // MARK: - Entry Card Chrome
@@ -421,6 +425,11 @@ public final class CormacEntryCardBackgroundView: NSView {
             borderWidth: 0
         )
         layer?.masksToBounds = false
+        updateAppearance()
+    }
+
+    public func applyTheme() {
+        layer?.cornerRadius = CormacDesign.CornerRadius.card
         updateAppearance()
     }
 
@@ -463,6 +472,11 @@ public final class CormacEntryCardBorderView: NSView {
             cornerRadius: CormacDesign.CornerRadius.card,
             borderWidth: 0
         )
+        updateAppearance()
+    }
+
+    public func applyTheme() {
+        layer?.cornerRadius = CormacDesign.CornerRadius.card
         updateAppearance()
     }
 
@@ -516,7 +530,7 @@ public struct CormacCardHeaderSymbolButton: View {
     public var body: some View {
         Button(action: action) {
             Image(systemName: systemName)
-                .font(.system(size: 13, weight: .semibold))
+                .font(.system(size: CormacDesign.Typography.body, weight: .semibold))
                 .foregroundStyle(tint)
                 .frame(
                     width: CormacDesign.Size.headerButton.width,
@@ -549,7 +563,7 @@ public struct CormacCardHeaderBadge: View {
 
     public var body: some View {
         Text(label)
-            .font(.system(size: 10, weight: .semibold, design: .monospaced))
+            .font(.system(size: CormacDesign.Typography.monospaceCaption, weight: .semibold, design: .monospaced))
             .foregroundStyle(color)
             .opacity(opacity)
             .padding(.horizontal, CormacDesign.Padding.CardHeader.badgeHorizontal)

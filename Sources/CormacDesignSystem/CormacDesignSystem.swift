@@ -27,17 +27,25 @@ public struct CormacLayoutInsets: Hashable, Sendable {
 }
 
 public enum CormacDesign {
+    static func themeColor(_ id: String, default defaultColor: NSColor) -> NSColor {
+        CormacThemeManager.shared.color(id: id, default: defaultColor)
+    }
+
+    static func themeNumber(_ id: String, default defaultValue: CGFloat) -> CGFloat {
+        CormacThemeManager.shared.number(id: id, default: defaultValue)
+    }
+
     public enum Color {
         public static var appBackground: NSColor {
-            NSColor(calibratedWhite: 0.07, alpha: 1.0)
+            CormacDesign.themeColor("color.appBackground", default: CormacThemeDefaults.Color.appBackground)
         }
 
         public static var stripBackground: NSColor {
-            NSColor(calibratedWhite: 0.08, alpha: 1.0)
+            CormacDesign.themeColor("color.stripBackground", default: CormacThemeDefaults.Color.stripBackground)
         }
 
         public static var cardBackground: NSColor {
-            .black
+            CormacDesign.themeColor("color.cardBackground", default: CormacThemeDefaults.Color.cardBackground)
         }
 
         public static var headerBackground: NSColor {
@@ -45,163 +53,163 @@ public enum CormacDesign {
         }
 
         public static var inactiveCardHeaderBackground: NSColor {
-            NSColor(calibratedRed: 0x15 / 255, green: 0x15 / 255, blue: 0x15 / 255, alpha: 1.0)
+            CormacDesign.themeColor("color.inactiveCardHeaderBackground", default: CormacThemeDefaults.Color.inactiveCardHeaderBackground)
         }
 
         public static var activeCardHeaderBackground: NSColor {
-            NSColor(calibratedRed: 0x20 / 255, green: 0x20 / 255, blue: 0x20 / 255, alpha: 1.0)
+            CormacDesign.themeColor("color.activeCardHeaderBackground", default: CormacThemeDefaults.Color.activeCardHeaderBackground)
         }
 
         public static var inactiveCardHeaderText: NSColor {
-            NSColor(calibratedRed: 0xAB / 255, green: 0xAB / 255, blue: 0xAB / 255, alpha: 1.0)
+            CormacDesign.themeColor("color.inactiveCardHeaderText", default: CormacThemeDefaults.Color.inactiveCardHeaderText)
         }
 
         public static var activeCardHeaderText: NSColor {
-            .white
+            CormacDesign.themeColor("color.activeCardHeaderText", default: CormacThemeDefaults.Color.activeCardHeaderText)
         }
 
         public static var toolbarBackground: NSColor {
-            NSColor.windowBackgroundColor.withAlphaComponent(0.6)
+            CormacDesign.themeColor("color.toolbarBackground", default: CormacThemeDefaults.Color.toolbarBackground)
         }
 
         public static var floatingChromeBackground: NSColor {
-            NSColor.windowBackgroundColor.withAlphaComponent(0.72)
+            CormacDesign.themeColor("color.floatingChromeBackground", default: CormacThemeDefaults.Color.floatingChromeBackground)
         }
 
         public static var sidebarBorder: NSColor {
-            NSColor.separatorColor.withAlphaComponent(0.28)
+            CormacDesign.themeColor("color.sidebarBorder", default: CormacThemeDefaults.Color.sidebarBorder)
         }
 
         public static var sidebarIcon: NSColor {
-            .secondaryLabelColor
+            CormacDesign.themeColor("color.sidebarIcon", default: CormacThemeDefaults.Color.sidebarIcon)
         }
 
         public static var sidebarFolderIcon: NSColor {
-            .systemBlue
+            CormacDesign.themeColor("color.sidebarFolderIcon", default: CormacThemeDefaults.Color.sidebarFolderIcon)
         }
 
         public static var sidebarSecondaryText: NSColor {
-            .secondaryLabelColor
+            CormacDesign.themeColor("color.sidebarSecondaryText", default: CormacThemeDefaults.Color.sidebarSecondaryText)
         }
 
         public static var sidebarControlInactive: NSColor {
-            .secondaryLabelColor
+            CormacDesign.themeColor("color.sidebarControlInactive", default: CormacThemeDefaults.Color.sidebarControlInactive)
         }
 
         public static var sidebarControlActive: NSColor {
-            .controlAccentColor
+            CormacDesign.themeColor("color.sidebarControlActive", default: CormacThemeDefaults.Color.sidebarControlActive)
         }
 
         public static var statusBarBorder: NSColor {
-            sidebarBorder
+            CormacDesign.themeColor("color.statusBarBorder", default: CormacThemeDefaults.Color.statusBarBorder)
         }
 
         public static var statusBarText: NSColor {
-            .secondaryLabelColor
+            CormacDesign.themeColor("color.statusBarText", default: CormacThemeDefaults.Color.statusBarText)
         }
 
         public static var overlayScrim: NSColor {
-            NSColor.black.withAlphaComponent(0.35)
+            CormacDesign.themeColor("color.overlayScrim", default: CormacThemeDefaults.Color.overlayScrim)
         }
 
         public static var activeBorder: NSColor {
-            NSColor(calibratedRed: 0x97 / 255, green: 0x97 / 255, blue: 0x97 / 255, alpha: 1.0)
+            CormacDesign.themeColor("color.activeBorder", default: CormacThemeDefaults.Color.activeBorder)
         }
 
         public static var inactiveBorder: NSColor {
-            .clear
+            CormacDesign.themeColor("color.inactiveBorder", default: CormacThemeDefaults.Color.inactiveBorder)
         }
 
         public static var elevatedBorder: NSColor {
-            NSColor.separatorColor.withAlphaComponent(0.65)
+            CormacDesign.themeColor("color.elevatedBorder", default: CormacThemeDefaults.Color.elevatedBorder)
         }
 
         public static var helpBackground: NSColor {
-            NSColor(calibratedWhite: 0.04, alpha: 0.92)
+            CormacDesign.themeColor("color.helpBackground", default: CormacThemeDefaults.Color.helpBackground)
         }
 
         // MARK: - Diff palette
 
         public static var diffFileBackground: NSColor {
-            NSColor(calibratedWhite: 0.12, alpha: 1)
+            CormacDesign.themeColor("color.diffFileBackground", default: CormacThemeDefaults.Color.diffFileBackground)
         }
 
         public static var diffFileHeaderBackground: NSColor {
-            NSColor(calibratedWhite: 0.16, alpha: 1)
+            CormacDesign.themeColor("color.diffFileHeaderBackground", default: CormacThemeDefaults.Color.diffFileHeaderBackground)
         }
 
         public static var diffHunkHeaderBackground: NSColor {
-            NSColor.systemBlue.withAlphaComponent(0.16)
+            CormacDesign.themeColor("color.diffHunkHeaderBackground", default: CormacThemeDefaults.Color.diffHunkHeaderBackground)
         }
 
         public static var diffContextLineBackground: NSColor {
-            NSColor(calibratedWhite: 0.10, alpha: 1)
+            CormacDesign.themeColor("color.diffContextLineBackground", default: CormacThemeDefaults.Color.diffContextLineBackground)
         }
 
         public static var diffAddedLineBackground: NSColor {
-            NSColor.systemGreen.withAlphaComponent(0.16)
+            CormacDesign.themeColor("color.diffAddedLineBackground", default: CormacThemeDefaults.Color.diffAddedLineBackground)
         }
 
         public static var diffAddedLineForeground: NSColor {
-            NSColor(calibratedRed: 0.70, green: 0.95, blue: 0.76, alpha: 1)
+            CormacDesign.themeColor("color.diffAddedLineForeground", default: CormacThemeDefaults.Color.diffAddedLineForeground)
         }
 
         public static var diffRemovedLineBackground: NSColor {
-            NSColor.systemRed.withAlphaComponent(0.17)
+            CormacDesign.themeColor("color.diffRemovedLineBackground", default: CormacThemeDefaults.Color.diffRemovedLineBackground)
         }
 
         public static var diffRemovedLineForeground: NSColor {
-            NSColor(calibratedRed: 1.0, green: 0.72, blue: 0.70, alpha: 1)
+            CormacDesign.themeColor("color.diffRemovedLineForeground", default: CormacThemeDefaults.Color.diffRemovedLineForeground)
         }
 
         public static var diffLineNumberBackground: NSColor {
-            NSColor.black.withAlphaComponent(0.18)
+            CormacDesign.themeColor("color.diffLineNumberBackground", default: CormacThemeDefaults.Color.diffLineNumberBackground)
         }
 
         public static var diffCommentIndicator: NSColor {
-            NSColor.systemYellow.withAlphaComponent(0.8)
+            CormacDesign.themeColor("color.diffCommentIndicator", default: CormacThemeDefaults.Color.diffCommentIndicator)
         }
 
         // MARK: - Strip / split chrome
 
         public static var splitDividerBackground: NSColor {
-            NSColor(calibratedWhite: 0.42, alpha: 0.9)
+            CormacDesign.themeColor("color.splitDividerBackground", default: CormacThemeDefaults.Color.splitDividerBackground)
         }
 
         public static var quickTerminalBorder: NSColor {
-            NSColor.separatorColor.withAlphaComponent(0.35)
+            CormacDesign.themeColor("color.quickTerminalBorder", default: CormacThemeDefaults.Color.quickTerminalBorder)
         }
 
         // MARK: - Minimap palette
 
         public static var minimapTileBackground: NSColor {
-            NSColor(calibratedWhite: 0.18, alpha: 0.94)
+            CormacDesign.themeColor("color.minimapTileBackground", default: CormacThemeDefaults.Color.minimapTileBackground)
         }
 
         public static var minimapTileBorder: NSColor {
-            NSColor.white.withAlphaComponent(0.18)
+            CormacDesign.themeColor("color.minimapTileBorder", default: CormacThemeDefaults.Color.minimapTileBorder)
         }
 
         public static var minimapLetterPillBackground: NSColor {
-            NSColor.black.withAlphaComponent(0.86)
+            CormacDesign.themeColor("color.minimapLetterPillBackground", default: CormacThemeDefaults.Color.minimapLetterPillBackground)
         }
 
         public static var minimapInternalDivider: NSColor {
-            NSColor.white.withAlphaComponent(0.18)
+            CormacDesign.themeColor("color.minimapInternalDivider", default: CormacThemeDefaults.Color.minimapInternalDivider)
         }
 
         public static var minimapPaneIdleText: NSColor {
-            NSColor.white.withAlphaComponent(0.62)
+            CormacDesign.themeColor("color.minimapPaneIdleText", default: CormacThemeDefaults.Color.minimapPaneIdleText)
         }
 
         public static var pendingBorder: NSColor {
-            .systemCyan
+            CormacDesign.themeColor("color.pendingBorder", default: CormacThemeDefaults.Color.pendingBorder)
         }
 
         // MARK: - Agent attention
 
         public static var agentAttentionBorder: NSColor {
-            NSColor(calibratedRed: 0.28, green: 0.64, blue: 1.0, alpha: 1.0)
+            CormacDesign.themeColor("color.agentAttentionBorder", default: CormacThemeDefaults.Color.agentAttentionBorder)
         }
 
         public static var agentAttentionBackground: NSColor {
@@ -213,49 +221,49 @@ public enum CormacDesign {
         }
 
         public static var agentAttentionIcon: NSColor {
-            NSColor(calibratedRed: 0.62, green: 0.84, blue: 1.0, alpha: 1.0)
+            CormacDesign.themeColor("color.agentAttentionIcon", default: CormacThemeDefaults.Color.agentAttentionIcon)
         }
 
         // MARK: - Status / running indicators
 
         public static var runningIndicator: NSColor {
-            .systemGreen
+            CormacDesign.themeColor("color.runningIndicator", default: CormacThemeDefaults.Color.runningIndicator)
         }
 
         public static var vimModeAccent: NSColor {
-            .systemYellow
+            CormacDesign.themeColor("color.vimModeAccent", default: CormacThemeDefaults.Color.vimModeAccent)
         }
 
         // MARK: - Composer chrome
 
         public static var composerBorder: NSColor {
-            NSColor.separatorColor.withAlphaComponent(0.65)
+            CormacDesign.themeColor("color.composerBorder", default: CormacThemeDefaults.Color.composerBorder)
         }
 
         public static var composerBackground: NSColor {
-            NSColor.windowBackgroundColor.withAlphaComponent(0.92)
+            CormacDesign.themeColor("color.composerBackground", default: CormacThemeDefaults.Color.composerBackground)
         }
 
         public static var composerPromptBackground: NSColor {
-            NSColor.textBackgroundColor.withAlphaComponent(0.28)
+            CormacDesign.themeColor("color.composerPromptBackground", default: CormacThemeDefaults.Color.composerPromptBackground)
         }
 
         public static var composerPromptBorder: NSColor {
-            NSColor.separatorColor.withAlphaComponent(0.5)
+            CormacDesign.themeColor("color.composerPromptBorder", default: CormacThemeDefaults.Color.composerPromptBorder)
         }
 
         public static var composerResponseBackground: NSColor {
-            NSColor.controlBackgroundColor.withAlphaComponent(0.78)
+            CormacDesign.themeColor("color.composerResponseBackground", default: CormacThemeDefaults.Color.composerResponseBackground)
         }
 
         // MARK: - Key recorder
 
         public static var keyRecorderRecordingBackground: NSColor {
-            NSColor.selectedControlColor.withAlphaComponent(0.3)
+            CormacDesign.themeColor("color.keyRecorderRecordingBackground", default: CormacThemeDefaults.Color.keyRecorderRecordingBackground)
         }
 
         public static var keyRecorderIdleBackground: NSColor {
-            NSColor.textBackgroundColor.withAlphaComponent(0.5)
+            CormacDesign.themeColor("color.keyRecorderIdleBackground", default: CormacThemeDefaults.Color.keyRecorderIdleBackground)
         }
     }
 
@@ -267,175 +275,218 @@ public enum CormacDesign {
         public static let transition: Double = 0.22
     }
 
+    public enum Typography {
+        public static var largeTitle: CGFloat { CormacDesign.themeNumber("typography.largeTitle", default: 24) }
+        public static var title: CGFloat { CormacDesign.themeNumber("typography.title", default: 15) }
+        public static var titleSmall: CGFloat { CormacDesign.themeNumber("typography.titleSmall", default: 14) }
+        public static var body: CGFloat { CormacDesign.themeNumber("typography.body", default: 13) }
+        public static var caption: CGFloat { CormacDesign.themeNumber("typography.caption", default: 12) }
+        public static var captionSmall: CGFloat { CormacDesign.themeNumber("typography.captionSmall", default: 11) }
+        public static var monospaceCaption: CGFloat { CormacDesign.themeNumber("typography.monospaceCaption", default: 10) }
+        public static var monospaceSmall: CGFloat { CormacDesign.themeNumber("typography.monospaceSmall", default: 11) }
+        public static var monospaceBody: CGFloat { CormacDesign.themeNumber("typography.monospaceBody", default: 12) }
+    }
+
     public enum Radius {
-        public static let control: CGFloat = 5
-        public static let small: CGFloat = 6
-        public static let medium: CGFloat = 10
-        public static let overlay: CGFloat = 12
-        public static let composer: CGFloat = 18
-        public static let pill: CGFloat = 9
-        public static let tile: CGFloat = 7
-        public static let bubble: CGFloat = 14
-        public static let largeBubble: CGFloat = 22
+        public static var control: CGFloat { CormacDesign.themeNumber("radius.control", default: 5) }
+        public static var small: CGFloat { CormacDesign.themeNumber("radius.small", default: 6) }
+        public static var medium: CGFloat { CormacDesign.themeNumber("radius.medium", default: 10) }
+        public static var overlay: CGFloat { CormacDesign.themeNumber("radius.overlay", default: 12) }
+        public static var composer: CGFloat { CormacDesign.themeNumber("radius.composer", default: 18) }
+        public static var pill: CGFloat { CormacDesign.themeNumber("radius.pill", default: 9) }
+        public static var tile: CGFloat { CormacDesign.themeNumber("radius.tile", default: 7) }
+        public static var bubble: CGFloat { CormacDesign.themeNumber("radius.bubble", default: 14) }
+        public static var largeBubble: CGFloat { CormacDesign.themeNumber("radius.largeBubble", default: 22) }
     }
 
     public enum CornerRadius {
-        public static let control = Radius.control
-        public static let card = Radius.small
-        public static let cardHeader = Radius.small
-        public static let workspaceTab = Radius.small
-        public static let sidebarRow = Radius.small
-        public static let statusPill = Radius.medium
-        public static let overlay = Radius.overlay
-        public static let composer = Radius.composer
-        public static let pill = Radius.pill
-        public static let tile = Radius.tile
-        public static let bubble = Radius.bubble
-        public static let largeBubble = Radius.largeBubble
+        public static var control: CGFloat { CormacDesign.themeNumber("cornerRadius.control", default: Radius.control) }
+        public static var card: CGFloat { CormacDesign.themeNumber("cornerRadius.card", default: Radius.small) }
+        public static var cardHeader: CGFloat { CormacDesign.themeNumber("cornerRadius.cardHeader", default: Radius.small) }
+        public static var workspaceTab: CGFloat { CormacDesign.themeNumber("cornerRadius.workspaceTab", default: Radius.small) }
+        public static var sidebarRow: CGFloat { CormacDesign.themeNumber("cornerRadius.sidebarRow", default: Radius.small) }
+        public static var statusPill: CGFloat { CormacDesign.themeNumber("cornerRadius.statusPill", default: Radius.medium) }
+        public static var overlay: CGFloat { CormacDesign.themeNumber("cornerRadius.overlay", default: Radius.overlay) }
+        public static var composer: CGFloat { CormacDesign.themeNumber("cornerRadius.composer", default: Radius.composer) }
+        public static var pill: CGFloat { CormacDesign.themeNumber("cornerRadius.pill", default: Radius.pill) }
+        public static var tile: CGFloat { CormacDesign.themeNumber("cornerRadius.tile", default: Radius.tile) }
+        public static var bubble: CGFloat { CormacDesign.themeNumber("cornerRadius.bubble", default: Radius.bubble) }
+        public static var largeBubble: CGFloat { CormacDesign.themeNumber("cornerRadius.largeBubble", default: Radius.largeBubble) }
     }
 
     public enum Spacing {
-        public static let xsmall: CGFloat = 4
-        public static let small: CGFloat = 6
-        public static let medium: CGFloat = 8
-        public static let large: CGFloat = 10
-        public static let xlarge: CGFloat = 12
-        public static let panelInset: CGFloat = 16
-        public static let settingsInset: CGFloat = 24
+        public static var xsmall: CGFloat { CormacDesign.themeNumber("spacing.xsmall", default: 4) }
+        public static var small: CGFloat { CormacDesign.themeNumber("spacing.small", default: 6) }
+        public static var medium: CGFloat { CormacDesign.themeNumber("spacing.medium", default: 8) }
+        public static var large: CGFloat { CormacDesign.themeNumber("spacing.large", default: 10) }
+        public static var xlarge: CGFloat { CormacDesign.themeNumber("spacing.xlarge", default: 12) }
+        public static var panelInset: CGFloat { CormacDesign.themeNumber("spacing.panelInset", default: 16) }
+        public static var settingsInset: CGFloat { CormacDesign.themeNumber("spacing.settingsInset", default: 24) }
     }
 
     public enum Padding {
-        public static let xsmall = Spacing.xsmall
-        public static let small = Spacing.small
-        public static let medium = Spacing.medium
-        public static let large = Spacing.large
-        public static let xlarge = Spacing.xlarge
-        public static let panel = Spacing.panelInset
-        public static let settings = Spacing.settingsInset
+        public static var xsmall: CGFloat { Spacing.xsmall }
+        public static var small: CGFloat { Spacing.small }
+        public static var medium: CGFloat { Spacing.medium }
+        public static var large: CGFloat { Spacing.large }
+        public static var xlarge: CGFloat { Spacing.xlarge }
+        public static var panel: CGFloat { Spacing.panelInset }
+        public static var settings: CGFloat { Spacing.settingsInset }
 
         public enum CardHeader {
-            public static let horizontal = Spacing.large
-            public static let itemSpacing = Spacing.small
-            public static let compactItemSpacing = Spacing.xsmall
-            public static let badgeHorizontal = Spacing.xsmall
+            public static var horizontal: CGFloat { CormacDesign.themeNumber("padding.cardHeader.horizontal", default: Spacing.large) }
+            public static var itemSpacing: CGFloat { CormacDesign.themeNumber("padding.cardHeader.itemSpacing", default: Spacing.small) }
+            public static var compactItemSpacing: CGFloat { CormacDesign.themeNumber("padding.cardHeader.compactItemSpacing", default: Spacing.xsmall) }
+            public static var badgeHorizontal: CGFloat { CormacDesign.themeNumber("padding.cardHeader.badgeHorizontal", default: Spacing.xsmall) }
         }
 
         public enum Sidebar {
-            public static let controlHorizontal = Spacing.medium
-            public static let controlTop = Spacing.medium
-            public static let controlGap = Spacing.medium
-            public static let searchLeading = Spacing.large
-            public static let searchBottom = Spacing.large
-            public static let emptyHorizontal: CGFloat = 18
-            public static let notesPlaceholderHorizontal = Spacing.settingsInset
-            public static let fileIconLeading: CGFloat = 2
-            public static let fileIconGap = Spacing.xsmall
-            public static let fileTrailing = Spacing.small
-            public static let interactionHorizontal = Spacing.xlarge
-            public static let interactionTop: CGFloat = 7
-            public static let interactionSubtitleGap: CGFloat = 2
+            public static var controlHorizontal: CGFloat { CormacDesign.themeNumber("padding.sidebar.controlHorizontal", default: Spacing.medium) }
+            public static var controlTop: CGFloat { CormacDesign.themeNumber("padding.sidebar.controlTop", default: Spacing.medium) }
+            public static var controlGap: CGFloat { CormacDesign.themeNumber("padding.sidebar.controlGap", default: Spacing.medium) }
+            public static var searchLeading: CGFloat { CormacDesign.themeNumber("padding.sidebar.searchLeading", default: Spacing.large) }
+            public static var searchBottom: CGFloat { CormacDesign.themeNumber("padding.sidebar.searchBottom", default: Spacing.large) }
+            public static var emptyHorizontal: CGFloat { CormacDesign.themeNumber("padding.sidebar.emptyHorizontal", default: 18) }
+            public static var notesPlaceholderHorizontal: CGFloat { CormacDesign.themeNumber("padding.sidebar.notesPlaceholderHorizontal", default: Spacing.settingsInset) }
+            public static var fileIconLeading: CGFloat { CormacDesign.themeNumber("padding.sidebar.fileIconLeading", default: 2) }
+            public static var fileIconGap: CGFloat { CormacDesign.themeNumber("padding.sidebar.fileIconGap", default: Spacing.xsmall) }
+            public static var fileTrailing: CGFloat { CormacDesign.themeNumber("padding.sidebar.fileTrailing", default: Spacing.small) }
+            public static var interactionHorizontal: CGFloat { CormacDesign.themeNumber("padding.sidebar.interactionHorizontal", default: Spacing.xlarge) }
+            public static var interactionTop: CGFloat { CormacDesign.themeNumber("padding.sidebar.interactionTop", default: 7) }
+            public static var interactionSubtitleGap: CGFloat { CormacDesign.themeNumber("padding.sidebar.interactionSubtitleGap", default: 2) }
         }
 
         public enum StatusBar {
-            public static let horizontal = Spacing.xlarge
-            public static let pathToGitGap = Spacing.panelInset
-            public static let gitItemGap = Spacing.xlarge
+            public static var horizontal: CGFloat { CormacDesign.themeNumber("padding.statusBar.horizontal", default: Spacing.xlarge) }
+            public static var pathToGitGap: CGFloat { CormacDesign.themeNumber("padding.statusBar.pathToGitGap", default: Spacing.panelInset) }
+            public static var gitItemGap: CGFloat { CormacDesign.themeNumber("padding.statusBar.gitItemGap", default: Spacing.xlarge) }
         }
 
         public enum StatusPill {
-            public static let leading = Spacing.medium
-            public static let itemGap = Spacing.medium
-            public static let trailing = Spacing.large
+            public static var leading: CGFloat { CormacDesign.themeNumber("padding.statusPill.leading", default: Spacing.medium) }
+            public static var itemGap: CGFloat { CormacDesign.themeNumber("padding.statusPill.itemGap", default: Spacing.medium) }
+            public static var trailing: CGFloat { CormacDesign.themeNumber("padding.statusPill.trailing", default: Spacing.large) }
         }
 
         public enum WorkspaceTab {
-            public static let content = CormacLayoutInsets(top: 2, left: 10, bottom: 2, right: 6)
-            public static let itemSpacing = Spacing.small
+            public static var content: CormacLayoutInsets {
+                CormacLayoutInsets(
+                    top: CormacDesign.themeNumber("padding.workspaceTab.contentTop", default: 2),
+                    left: CormacDesign.themeNumber("padding.workspaceTab.contentLeft", default: 10),
+                    bottom: CormacDesign.themeNumber("padding.workspaceTab.contentBottom", default: 2),
+                    right: CormacDesign.themeNumber("padding.workspaceTab.contentRight", default: 6)
+                )
+            }
+            public static var itemSpacing: CGFloat { CormacDesign.themeNumber("padding.workspaceTab.itemSpacing", default: Spacing.small) }
         }
 
         public enum Overlay {
-            public static let helpContent = Spacing.xlarge
-            public static let keyRecorderHorizontal = Spacing.small
+            public static var helpContent: CGFloat { CormacDesign.themeNumber("padding.overlay.helpContent", default: Spacing.xlarge) }
+            public static var keyRecorderHorizontal: CGFloat { CormacDesign.themeNumber("padding.overlay.keyRecorderHorizontal", default: Spacing.small) }
         }
 
         public enum PreviewCatalog {
-            public static let content = CormacLayoutInsets.all(Spacing.settingsInset)
-            public static let rowSample = CormacLayoutInsets.horizontal(14, vertical: 0)
+            public static var content: CormacLayoutInsets {
+                CormacLayoutInsets.all(CormacDesign.themeNumber("padding.previewCatalog.content", default: Spacing.settingsInset))
+            }
+            public static var rowSample: CormacLayoutInsets {
+                CormacLayoutInsets.horizontal(CormacDesign.themeNumber("padding.previewCatalog.rowSampleHorizontal", default: 14), vertical: 0)
+            }
         }
     }
 
     public enum Margin {
         public enum WindowChrome {
-            public static let leadingToolbarOffset: CGFloat = 72
-            public static let trailingToolbarButton = Spacing.xlarge
-            public static let toolbarButtonTop: CGFloat = 7
-            public static let tabBarTop = Spacing.xsmall
-            public static let tabBarHeight: CGFloat = 34
-            public static let tabBarHorizontalGap = Spacing.medium
-            public static let sidebarTop = Spacing.small
-            public static let indexingTrailing = Spacing.xlarge
-            public static let indexingBottom = Spacing.large
+            public static var leadingToolbarOffset: CGFloat { CormacDesign.themeNumber("margin.windowChrome.leadingToolbarOffset", default: 72) }
+            public static var trailingToolbarButton: CGFloat { CormacDesign.themeNumber("margin.windowChrome.trailingToolbarButton", default: Spacing.xlarge) }
+            public static var toolbarButtonTop: CGFloat { CormacDesign.themeNumber("margin.windowChrome.toolbarButtonTop", default: 7) }
+            public static var tabBarTop: CGFloat { CormacDesign.themeNumber("margin.windowChrome.tabBarTop", default: Spacing.xsmall) }
+            public static var tabBarHeight: CGFloat { CormacDesign.themeNumber("margin.windowChrome.tabBarHeight", default: 34) }
+            public static var tabBarHorizontalGap: CGFloat { CormacDesign.themeNumber("margin.windowChrome.tabBarHorizontalGap", default: Spacing.medium) }
+            public static var sidebarTop: CGFloat { CormacDesign.themeNumber("margin.windowChrome.sidebarTop", default: Spacing.small) }
+            public static var indexingTrailing: CGFloat { CormacDesign.themeNumber("margin.windowChrome.indexingTrailing", default: Spacing.xlarge) }
+            public static var indexingBottom: CGFloat { CormacDesign.themeNumber("margin.windowChrome.indexingBottom", default: Spacing.large) }
         }
 
         public enum Sidebar {
-            public static let modeToListGap = Spacing.medium
-            public static let searchToControlsGap = Spacing.medium
-            public static let interactionBottom = Spacing.medium
+            public static var modeToListGap: CGFloat { CormacDesign.themeNumber("margin.sidebar.modeToListGap", default: Spacing.medium) }
+            public static var searchToControlsGap: CGFloat { CormacDesign.themeNumber("margin.sidebar.searchToControlsGap", default: Spacing.medium) }
+            public static var interactionBottom: CGFloat { CormacDesign.themeNumber("margin.sidebar.interactionBottom", default: Spacing.medium) }
         }
 
         public enum EntryCard {
-            public static let cardInset = Spacing.small
-            public static let helpHorizontal = Spacing.xlarge
-            public static let helpBottom = Spacing.xlarge
+            public static var cardInset: CGFloat { CormacDesign.themeNumber("margin.entryCard.cardInset", default: Spacing.small) }
+            public static var helpHorizontal: CGFloat { CormacDesign.themeNumber("margin.entryCard.helpHorizontal", default: Spacing.xlarge) }
+            public static var helpBottom: CGFloat { CormacDesign.themeNumber("margin.entryCard.helpBottom", default: Spacing.xlarge) }
         }
 
         public enum PreviewCatalog {
-            public static let sectionGap = Spacing.settingsInset
-            public static let rowGap = Spacing.xlarge
+            public static var sectionGap: CGFloat { CormacDesign.themeNumber("margin.previewCatalog.sectionGap", default: Spacing.settingsInset) }
+            public static var rowGap: CGFloat { CormacDesign.themeNumber("margin.previewCatalog.rowGap", default: Spacing.xlarge) }
         }
     }
 
     public enum Size {
-        public static let headerButton = NSSize(width: 18, height: 18)
-        public static let toolbarButtonWidth: CGFloat = 24
-        public static let toolbarHeight: CGFloat = 30
-        public static let toolbarIconButton = NSSize(width: 24, height: 22)
-        public static let sidebarControlButton = NSSize(width: 22, height: 20)
-        public static let sidebarModeControlHeight: CGFloat = 22
-        public static let sidebarSearchHeight: CGFloat = 26
-        public static let sidebarRowHeight: CGFloat = 22
-        public static let sidebarInteractionRowHeight: CGFloat = 50
-        public static let sidebarIcon: CGFloat = 16
-        public static let sidebarTrailingBadgeWidth: CGFloat = 18
-        public static let sidebarMetaWidth: CGFloat = 44
-        public static let sidebarIndentation: CGFloat = 14
-        public static let overlaySearchHeight: CGFloat = 32
-        public static let statusPillHeight: CGFloat = 26
-        public static let statusPillMinWidth: CGFloat = 140
-        public static let inlineSpinner: CGFloat = 14
-        public static let statusDot: CGFloat = 6
-        public static let kindDot: CGFloat = 8
+        public static var headerButton: NSSize {
+            NSSize(
+                width: CormacDesign.themeNumber("size.headerButton.width", default: 18),
+                height: CormacDesign.themeNumber("size.headerButton.height", default: 18)
+            )
+        }
+        public static var toolbarButtonWidth: CGFloat { CormacDesign.themeNumber("size.toolbarButtonWidth", default: 24) }
+        public static var toolbarHeight: CGFloat { CormacDesign.themeNumber("size.toolbarHeight", default: 30) }
+        public static var toolbarIconButton: NSSize {
+            NSSize(
+                width: CormacDesign.themeNumber("size.toolbarIconButton.width", default: 24),
+                height: CormacDesign.themeNumber("size.toolbarIconButton.height", default: 22)
+            )
+        }
+        public static var sidebarControlButton: NSSize {
+            NSSize(
+                width: CormacDesign.themeNumber("size.sidebarControlButton.width", default: 22),
+                height: CormacDesign.themeNumber("size.sidebarControlButton.height", default: 20)
+            )
+        }
+        public static var sidebarModeControlHeight: CGFloat { CormacDesign.themeNumber("size.sidebarModeControlHeight", default: 22) }
+        public static var sidebarSearchHeight: CGFloat { CormacDesign.themeNumber("size.sidebarSearchHeight", default: 26) }
+        public static var sidebarRowHeight: CGFloat { CormacDesign.themeNumber("size.sidebarRowHeight", default: 22) }
+        public static var sidebarInteractionRowHeight: CGFloat { CormacDesign.themeNumber("size.sidebarInteractionRowHeight", default: 50) }
+        public static var sidebarIcon: CGFloat { CormacDesign.themeNumber("size.sidebarIcon", default: 16) }
+        public static var sidebarTrailingBadgeWidth: CGFloat { CormacDesign.themeNumber("size.sidebarTrailingBadgeWidth", default: 18) }
+        public static var sidebarMetaWidth: CGFloat { CormacDesign.themeNumber("size.sidebarMetaWidth", default: 44) }
+        public static var sidebarIndentation: CGFloat { CormacDesign.themeNumber("size.sidebarIndentation", default: 14) }
+        public static var overlaySearchHeight: CGFloat { CormacDesign.themeNumber("size.overlaySearchHeight", default: 32) }
+        public static var statusPillHeight: CGFloat { CormacDesign.themeNumber("size.statusPillHeight", default: 26) }
+        public static var statusPillMinWidth: CGFloat { CormacDesign.themeNumber("size.statusPillMinWidth", default: 140) }
+        public static var inlineSpinner: CGFloat { CormacDesign.themeNumber("size.inlineSpinner", default: 14) }
+        public static var statusDot: CGFloat { CormacDesign.themeNumber("size.statusDot", default: 6) }
+        public static var kindDot: CGFloat { CormacDesign.themeNumber("size.kindDot", default: 8) }
 
-        public static let entryHeaderHeight: CGFloat = 28
-        public static let workspaceTabHeight: CGFloat = 26
-        public static let diffFileHeaderHeight: CGFloat = 34
-        public static let diffHunkHeaderHeight: CGFloat = 28
-        public static let diffLineHeight: CGFloat = 24
-        public static let splitDividerThickness: CGFloat = 4
-        public static let internalDividerThickness: CGFloat = 1
-        public static let minimapTileWidth: CGFloat = 210
-        public static let minimapKindBarHeight: CGFloat = 2
-        public static let letterPillHeight: CGFloat = 18
-        public static let letterPillMinWidth: CGFloat = 22
+        public static var entryHeaderHeight: CGFloat { CormacDesign.themeNumber("size.entryHeaderHeight", default: 28) }
+        public static var workspaceTabHeight: CGFloat { CormacDesign.themeNumber("size.workspaceTabHeight", default: 26) }
+        public static var diffFileHeaderHeight: CGFloat { CormacDesign.themeNumber("size.diffFileHeaderHeight", default: 34) }
+        public static var diffHunkHeaderHeight: CGFloat { CormacDesign.themeNumber("size.diffHunkHeaderHeight", default: 28) }
+        public static var diffLineHeight: CGFloat { CormacDesign.themeNumber("size.diffLineHeight", default: 24) }
+        public static var splitDividerThickness: CGFloat { CormacDesign.themeNumber("size.splitDividerThickness", default: 4) }
+        public static var internalDividerThickness: CGFloat { CormacDesign.themeNumber("size.internalDividerThickness", default: 1) }
+        public static var minimapTileWidth: CGFloat { CormacDesign.themeNumber("size.minimapTileWidth", default: 210) }
+        public static var minimapKindBarHeight: CGFloat { CormacDesign.themeNumber("size.minimapKindBarHeight", default: 2) }
+        public static var letterPillHeight: CGFloat { CormacDesign.themeNumber("size.letterPillHeight", default: 18) }
+        public static var letterPillMinWidth: CGFloat { CormacDesign.themeNumber("size.letterPillMinWidth", default: 22) }
     }
 
     public enum AgentAttention {
         public static let workspaceTabIconSymbolName = "bell.badge.fill"
-        public static let workspaceTabIconSize = NSSize(width: 13, height: 13)
-        public static let workspaceTabBorderWidth: CGFloat = 1
-        public static let cardBorderWidth: CGFloat = 2
-        public static let paneBorderWidth: CGFloat = 2
-        public static let minimapWorkspaceBorderWidth: CGFloat = 2
+        public static var workspaceTabIconSize: NSSize {
+            NSSize(
+                width: CormacDesign.themeNumber("agentAttention.workspaceTabIcon.width", default: 13),
+                height: CormacDesign.themeNumber("agentAttention.workspaceTabIcon.height", default: 13)
+            )
+        }
+        public static var workspaceTabBorderWidth: CGFloat { CormacDesign.themeNumber("agentAttention.workspaceTabBorderWidth", default: 1) }
+        public static var cardBorderWidth: CGFloat { CormacDesign.themeNumber("agentAttention.cardBorderWidth", default: 2) }
+        public static var paneBorderWidth: CGFloat { CormacDesign.themeNumber("agentAttention.paneBorderWidth", default: 2) }
+        public static var minimapWorkspaceBorderWidth: CGFloat { CormacDesign.themeNumber("agentAttention.minimapWorkspaceBorderWidth", default: 2) }
     }
 }
 
@@ -461,39 +512,39 @@ public enum CormacLabelStyle {
     public var font: NSFont {
         switch self {
         case .largeTitle:
-            return .systemFont(ofSize: 24, weight: .semibold)
+            return .systemFont(ofSize: CormacDesign.Typography.largeTitle, weight: .semibold)
         case .title:
-            return .systemFont(ofSize: 15, weight: .semibold)
+            return .systemFont(ofSize: CormacDesign.Typography.title, weight: .semibold)
         case .titleSmall:
-            return .systemFont(ofSize: 14, weight: .semibold)
+            return .systemFont(ofSize: CormacDesign.Typography.titleSmall, weight: .semibold)
         case .body:
-            return .systemFont(ofSize: 13, weight: .regular)
+            return .systemFont(ofSize: CormacDesign.Typography.body, weight: .regular)
         case .bodyMedium:
-            return .systemFont(ofSize: 13, weight: .medium)
+            return .systemFont(ofSize: CormacDesign.Typography.body, weight: .medium)
         case .caption:
-            return .systemFont(ofSize: 12, weight: .regular)
+            return .systemFont(ofSize: CormacDesign.Typography.caption, weight: .regular)
         case .captionMedium:
-            return .systemFont(ofSize: 12, weight: .medium)
+            return .systemFont(ofSize: CormacDesign.Typography.caption, weight: .medium)
         case .captionSemibold:
-            return .systemFont(ofSize: 11, weight: .semibold)
+            return .systemFont(ofSize: CormacDesign.Typography.captionSmall, weight: .semibold)
         case .monospaceCaption:
-            return .monospacedSystemFont(ofSize: 10, weight: .regular)
+            return .monospacedSystemFont(ofSize: CormacDesign.Typography.monospaceCaption, weight: .regular)
         case .monospaceSmall:
-            return .monospacedSystemFont(ofSize: 11, weight: .regular)
+            return .monospacedSystemFont(ofSize: CormacDesign.Typography.monospaceSmall, weight: .regular)
         case .monospaceCaptionMedium:
-            return .monospacedSystemFont(ofSize: 11, weight: .medium)
+            return .monospacedSystemFont(ofSize: CormacDesign.Typography.monospaceSmall, weight: .medium)
         case .monospaceCaptionSemibold:
-            return .monospacedSystemFont(ofSize: 10, weight: .semibold)
+            return .monospacedSystemFont(ofSize: CormacDesign.Typography.monospaceCaption, weight: .semibold)
         case .monospaceBody:
-            return .monospacedSystemFont(ofSize: 12, weight: .regular)
+            return .monospacedSystemFont(ofSize: CormacDesign.Typography.monospaceBody, weight: .regular)
         case .monospaceDigitCaption:
-            return .monospacedDigitSystemFont(ofSize: 10, weight: .regular)
+            return .monospacedDigitSystemFont(ofSize: CormacDesign.Typography.monospaceCaption, weight: .regular)
         case .monospaceDigitSmall:
-            return .monospacedDigitSystemFont(ofSize: 11, weight: .regular)
+            return .monospacedDigitSystemFont(ofSize: CormacDesign.Typography.monospaceSmall, weight: .regular)
         case .monospaceSmallBold:
-            return .monospacedSystemFont(ofSize: 11, weight: .bold)
+            return .monospacedSystemFont(ofSize: CormacDesign.Typography.monospaceSmall, weight: .bold)
         case .monospaceBodyBold:
-            return .monospacedSystemFont(ofSize: 12, weight: .bold)
+            return .monospacedSystemFont(ofSize: CormacDesign.Typography.monospaceBody, weight: .bold)
         }
     }
 }

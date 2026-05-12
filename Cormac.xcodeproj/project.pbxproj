@@ -87,6 +87,7 @@
 		A1957E1161823471EB579F20 /* PaneBookmarkStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A27BFC9559CC8DE5496354C /* PaneBookmarkStore.swift */; };
 		6C330167A736DB43775F5237 /* ClipboardRing.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8C7911D5429CFE85E2909003 /* ClipboardRing.swift */; };
 		5C5488B0ABA00FB42F3F7684 /* ClipboardRingController.swift in Sources */ = {isa = PBXBuildFile; fileRef = D84E0896A506BA5345F091FD /* ClipboardRingController.swift */; };
+		AFD85091993F4592B0C120D8 /* ThemingSettingsViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = A176B4E130D04E9AA36BB22F /* ThemingSettingsViewController.swift */; };
 		C3BAE12CDDD44982B1298623 /* RighterKit in Frameworks */ = {isa = PBXBuildFile; productRef = C21053F2085B4050AF1C9BFA /* RighterKit */; };
 /* End PBXBuildFile section */
 
@@ -148,6 +149,7 @@
 		93B52563303FA08C50838B12 /* ShortcutManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShortcutManager.swift; sourceTree = "<group>"; };
 		9D9768D98D1CED094D997021 /* AgentAlertsSettingsViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgentAlertsSettingsViewController.swift; sourceTree = "<group>"; };
 		A0470638C4541E7CC445E965 /* CommandPaletteController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CommandPaletteController.swift; sourceTree = "<group>"; };
+		A176B4E130D04E9AA36BB22F /* ThemingSettingsViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ThemingSettingsViewController.swift; sourceTree = "<group>"; };
 		A170F20CDD4D0BA06CB66797 /* SplitDividerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SplitDividerView.swift; sourceTree = "<group>"; };
 		AF0F76165C781858F66F857A /* SettingsWindowController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsWindowController.swift; sourceTree = "<group>"; };
 		BDA2BDB9E9A71D486669885F /* EntryResizeHandle.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EntryResizeHandle.swift; sourceTree = "<group>"; };
@@ -433,6 +435,7 @@
 				AF0F76165C781858F66F857A /* SettingsWindowController.swift */,
 				3F92DAA2BD2164BE6D647CC8 /* ShortcutsSettingsViewController.swift */,
 				85979DBC4ED613817A7140C1 /* TerminalSettingsViewController.swift */,
+				A176B4E130D04E9AA36BB22F /* ThemingSettingsViewController.swift */,
 			);
 			path = Settings;
 			sourceTree = "<group>";
@@ -746,6 +749,7 @@
 				53738DC870B6ABB2265017C5 /* TerminalCommandComposerController.swift in Sources */,
 				069BB01E9307FAD664BB9344 /* TerminalContent.swift in Sources */,
 				A8AE1448FDD26623A8C7A858 /* TerminalSettingsViewController.swift in Sources */,
+				AFD85091993F4592B0C120D8 /* ThemingSettingsViewController.swift in Sources */,
 				938D5CFCEC7E20094A7BC8E3 /* WebViewContent.swift in Sources */,
 				98DC93D223A5E15F9B4E51A0 /* Workspace.swift in Sources */,
 				D7FCDE89A0EC1FE458F5DBA2 /* WorkspaceAccentColor.swift in Sources */,
