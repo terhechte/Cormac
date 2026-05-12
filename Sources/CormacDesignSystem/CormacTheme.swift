@@ -310,7 +310,14 @@ public final class CormacThemeManager: @unchecked Sendable {
 public extension NSColor {
     convenience init?(cormacHex: String) {
         let trimmed = cormacHex.trimmingCharacters(in: .whitespacesAndNewlines)
-        let raw = trimmed.hasPrefix("#") ? String(trimmed.dropFirst()) : trimmed
+        let compact = trimmed.hasPrefix("#") ? String(trimmed.dropFirst()) : trimmed
+        let raw: String
+        switch compact.count {
+        case 3, 4:
+            raw = compact.map { "\($0)\($0)" }.joined()
+        default:
+            raw = compact
+        }
         guard raw.count == 6 || raw.count == 8,
               let value = UInt64(raw, radix: 16) else {
             return nil

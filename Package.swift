@@ -128,5 +128,9 @@ let package = Package(
             name: "CormacVimBindingsTests",
             dependencies: ["CormacVimBindings"]
         ),
+        .testTarget(
+            name: "CormacDesignSystemTests",
+            dependencies: ["CormacDesignSystem"]
+        ),
     ]
 )

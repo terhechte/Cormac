@@ -1,0 +1,85 @@
+import AppKit
+import CormacDesignSystem
+import XCTest
+
+final class ZedThemeImporterTests: XCTestCase {
+    func testImportsAllThemesFromZedThemeFamily() throws {
+        let json = """
+        {
+          "name": "Example Family",
+          "author": "Example",
+          "themes": [
+            {
+              "name": "Example Light",
+              "appearance": "light",
+              "style": {
+                "accents": ["#39f"],
+                "background": "#f0f0f0",
+                "title_bar.background": "#eeeeee",
+                "tab_bar.background": "#dddddd",
+                "tab.inactive_background": "#cccccc",
+                "tab.active_background": "#ffffff",
+                "toolbar.background": "#fafafa",
+                "editor.background": "#ffffff",
+                "editor.foreground": "#111111",
+                "editor.gutter.background": "#f7f7f7",
+                "text": "#222222",
+                "text.muted": "#777777",
+                "icon.accent": "#339cff",
+                "border.variant": "#bbbbbb",
+                "border.focused": "#339cff",
+                "pane.focused_border": "#339cff",
+                "panel.background": "#eeeeee",
+                "created.background": "#00ff0033",
+                "created": "#00aa44",
+                "deleted.background": "#ff000033",
+                "deleted": "#cc2233",
+                "warning": "#cc8800",
+                "success": "#00aa44",
+                "vim.normal.background": "#cc8800"
+              }
+            },
+            {
+              "name": "Example Dark",
+              "appearance": "dark",
+              "style": {
+                "background": "#111",
+                "editor.background": "#000000",
+                "text": "#eeeeee"
+              }
+            }
+          ]
+        }
+        """.data(using: .utf8)!
+
+        let imported = try CormacThemeImporter.decodeThemeFiles(from: json)
+
+        XCTAssertEqual(imported.map(\.name), ["Example Light", "Example Dark"])
+        XCTAssertEqual(imported[0].colors["color.appBackground"], "#F0F0F0")
+        XCTAssertEqual(imported[0].colors["color.stripBackground"], "#DDDDDD")
+        XCTAssertEqual(imported[0].colors["color.cardBackground"], "#FFFFFF")
+        XCTAssertEqual(imported[0].colors["color.activeBorder"], "#339CFF")
+        XCTAssertEqual(imported[0].colors["color.diffAddedLineBackground"], "#00FF0033")
+        XCTAssertEqual(imported[0].colors["color.diffAddedLineForeground"], "#00AA44")
+        XCTAssertEqual(imported[0].colors["color.diffRemovedLineBackground"], "#FF000033")
+        XCTAssertEqual(imported[0].colors["color.diffRemovedLineForeground"], "#CC2233")
+        XCTAssertEqual(imported[0].colors["color.vimModeAccent"], "#CC8800")
+        XCTAssertEqual(imported[1].colors["color.appBackground"], "#111111")
+    }
+
+    func testRejectsUnsupportedThemeJSON() {
+        let json = #"{"name":"not enough"}"#.data(using: .utf8)!
+
+        XCTAssertThrowsError(try CormacThemeImporter.decodeThemeFiles(from: json)) { error in
+            XCTAssertEqual(error as? CormacThemeImportError, .unsupportedFormat)
+        }
+    }
+
+    func testShortHexColorsAreNormalized() throws {
+        let color = try XCTUnwrap(NSColor(cormacHex: "#abc"))
+        XCTAssertEqual(color.cormacHexString, "#AABBCC")
+
+        let transparent = try XCTUnwrap(NSColor(cormacHex: "#abcd"))
+        XCTAssertEqual(transparent.cormacHexString, "#AABBCCDD")
+    }
+}

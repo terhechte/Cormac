@@ -428,10 +428,11 @@ final class ThemingSettingsViewController: NSViewController, NSTextFieldDelegate
 
         do {
             let data = try Data(contentsOf: url)
-            let document = try CormacThemeFile.decode(
+            let documents = try CormacThemeImporter.decodeThemeFiles(
                 from: data,
                 fallbackName: url.deletingPathExtension().lastPathComponent
             )
+            guard let document = chooseThemeDocument(from: documents) else { return }
             manager.applyTheme(document.theme)
         } catch {
             presentThemeError("The theme could not be imported.\n\n\(error.localizedDescription)")
@@ -470,6 +471,37 @@ final class ThemingSettingsViewController: NSViewController, NSTextFieldDelegate
         }
     }
 
+    private func chooseThemeDocument(from documents: [CormacThemeFile]) -> CormacThemeFile? {
+        guard documents.count > 1 else { return documents.first }
+
+        let popup = NSPopUpButton(frame: NSRect(x: 0, y: 0, width: 260, height: 26), pullsDown: false)
+        for document in documents {
+            popup.addItem(withTitle: document.name)
+        }
+
+        let label = CormacSettingsControls.label("Theme:", alignment: .right)
+        label.translatesAutoresizingMaskIntoConstraints = false
+        label.widthAnchor.constraint(equalToConstant: 58).isActive = true
+        popup.translatesAutoresizingMaskIntoConstraints = false
+        popup.widthAnchor.constraint(equalToConstant: 260).isActive = true
+
+        let stack = CormacSettingsControls.horizontalStack([label, popup], spacing: CormacDesign.Padding.medium)
+        stack.frame = NSRect(x: 0, y: 0, width: 340, height: 32)
+
+        let alert = NSAlert()
+        alert.alertStyle = .informational
+        alert.messageText = "Choose Theme Variant"
+        alert.informativeText = "This file contains multiple themes."
+        alert.accessoryView = stack
+        alert.addButton(withTitle: "Import")
+        alert.addButton(withTitle: "Cancel")
+
+        guard alert.runModal() == .alertFirstButtonReturn else { return nil }
+        let index = popup.indexOfSelectedItem
+        guard documents.indices.contains(index) else { return nil }
+        return documents[index]
+    }
+
     private static func loadBundledThemes() -> [BundledTheme] {
         var urls: [URL] = []
         let bundles = bundledThemeBundles()
@@ -482,15 +514,15 @@ final class ThemingSettingsViewController: NSViewController, NSTextFieldDelegate
         return urls
             .filter { seen.insert($0.standardizedFileURL).inserted }
             .sorted { $0.lastPathComponent.localizedCaseInsensitiveCompare($1.lastPathComponent) == .orderedAscending }
-            .compactMap { url in
+            .flatMap { url in
                 guard let data = try? Data(contentsOf: url),
-                      let document = try? CormacThemeFile.decode(
+                      let documents = try? CormacThemeImporter.decodeThemeFiles(
                         from: data,
                         fallbackName: url.deletingPathExtension().lastPathComponent
                       ) else {
-                    return nil
+                    return [BundledTheme]()
                 }
-                return BundledTheme(url: url, document: document)
+                return documents.map { BundledTheme(url: url, document: $0) }
             }
     }
 
