@@ -25,6 +25,9 @@ final class ZedThemeImporterTests: XCTestCase {
                 "editor.foreground": "#111111",
                 "editor.active_line.background": "#22222212",
                 "editor.gutter.background": "#f7f7f7",
+                "editor.line_number": "#888888",
+                "editor.selection_background": "#12345678",
+                "editor.cursor": "#fedcba",
                 "terminal.background": "#101010",
                 "terminal.foreground": "#fefefe",
                 "terminal.cursor": "#abcdef",
@@ -75,6 +78,13 @@ final class ZedThemeImporterTests: XCTestCase {
         XCTAssertEqual(imported[0].colors["color.fileListAlternateRowBackground"], "#22222212")
         XCTAssertEqual(imported[0].colors["color.fileListSelectedRowBackground"], "#CCCCCC4D")
         XCTAssertEqual(imported[0].colors["color.fileListFolderIcon"], "#339CFF")
+        XCTAssertEqual(imported[0].colors["color.editorBackground"], "#FFFFFF")
+        XCTAssertEqual(imported[0].colors["color.editorForeground"], "#111111")
+        XCTAssertEqual(imported[0].colors["color.editorGutterBackground"], "#F7F7F7")
+        XCTAssertEqual(imported[0].colors["color.editorLineNumber"], "#888888")
+        XCTAssertEqual(imported[0].colors["color.editorActiveLineBackground"], "#22222212")
+        XCTAssertEqual(imported[0].colors["color.editorSelectionBackground"], "#12345678")
+        XCTAssertEqual(imported[0].colors["color.editorCursor"], "#FEDCBA")
         XCTAssertEqual(imported[0].colors["color.terminalBackground"], "#101010")
         XCTAssertEqual(imported[0].colors["color.terminalForeground"], "#FEFEFE")
         XCTAssertEqual(imported[0].colors["color.terminalCursor"], "#ABCDEF")

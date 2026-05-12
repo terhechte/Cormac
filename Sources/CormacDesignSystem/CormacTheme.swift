@@ -15,6 +15,7 @@ public enum CormacThemeTokenGroup: String, CaseIterable, Codable, Sendable {
     case padding = "Padding"
     case margins = "Margins"
     case sizes = "Sizes"
+    case editor = "Editor"
     case terminal = "Terminal"
     case agentAttention = "Agent Attention"
 }
@@ -422,6 +423,19 @@ public enum CormacThemeDefaults {
         public static let fileListIcon = NSColor.secondaryLabelColor
         public static let fileListFolderIcon = NSColor.systemBlue
         public static let fileListGrid = NSColor.separatorColor.withAlphaComponent(0.35)
+        public static let editorBackground = NSColor(calibratedWhite: 0.10, alpha: 1)
+        public static let editorForeground = NSColor.labelColor
+        public static let editorGutterBackground = NSColor.controlBackgroundColor.withAlphaComponent(0.32)
+        public static let editorLineNumber = NSColor.tertiaryLabelColor
+        public static let editorActiveLineBackground = NSColor.selectedTextBackgroundColor.withAlphaComponent(0.10)
+        public static let editorSelectionBackground = NSColor.selectedTextBackgroundColor.withAlphaComponent(0.42)
+        public static let editorCursor = NSColor.controlAccentColor
+        public static let editorToolbarText = NSColor.secondaryLabelColor
+        public static let editorModeBackground = NSColor.controlAccentColor.withAlphaComponent(0.16)
+        public static let editorModeText = NSColor.labelColor
+        public static let editorCommandLineBackground = NSColor.controlBackgroundColor.withAlphaComponent(0.42)
+        public static let editorErrorBackground = NSColor.systemRed.withAlphaComponent(0.12)
+        public static let editorErrorForeground = NSColor.systemRed
         public static let terminalBackground = NSColor.black
         public static let terminalForeground = NSColor.white
         public static let terminalCursor = NSColor.white
@@ -524,6 +538,19 @@ public extension CormacThemeManager {
             .init(id: "color.fileListIcon", label: "File List Icon", group: .colors, defaultColor: CormacThemeDefaults.Color.fileListIcon),
             .init(id: "color.fileListFolderIcon", label: "File List Folder Icon", group: .colors, defaultColor: CormacThemeDefaults.Color.fileListFolderIcon),
             .init(id: "color.fileListGrid", label: "File List Grid", group: .colors, defaultColor: CormacThemeDefaults.Color.fileListGrid),
+            .init(id: "color.editorBackground", label: "Background", group: .editor, defaultColor: CormacThemeDefaults.Color.editorBackground),
+            .init(id: "color.editorForeground", label: "Foreground", group: .editor, defaultColor: CormacThemeDefaults.Color.editorForeground),
+            .init(id: "color.editorGutterBackground", label: "Gutter Background", group: .editor, defaultColor: CormacThemeDefaults.Color.editorGutterBackground),
+            .init(id: "color.editorLineNumber", label: "Line Number", group: .editor, defaultColor: CormacThemeDefaults.Color.editorLineNumber),
+            .init(id: "color.editorActiveLineBackground", label: "Active Line Background", group: .editor, defaultColor: CormacThemeDefaults.Color.editorActiveLineBackground),
+            .init(id: "color.editorSelectionBackground", label: "Selection Background", group: .editor, defaultColor: CormacThemeDefaults.Color.editorSelectionBackground),
+            .init(id: "color.editorCursor", label: "Cursor", group: .editor, defaultColor: CormacThemeDefaults.Color.editorCursor),
+            .init(id: "color.editorToolbarText", label: "Toolbar Text", group: .editor, defaultColor: CormacThemeDefaults.Color.editorToolbarText),
+            .init(id: "color.editorModeBackground", label: "Mode Background", group: .editor, defaultColor: CormacThemeDefaults.Color.editorModeBackground),
+            .init(id: "color.editorModeText", label: "Mode Text", group: .editor, defaultColor: CormacThemeDefaults.Color.editorModeText),
+            .init(id: "color.editorCommandLineBackground", label: "Command Line Background", group: .editor, defaultColor: CormacThemeDefaults.Color.editorCommandLineBackground),
+            .init(id: "color.editorErrorBackground", label: "Error Background", group: .editor, defaultColor: CormacThemeDefaults.Color.editorErrorBackground),
+            .init(id: "color.editorErrorForeground", label: "Error Foreground", group: .editor, defaultColor: CormacThemeDefaults.Color.editorErrorForeground),
             .init(id: "color.terminalBackground", label: "Background", group: .terminal, defaultColor: CormacThemeDefaults.Color.terminalBackground),
             .init(id: "color.terminalForeground", label: "Foreground", group: .terminal, defaultColor: CormacThemeDefaults.Color.terminalForeground),
             .init(id: "color.terminalCursor", label: "Cursor", group: .terminal, defaultColor: CormacThemeDefaults.Color.terminalCursor),

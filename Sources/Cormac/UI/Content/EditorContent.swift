@@ -43,6 +43,7 @@ final class EditorContent: NSObject, WorkspaceEntryContent {
     private let autosaveDelay: TimeInterval
     private var autosaveRequestID: UInt64 = 0
     private var pendingAutosaveRequestID: UInt64?
+    private var themeObserverToken: NSObjectProtocol?
 
     private(set) var title: String
     var onTitleChange: ((String) -> Void)?
@@ -111,6 +112,7 @@ final class EditorContent: NSObject, WorkspaceEntryContent {
         flushPendingAutosave()
         lspSession?.closeDocument(editor: editor, owner: self)
         lspSession = nil
+        removeThemeObserver()
     }
 
     func flushPendingAutosave() {
@@ -159,7 +161,6 @@ final class EditorContent: NSObject, WorkspaceEntryContent {
     private func setupViews() {
         containerView.autoresizingMask = [.width, .height]
         containerView.wantsLayer = true
-        containerView.layer?.backgroundColor = NSColor.textBackgroundColor.cgColor
 
         saveButton.image = NSImage(systemSymbolName: "square.and.arrow.down", accessibilityDescription: "Save")
         saveButton.imagePosition = .imageOnly
@@ -196,7 +197,6 @@ final class EditorContent: NSObject, WorkspaceEntryContent {
         statusLabel.translatesAutoresizingMaskIntoConstraints = false
 
         commandLineView.wantsLayer = true
-        commandLineView.layer?.backgroundColor = NSColor.controlBackgroundColor.withAlphaComponent(0.42).cgColor
         commandLineView.isHidden = true
         commandLineView.translatesAutoresizingMaskIntoConstraints = false
 
@@ -205,7 +205,6 @@ final class EditorContent: NSObject, WorkspaceEntryContent {
         commandLineView.addSubview(commandLineLabel)
 
         errorBar.wantsLayer = true
-        errorBar.layer?.backgroundColor = NSColor.systemRed.withAlphaComponent(0.12).cgColor
         errorBar.isHidden = true
         errorBar.translatesAutoresizingMaskIntoConstraints = false
 
@@ -307,6 +306,8 @@ final class EditorContent: NSObject, WorkspaceEntryContent {
         }
 
         NSLayoutConstraint.activate(constraints)
+        installThemeObserver()
+        applyTheme(refreshSnapshot: false)
     }
 
     private func wireEditorView() {
@@ -564,7 +565,7 @@ final class EditorContent: NSObject, WorkspaceEntryContent {
 
         updatePathLabel()
         modeLabel.stringValue = Self.label(for: snapshot.mode)
-        saveButton.contentTintColor = snapshot.modified ? .controlAccentColor : .secondaryLabelColor
+        updateSaveButtonTint()
 
         updateCommandLine()
         updateLspButtons()
@@ -1109,6 +1110,59 @@ final class EditorContent: NSObject, WorkspaceEntryContent {
         updateStatusLabel()
     }
 
+    private func installThemeObserver() {
+        guard themeObserverToken == nil else { return }
+        themeObserverToken = NotificationCenter.default.addObserver(
+            forName: CormacThemeManager.didChange,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.applyTheme(refreshSnapshot: true)
+            }
+        }
+    }
+
+    private func removeThemeObserver() {
+        if let themeObserverToken {
+            NotificationCenter.default.removeObserver(themeObserverToken)
+            self.themeObserverToken = nil
+        }
+    }
+
+    private func applyTheme(refreshSnapshot shouldRefreshSnapshot: Bool) {
+        containerView.layer?.backgroundColor = CormacDesign.Color.editorBackground.cgColor
+        toolbar.applyTheme()
+        pathLabel.textColor = CormacDesign.Color.editorToolbarText
+        statusLabel.textColor = CormacDesign.Color.editorToolbarText
+        commandLineView.layer?.backgroundColor = CormacDesign.Color.editorCommandLineBackground.cgColor
+        commandLineLabel.textColor = CormacDesign.Color.editorToolbarText
+        errorBar.layer?.backgroundColor = CormacDesign.Color.editorErrorBackground.cgColor
+        errorLabel.textColor = CormacDesign.Color.editorErrorForeground
+        modeLabel.textColor = CormacDesign.Color.editorModeText
+        modeLabel.applyCormacLayer(
+            backgroundColor: CormacDesign.Color.editorModeBackground,
+            cornerRadius: CormacDesign.Radius.control
+        )
+        updateSaveButtonTint()
+
+        editorView.applyTheme(viewportWidth: scrollView.contentView.bounds.width)
+        scrollView.drawsBackground = true
+        scrollView.backgroundColor = CormacDesign.Color.editorBackground
+        scrollView.contentView.backgroundColor = CormacDesign.Color.editorBackground
+        scrollView.needsDisplay = true
+
+        if shouldRefreshSnapshot {
+            refreshSnapshot(syncLsp: false)
+        }
+    }
+
+    private func updateSaveButtonTint() {
+        saveButton.contentTintColor = snapshot.modified
+            ? CormacDesign.Color.editorCursor
+            : CormacDesign.Color.editorToolbarText
+    }
+
     private func updateEditorViewportSize() throws {
         let size = editorView.viewportGridSize(viewportSize: scrollView.contentView.bounds.size)
         try editor.setViewportSize(width: size.width, height: size.height)
@@ -1333,11 +1387,13 @@ final class EditorErrorContent: WorkspaceEntryContent {
 
     private func setupViews() {
         containerView.wantsLayer = true
-        containerView.layer?.backgroundColor = NSColor.textBackgroundColor.cgColor
+        containerView.layer?.backgroundColor = CormacDesign.Color.editorBackground.cgColor
 
         titleLabel.alignment = .center
+        titleLabel.textColor = CormacDesign.Color.editorForeground
         titleLabel.translatesAutoresizingMaskIntoConstraints = false
         detailLabel.alignment = .center
+        detailLabel.textColor = CormacDesign.Color.editorToolbarText
         detailLabel.maximumNumberOfLines = 4
         detailLabel.lineBreakMode = .byWordWrapping
         detailLabel.translatesAutoresizingMaskIntoConstraints = false
@@ -1417,21 +1473,12 @@ private final class RighterEditorCanvasView: NSView {
 
     private var renderState: EditorRenderState
 
-    private let font = NSFont.monospacedSystemFont(ofSize: 13, weight: .regular)
-    private lazy var textAttributes: [NSAttributedString.Key: Any] = [
-        .font: font,
-        .foregroundColor: NSColor.textColor,
-    ]
-    private lazy var lineNumberAttributes: [NSAttributedString.Key: Any] = [
-        .font: NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .regular),
-        .foregroundColor: NSColor.tertiaryLabelColor,
-    ]
-    private lazy var italicFont: NSFont = {
-        NSFontManager.shared.convert(font, toHaveTrait: .italicFontMask)
-    }()
-    private lazy var charWidth: CGFloat = {
-        (" " as NSString).size(withAttributes: [.font: font]).width
-    }()
+    private var font = NSFont.monospacedSystemFont(ofSize: 13, weight: .regular)
+    private var lineNumberFont = NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .regular)
+    private var textAttributes: [NSAttributedString.Key: Any] = [:]
+    private var lineNumberAttributes: [NSAttributedString.Key: Any] = [:]
+    private var italicFont = NSFont.monospacedSystemFont(ofSize: 13, weight: .regular)
+    private var charWidth: CGFloat = 8
 
     private var lineHeight: CGFloat {
         ceil(font.ascender - font.descender + font.leading + 4)
@@ -1445,7 +1492,8 @@ private final class RighterEditorCanvasView: NSView {
         self.renderState = renderState
         super.init(frame: .zero)
         wantsLayer = true
-        layer?.backgroundColor = NSColor.textBackgroundColor.cgColor
+        refreshThemeMetrics()
+        layer?.backgroundColor = CormacDesign.Color.editorBackground.cgColor
     }
 
     required init?(coder: NSCoder) {
@@ -1460,6 +1508,13 @@ private final class RighterEditorCanvasView: NSView {
         updateDocumentSize(viewportWidth: viewportWidth)
         needsDisplay = true
         scrollCursorToVisible()
+    }
+
+    func applyTheme(viewportWidth: CGFloat) {
+        refreshThemeMetrics()
+        layer?.backgroundColor = CormacDesign.Color.editorBackground.cgColor
+        updateDocumentSize(viewportWidth: viewportWidth)
+        needsDisplay = true
     }
 
     func viewportGridSize(viewportSize: NSSize) -> (width: UInt64, height: UInt64) {
@@ -1479,7 +1534,7 @@ private final class RighterEditorCanvasView: NSView {
     }
 
     override func draw(_ dirtyRect: NSRect) {
-        NSColor.textBackgroundColor.setFill()
+        CormacDesign.Color.editorBackground.setFill()
         dirtyRect.fill()
 
         drawGutter(in: dirtyRect)
@@ -1538,7 +1593,7 @@ private final class RighterEditorCanvasView: NSView {
 
     private func drawGutter(in dirtyRect: NSRect) {
         let gutterRect = NSRect(x: 0, y: dirtyRect.minY, width: gutterWidth, height: dirtyRect.height)
-        NSColor.controlBackgroundColor.withAlphaComponent(0.32).setFill()
+        CormacDesign.Color.editorGutterBackground.setFill()
         gutterRect.fill()
     }
 
@@ -1552,7 +1607,7 @@ private final class RighterEditorCanvasView: NSView {
         for index in range {
             let rowY = verticalInset + CGFloat(index) * lineHeight
             if index == activeRow {
-                NSColor.selectedTextBackgroundColor.withAlphaComponent(0.10).setFill()
+                CormacDesign.Color.editorActiveLineBackground.setFill()
                 NSRect(x: gutterWidth, y: rowY, width: bounds.width - gutterWidth, height: lineHeight).fill()
             }
 
@@ -1589,7 +1644,7 @@ private final class RighterEditorCanvasView: NSView {
         let startRow = Self.clamped(Self.intClamped(start.row), lowerBound: 0, upperBound: renderState.rowCount - 1)
         let endRow = Self.clamped(Self.intClamped(end.row), lowerBound: 0, upperBound: renderState.rowCount - 1)
 
-        NSColor.selectedTextBackgroundColor.withAlphaComponent(0.42).setFill()
+        CormacDesign.Color.editorSelectionBackground.setFill()
         for row in visible where row >= startRow && row <= endRow {
             let y = verticalInset + CGFloat(row) * lineHeight
             switch renderState.snapshot.mode {
@@ -1612,7 +1667,7 @@ private final class RighterEditorCanvasView: NSView {
         let x = textOriginX + CGFloat(column) * charWidth
         let width: CGFloat = renderState.snapshot.mode == .insert ? 1.5 : max(2, charWidth)
 
-        NSColor.controlAccentColor.setFill()
+        CormacDesign.Color.editorCursor.setFill()
         NSRect(x: x, y: y + 2, width: width, height: lineHeight - 4).fill()
     }
 
@@ -1834,6 +1889,21 @@ private final class RighterEditorCanvasView: NSView {
         default:
             return .systemBlue
         }
+    }
+
+    private func refreshThemeMetrics() {
+        font = .monospacedSystemFont(ofSize: CormacDesign.Typography.monospaceBody, weight: .regular)
+        lineNumberFont = .monospacedDigitSystemFont(ofSize: CormacDesign.Typography.monospaceSmall, weight: .regular)
+        textAttributes = [
+            .font: font,
+            .foregroundColor: CormacDesign.Color.editorForeground,
+        ]
+        lineNumberAttributes = [
+            .font: lineNumberFont,
+            .foregroundColor: CormacDesign.Color.editorLineNumber,
+        ]
+        italicFont = NSFontManager.shared.convert(font, toHaveTrait: .italicFontMask)
+        charWidth = (" " as NSString).size(withAttributes: [.font: font]).width
     }
 
     private func textAttributes(for style: RighterHighlightStyle?) -> [NSAttributedString.Key: Any] {

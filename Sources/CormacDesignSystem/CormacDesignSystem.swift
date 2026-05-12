@@ -320,6 +320,60 @@ public enum CormacDesign {
             CormacDesign.themeColor("color.fileListGrid", default: CormacThemeDefaults.Color.fileListGrid)
         }
 
+        // MARK: - Editor palette
+
+        public static var editorBackground: NSColor {
+            CormacDesign.themeColor("color.editorBackground", default: CormacThemeDefaults.Color.editorBackground)
+        }
+
+        public static var editorForeground: NSColor {
+            CormacDesign.themeColor("color.editorForeground", default: CormacThemeDefaults.Color.editorForeground)
+        }
+
+        public static var editorGutterBackground: NSColor {
+            CormacDesign.themeColor("color.editorGutterBackground", default: CormacThemeDefaults.Color.editorGutterBackground)
+        }
+
+        public static var editorLineNumber: NSColor {
+            CormacDesign.themeColor("color.editorLineNumber", default: CormacThemeDefaults.Color.editorLineNumber)
+        }
+
+        public static var editorActiveLineBackground: NSColor {
+            CormacDesign.themeColor("color.editorActiveLineBackground", default: CormacThemeDefaults.Color.editorActiveLineBackground)
+        }
+
+        public static var editorSelectionBackground: NSColor {
+            CormacDesign.themeColor("color.editorSelectionBackground", default: CormacThemeDefaults.Color.editorSelectionBackground)
+        }
+
+        public static var editorCursor: NSColor {
+            CormacDesign.themeColor("color.editorCursor", default: CormacThemeDefaults.Color.editorCursor)
+        }
+
+        public static var editorToolbarText: NSColor {
+            CormacDesign.themeColor("color.editorToolbarText", default: CormacThemeDefaults.Color.editorToolbarText)
+        }
+
+        public static var editorModeBackground: NSColor {
+            CormacDesign.themeColor("color.editorModeBackground", default: CormacThemeDefaults.Color.editorModeBackground)
+        }
+
+        public static var editorModeText: NSColor {
+            CormacDesign.themeColor("color.editorModeText", default: CormacThemeDefaults.Color.editorModeText)
+        }
+
+        public static var editorCommandLineBackground: NSColor {
+            CormacDesign.themeColor("color.editorCommandLineBackground", default: CormacThemeDefaults.Color.editorCommandLineBackground)
+        }
+
+        public static var editorErrorBackground: NSColor {
+            CormacDesign.themeColor("color.editorErrorBackground", default: CormacThemeDefaults.Color.editorErrorBackground)
+        }
+
+        public static var editorErrorForeground: NSColor {
+            CormacDesign.themeColor("color.editorErrorForeground", default: CormacThemeDefaults.Color.editorErrorForeground)
+        }
+
         // MARK: - Ghostty terminal palette
 
         public static var terminalBackground: NSColor {
@@ -880,6 +934,10 @@ public final class CormacToolbarView: NSView {
     public required init?(coder: NSCoder) {
         super.init(coder: coder)
         translatesAutoresizingMaskIntoConstraints = false
+        applyCormacLayer(backgroundColor: CormacDesign.Color.toolbarBackground)
+    }
+
+    public func applyTheme() {
         applyCormacLayer(backgroundColor: CormacDesign.Color.toolbarBackground)
     }
 }
