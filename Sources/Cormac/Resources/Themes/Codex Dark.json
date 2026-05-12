@@ -1,0 +1,31 @@
+{
+  "colors" : {
+    "color.activeBorder" : "#979797",
+    "color.activeCardHeaderBackground" : "#202020",
+    "color.activeCardHeaderText" : "#FFFFFF",
+    "color.agentAttentionBorder" : "#47A3FF",
+    "color.agentAttentionIcon" : "#9ED6FF",
+    "color.appBackground" : "#121212",
+    "color.cardBackground" : "#000000",
+    "color.floatingChromeBackground" : "#323232B8",
+    "color.inactiveCardHeaderBackground" : "#151515",
+    "color.inactiveCardHeaderText" : "#ABABAB",
+    "color.runningIndicator" : "#30D158",
+    "color.sidebarControlActive" : "#0A84FF",
+    "color.sidebarFolderIcon" : "#0A84FF",
+    "color.stripBackground" : "#141414",
+    "color.vimModeAccent" : "#FFD60A"
+  },
+  "formatVersion" : 1,
+  "name" : "Codex Dark",
+  "numbers" : {
+    "cornerRadius.card" : 6,
+    "cornerRadius.cardHeader" : 6,
+    "cornerRadius.control" : 5,
+    "spacing.medium" : 8,
+    "spacing.settingsInset" : 24,
+    "typography.body" : 13,
+    "typography.caption" : 12,
+    "typography.monospaceBody" : 12
+  }
+}

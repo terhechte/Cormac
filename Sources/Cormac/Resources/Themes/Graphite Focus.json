@@ -1,0 +1,33 @@
+{
+  "colors" : {
+    "color.activeBorder" : "#D0D4D8",
+    "color.activeCardHeaderBackground" : "#2D3135",
+    "color.activeCardHeaderText" : "#F6F7F8",
+    "color.agentAttentionBorder" : "#65C6B8",
+    "color.agentAttentionIcon" : "#B7F2E8",
+    "color.appBackground" : "#0F1113",
+    "color.cardBackground" : "#08090A",
+    "color.diffAddedLineBackground" : "#18362C",
+    "color.diffRemovedLineBackground" : "#3B1D22",
+    "color.floatingChromeBackground" : "#303438D9",
+    "color.inactiveCardHeaderBackground" : "#191C1F",
+    "color.inactiveCardHeaderText" : "#A8B0B8",
+    "color.runningIndicator" : "#77D990",
+    "color.sidebarControlActive" : "#65C6B8",
+    "color.sidebarFolderIcon" : "#75B7E8",
+    "color.stripBackground" : "#101315",
+    "color.vimModeAccent" : "#E6C86E"
+  },
+  "formatVersion" : 1,
+  "name" : "Graphite Focus",
+  "numbers" : {
+    "cornerRadius.card" : 5,
+    "cornerRadius.cardHeader" : 5,
+    "cornerRadius.control" : 4,
+    "spacing.medium" : 8,
+    "spacing.settingsInset" : 22,
+    "typography.body" : 13,
+    "typography.caption" : 12,
+    "typography.monospaceBody" : 12
+  }
+}

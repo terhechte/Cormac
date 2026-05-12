@@ -48,6 +48,9 @@ let package = Package(
                 "CormacVimBindings",
                 .product(name: "RighterKit", package: "RighterKit"),
             ],
+            resources: [
+                .process("Resources/Themes"),
+            ],
             linkerSettings: [
                 .linkedFramework("ApplicationServices"),
                 .linkedFramework("Carbon"),

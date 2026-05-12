@@ -32,6 +32,7 @@
 		5D0B3D48362491BB000044AD /* AgentAlertsSettingsViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9D9768D98D1CED094D997021 /* AgentAlertsSettingsViewController.swift */; };
 		5E520D56F8B1A783991B136B /* terminfo in Resources */ = {isa = PBXBuildFile; fileRef = 45B465A31AE5D7B198ACFA27 /* terminfo */; };
 		FE212EE235294769A7EC13D0 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = F74F04EB807A47179EFD941D /* Assets.xcassets */; };
+		FDFB4D7A8CB746449712D1F5 /* Themes in Resources */ = {isa = PBXBuildFile; fileRef = 45E9831CC7534F82944BE17D /* Themes */; };
 		63D25E707AACEB85F4508687 /* SplitDividerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A170F20CDD4D0BA06CB66797 /* SplitDividerView.swift */; };
 		66A11E2A37B4235FDB5938CD /* IndexingStatus.swift in Sources */ = {isa = PBXBuildFile; fileRef = D54D9BD5DFA338290DF508E4 /* IndexingStatus.swift */; };
 		66E97675CF5B0C12D7193B61 /* LaunchOptions.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0B011629E1E9958F5A4206C7 /* LaunchOptions.swift */; };
@@ -124,6 +125,7 @@
 		3F92DAA2BD2164BE6D647CC8 /* ShortcutsSettingsViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShortcutsSettingsViewController.swift; sourceTree = "<group>"; };
 		4324A6B9FA7350EDE4D46032 /* GitDiffContent.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GitDiffContent.swift; sourceTree = "<group>"; };
 		45B465A31AE5D7B198ACFA27 /* terminfo */ = {isa = PBXFileReference; lastKnownFileType = folder; name = terminfo; path = "Vendor/ghostty/zig-out/share/terminfo"; sourceTree = SOURCE_ROOT; };
+		45E9831CC7534F82944BE17D /* Themes */ = {isa = PBXFileReference; lastKnownFileType = folder; name = Themes; path = Sources/Cormac/Resources/Themes; sourceTree = SOURCE_ROOT; };
 		F74F04EB807A47179EFD941D /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		461A46A125A2E18B45D3889B /* StringSanitization.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StringSanitization.swift; sourceTree = "<group>"; };
 		4803D4B4C3BCBECAF1BB458F /* WorkspaceTabBar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkspaceTabBar.swift; sourceTree = "<group>"; };
@@ -404,6 +406,7 @@
 			isa = PBXGroup;
 			children = (
 				F74F04EB807A47179EFD941D /* Assets.xcassets */,
+				45E9831CC7534F82944BE17D /* Themes */,
 			);
 			path = App;
 			sourceTree = "<group>";
@@ -642,6 +645,7 @@
 			files = (
 				CD2C11D329E34E303CBECD5D /* ghostty in Resources */,
 				5E520D56F8B1A783991B136B /* terminfo in Resources */,
+				FDFB4D7A8CB746449712D1F5 /* Themes in Resources */,
 				FE212EE235294769A7EC13D0 /* Assets.xcassets in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;

@@ -81,6 +81,49 @@ public struct CormacTheme: Codable, Equatable, Sendable {
     }
 }
 
+public struct CormacThemeFile: Codable, Equatable, Sendable {
+    public var formatVersion: Int
+    public var name: String
+    public var colors: [String: String]
+    public var numbers: [String: Double]
+
+    public init(
+        formatVersion: Int = 1,
+        name: String,
+        colors: [String: String] = [:],
+        numbers: [String: Double] = [:]
+    ) {
+        self.formatVersion = formatVersion
+        self.name = name
+        self.colors = colors
+        self.numbers = numbers
+    }
+
+    public init(name: String, theme: CormacTheme) {
+        self.init(name: name, colors: theme.colors, numbers: theme.numbers)
+    }
+
+    public var theme: CormacTheme {
+        CormacTheme(colors: colors, numbers: numbers)
+    }
+
+    public static func decode(from data: Data, fallbackName: String = "Imported Theme") throws -> CormacThemeFile {
+        let decoder = JSONDecoder()
+        do {
+            return try decoder.decode(CormacThemeFile.self, from: data)
+        } catch {
+            let legacyTheme = try decoder.decode(CormacTheme.self, from: data)
+            return CormacThemeFile(name: fallbackName, theme: legacyTheme)
+        }
+    }
+
+    public func encodedJSON() throws -> Data {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
+        return try encoder.encode(self)
+    }
+}
+
 public final class CormacThemeManager: @unchecked Sendable {
     public nonisolated static let didChange = Notification.Name("CormacThemeManager.didChange")
     public static let shared = CormacThemeManager()
@@ -169,6 +212,35 @@ public final class CormacThemeManager: @unchecked Sendable {
         save(next)
     }
 
+    public func applyTheme(_ theme: CormacTheme) {
+        save(sanitized(theme))
+    }
+
+    public func resolvedTheme(tokens: [CormacThemeToken] = CormacThemeManager.tokens) -> CormacTheme {
+        var colors: [String: String] = [:]
+        var numbers: [String: Double] = [:]
+
+        for token in tokens {
+            switch token.kind {
+            case .color:
+                guard let hex = token.defaultColorHex,
+                      let defaultColor = NSColor(cormacHex: hex) else {
+                    continue
+                }
+                colors[token.id] = colorHex(id: token.id, default: defaultColor)
+            case .number:
+                guard let defaultNumber = token.defaultNumber else { continue }
+                numbers[token.id] = numberValue(id: token.id, default: defaultNumber)
+            }
+        }
+
+        return CormacTheme(colors: colors, numbers: numbers)
+    }
+
+    public func resolvedThemeFile(name: String, tokens: [CormacThemeToken] = CormacThemeManager.tokens) -> CormacThemeFile {
+        CormacThemeFile(name: name, theme: resolvedTheme(tokens: tokens))
+    }
+
     public func resetToken(id: String) {
         lock.lock()
         var next = storedTheme
@@ -180,6 +252,35 @@ public final class CormacThemeManager: @unchecked Sendable {
 
     public func resetAll() {
         save(CormacTheme())
+    }
+
+    private func sanitized(_ theme: CormacTheme) -> CormacTheme {
+        var colorIDs: [String: CormacThemeToken] = [:]
+        var numberIDs: [String: CormacThemeToken] = [:]
+
+        for token in Self.tokens {
+            switch token.kind {
+            case .color:
+                colorIDs[token.id] = token
+            case .number:
+                numberIDs[token.id] = token
+            }
+        }
+
+        let colors = theme.colors.reduce(into: [String: String]()) { result, item in
+            guard colorIDs[item.key] != nil,
+                  let color = NSColor(cormacHex: item.value) else { return }
+            result[item.key] = color.cormacHexString
+        }
+
+        let numbers = theme.numbers.reduce(into: [String: Double]()) { result, item in
+            guard let token = numberIDs[item.key] else { return }
+            let minValue = token.minValue ?? -Double.greatestFiniteMagnitude
+            let maxValue = token.maxValue ?? .greatestFiniteMagnitude
+            result[item.key] = min(max(item.value, minValue), maxValue)
+        }
+
+        return CormacTheme(colors: colors, numbers: numbers)
     }
 
     private func save(_ next: CormacTheme) {

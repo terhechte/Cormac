@@ -1,8 +1,14 @@
 import AppKit
 import CormacDesignSystem
+import UniformTypeIdentifiers
 
 @MainActor
 final class ThemingSettingsViewController: NSViewController, NSTextFieldDelegate {
+    private struct BundledTheme {
+        var url: URL
+        var document: CormacThemeFile
+    }
+
     private final class TokenControls {
         weak var colorWell: NSColorWell?
         weak var field: NSTextField?
@@ -21,11 +27,15 @@ final class ThemingSettingsViewController: NSViewController, NSTextFieldDelegate
 
     private let tokens = CormacThemeManager.tokens
     private let manager = CormacThemeManager.shared
+    private let presetPopup = NSPopUpButton()
     private var controlsByTokenID: [String: TokenControls] = [:]
+    private var bundledThemes: [BundledTheme] = []
     private var observerToken: NSObjectProtocol?
     private var isSyncingControls = false
 
     override func loadView() {
+        bundledThemes = Self.loadBundledThemes()
+
         let root = NSView(frame: NSRect(x: 0, y: 0, width: 700, height: 560))
         root.autoresizingMask = [.width, .height]
         view = root
@@ -115,6 +125,26 @@ final class ThemingSettingsViewController: NSViewController, NSTextFieldDelegate
         title.translatesAutoresizingMaskIntoConstraints = false
         container.addSubview(title)
 
+        let presetLabel = CormacSettingsControls.label("Preset:", alignment: .right)
+        presetLabel.translatesAutoresizingMaskIntoConstraints = false
+        container.addSubview(presetLabel)
+
+        presetPopup.applyCormacPopupStyle(fontSize: 12)
+        presetPopup.target = self
+        presetPopup.action = #selector(presetChanged(_:))
+        presetPopup.translatesAutoresizingMaskIntoConstraints = false
+        presetPopup.widthAnchor.constraint(equalToConstant: 220).isActive = true
+        container.addSubview(presetPopup)
+        populatePresetPopup()
+
+        let importButton = CormacSettingsControls.resetButton(title: "Import JSON...", target: self, action: #selector(importTheme(_:)))
+        importButton.translatesAutoresizingMaskIntoConstraints = false
+        container.addSubview(importButton)
+
+        let exportButton = CormacSettingsControls.resetButton(title: "Export JSON...", target: self, action: #selector(exportTheme(_:)))
+        exportButton.translatesAutoresizingMaskIntoConstraints = false
+        container.addSubview(exportButton)
+
         let resetButton = CormacSettingsControls.resetButton(title: "Reset All", target: self, action: #selector(resetAll(_:)))
         resetButton.translatesAutoresizingMaskIntoConstraints = false
         container.addSubview(resetButton)
@@ -126,6 +156,22 @@ final class ThemingSettingsViewController: NSViewController, NSTextFieldDelegate
 
             resetButton.trailingAnchor.constraint(equalTo: container.trailingAnchor),
             resetButton.centerYAnchor.constraint(equalTo: title.centerYAnchor),
+
+            presetLabel.leadingAnchor.constraint(equalTo: container.leadingAnchor),
+            presetLabel.centerYAnchor.constraint(equalTo: presetPopup.centerYAnchor),
+            presetLabel.widthAnchor.constraint(equalToConstant: 58),
+
+            presetPopup.leadingAnchor.constraint(equalTo: presetLabel.trailingAnchor, constant: CormacDesign.Padding.medium),
+            presetPopup.topAnchor.constraint(equalTo: title.bottomAnchor, constant: CormacDesign.Padding.large),
+            presetPopup.bottomAnchor.constraint(equalTo: container.bottomAnchor),
+
+            importButton.leadingAnchor.constraint(equalTo: presetPopup.trailingAnchor, constant: CormacDesign.Padding.medium),
+            importButton.centerYAnchor.constraint(equalTo: presetPopup.centerYAnchor),
+
+            exportButton.leadingAnchor.constraint(equalTo: importButton.trailingAnchor, constant: CormacDesign.Padding.small),
+            exportButton.centerYAnchor.constraint(equalTo: presetPopup.centerYAnchor),
+            exportButton.trailingAnchor.constraint(lessThanOrEqualTo: container.trailingAnchor),
+
             container.widthAnchor.constraint(greaterThanOrEqualToConstant: 600),
         ])
 
@@ -253,6 +299,27 @@ final class ThemingSettingsViewController: NSViewController, NSTextFieldDelegate
         tokens.first { $0.id == id }
     }
 
+    private func populatePresetPopup() {
+        presetPopup.removeAllItems()
+        presetPopup.addItem(withTitle: "Custom")
+        presetPopup.menu?.items.last?.representedObject = nil
+
+        for theme in bundledThemes {
+            presetPopup.addItem(withTitle: theme.document.name)
+            presetPopup.menu?.items.last?.representedObject = theme.url
+        }
+        syncPresetSelection()
+    }
+
+    private func syncPresetSelection() {
+        let current = manager.theme
+        if let index = bundledThemes.firstIndex(where: { $0.document.theme == current }) {
+            presetPopup.selectItem(at: index + 1)
+        } else {
+            presetPopup.selectItem(at: 0)
+        }
+    }
+
     private func rounded(_ value: Double, for token: CormacThemeToken) -> Double {
         let step = token.step ?? 1
         guard step > 0 else { return value }
@@ -278,6 +345,7 @@ final class ThemingSettingsViewController: NSViewController, NSTextFieldDelegate
                 controls.slider?.doubleValue = value
             }
         }
+        syncPresetSelection()
     }
 
     private func applyNumber(_ value: Double, id: String) {
@@ -330,6 +398,46 @@ final class ThemingSettingsViewController: NSViewController, NSTextFieldDelegate
         manager.resetAll()
     }
 
+    @objc private func presetChanged(_ sender: NSPopUpButton) {
+        let index = sender.indexOfSelectedItem
+        guard index > 0, bundledThemes.indices.contains(index - 1) else { return }
+        manager.applyTheme(bundledThemes[index - 1].document.theme)
+    }
+
+    @objc private func exportTheme(_ sender: Any?) {
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [.json]
+        panel.canCreateDirectories = true
+        panel.nameFieldStringValue = "\(currentThemeNameForExport()).json"
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+
+        do {
+            let document = manager.resolvedThemeFile(name: currentThemeNameForExport(), tokens: tokens)
+            try document.encodedJSON().write(to: url, options: .atomic)
+        } catch {
+            presentThemeError("The theme could not be exported.\n\n\(error.localizedDescription)")
+        }
+    }
+
+    @objc private func importTheme(_ sender: Any?) {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.json]
+        panel.allowsMultipleSelection = false
+        panel.canChooseDirectories = false
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+
+        do {
+            let data = try Data(contentsOf: url)
+            let document = try CormacThemeFile.decode(
+                from: data,
+                fallbackName: url.deletingPathExtension().lastPathComponent
+            )
+            manager.applyTheme(document.theme)
+        } catch {
+            presentThemeError("The theme could not be imported.\n\n\(error.localizedDescription)")
+        }
+    }
+
     func controlTextDidEndEditing(_ obj: Notification) {
         guard let field = obj.object as? NSTextField,
               let id = field.identifier?.rawValue,
@@ -341,5 +449,56 @@ final class ThemingSettingsViewController: NSViewController, NSTextFieldDelegate
         case .number:
             applyNumber(field.doubleValue, id: id)
         }
+    }
+
+    private func currentThemeNameForExport() -> String {
+        if let index = bundledThemes.firstIndex(where: { $0.document.theme == manager.theme }) {
+            return bundledThemes[index].document.name
+        }
+        return "Cormac Custom Theme"
+    }
+
+    private func presentThemeError(_ message: String) {
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = "Theme Error"
+        alert.informativeText = message
+        if let window = view.window {
+            alert.beginSheetModal(for: window)
+        } else {
+            alert.runModal()
+        }
+    }
+
+    private static func loadBundledThemes() -> [BundledTheme] {
+        var urls: [URL] = []
+        let bundles = bundledThemeBundles()
+        for bundle in bundles {
+            urls.append(contentsOf: bundle.urls(forResourcesWithExtension: "json", subdirectory: "Themes") ?? [])
+            urls.append(contentsOf: bundle.urls(forResourcesWithExtension: "json", subdirectory: nil) ?? [])
+        }
+
+        var seen = Set<URL>()
+        return urls
+            .filter { seen.insert($0.standardizedFileURL).inserted }
+            .sorted { $0.lastPathComponent.localizedCaseInsensitiveCompare($1.lastPathComponent) == .orderedAscending }
+            .compactMap { url in
+                guard let data = try? Data(contentsOf: url),
+                      let document = try? CormacThemeFile.decode(
+                        from: data,
+                        fallbackName: url.deletingPathExtension().lastPathComponent
+                      ) else {
+                    return nil
+                }
+                return BundledTheme(url: url, document: document)
+            }
+    }
+
+    private static func bundledThemeBundles() -> [Bundle] {
+        var bundles: [Bundle] = [Bundle.main]
+#if SWIFT_PACKAGE
+        bundles.append(Bundle.module)
+#endif
+        return bundles
     }
 }

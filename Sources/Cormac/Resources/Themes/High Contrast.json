@@ -1,0 +1,37 @@
+{
+  "colors" : {
+    "color.activeBorder" : "#FFFFFF",
+    "color.activeCardHeaderBackground" : "#363636",
+    "color.activeCardHeaderText" : "#FFFFFF",
+    "color.agentAttentionBorder" : "#00D5FF",
+    "color.agentAttentionIcon" : "#C8F8FF",
+    "color.appBackground" : "#000000",
+    "color.cardBackground" : "#000000",
+    "color.elevatedBorder" : "#FFFFFF99",
+    "color.floatingChromeBackground" : "#1F1F1FEF",
+    "color.inactiveCardHeaderBackground" : "#101010",
+    "color.inactiveCardHeaderText" : "#E5E5E5",
+    "color.runningIndicator" : "#00FF66",
+    "color.sidebarControlActive" : "#00D5FF",
+    "color.sidebarFolderIcon" : "#00D5FF",
+    "color.sidebarIcon" : "#F2F2F2",
+    "color.sidebarSecondaryText" : "#D7D7D7",
+    "color.statusBarText" : "#F2F2F2",
+    "color.stripBackground" : "#050505",
+    "color.vimModeAccent" : "#FFE45C"
+  },
+  "formatVersion" : 1,
+  "name" : "High Contrast",
+  "numbers" : {
+    "agentAttention.cardBorderWidth" : 3,
+    "cornerRadius.card" : 4,
+    "cornerRadius.cardHeader" : 4,
+    "cornerRadius.control" : 4,
+    "size.internalDividerThickness" : 1.5,
+    "spacing.medium" : 8,
+    "spacing.settingsInset" : 24,
+    "typography.body" : 13.5,
+    "typography.caption" : 12.5,
+    "typography.monospaceBody" : 12.5
+  }
+}
