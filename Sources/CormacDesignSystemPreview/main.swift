@@ -81,8 +81,8 @@ private final class DesignSystemCatalogView: NSView {
 
         stackView.orientation = .vertical
         stackView.alignment = .leading
-        stackView.spacing = CormacDesign.Spacing.xlarge
-        stackView.edgeInsets = NSEdgeInsets(top: 24, left: 24, bottom: 24, right: 24)
+        stackView.spacing = CormacDesign.Margin.PreviewCatalog.rowGap
+        stackView.edgeInsets = CormacDesign.Padding.PreviewCatalog.content.nsEdgeInsets
         stackView.translatesAutoresizingMaskIntoConstraints = false
 
         let documentView = NSView()
@@ -111,6 +111,25 @@ private final class DesignSystemCatalogView: NSView {
 
         let colorGrid = makeWrappingGrid()
         stackView.addArrangedSubview(colorGrid)
+
+        stackView.addArrangedSubview(sectionTitle("Layout"))
+        stackView.addArrangedSubview(row(name: "Corner radii", sample: makeLayoutTokenSample([
+            ("control", CormacDesign.CornerRadius.control),
+            ("card", CormacDesign.CornerRadius.card),
+            ("overlay", CormacDesign.CornerRadius.overlay),
+            ("pill", CormacDesign.CornerRadius.pill),
+        ], rounded: true)))
+        stackView.addArrangedSubview(row(name: "Padding", sample: makeLayoutTokenSample([
+            ("small", CormacDesign.Padding.small),
+            ("medium", CormacDesign.Padding.medium),
+            ("panel", CormacDesign.Padding.panel),
+            ("settings", CormacDesign.Padding.settings),
+        ])))
+        stackView.addArrangedSubview(row(name: "Margins", sample: makeLayoutTokenSample([
+            ("sidebarTop", CormacDesign.Margin.WindowChrome.sidebarTop),
+            ("entryHelp", CormacDesign.Margin.EntryCard.helpHorizontal),
+            ("section", CormacDesign.Margin.PreviewCatalog.sectionGap),
+        ])))
 
         stackView.addArrangedSubview(sectionTitle("Typography"))
         CormacLabelStyle.previewCases.forEach { style in
@@ -315,6 +334,37 @@ private final class DesignSystemCatalogView: NSView {
             textLabel.centerYAnchor.constraint(equalTo: row.centerYAnchor),
         ])
         return row
+    }
+
+    private func makeLayoutTokenSample(_ values: [(String, CGFloat)], rounded: Bool = false) -> NSView {
+        let stack = NSStackView()
+        stack.orientation = .horizontal
+        stack.alignment = .centerY
+        stack.spacing = CormacDesign.Padding.xlarge
+
+        for (name, value) in values {
+            let block = NSView()
+            block.translatesAutoresizingMaskIntoConstraints = false
+            block.applyCormacLayer(
+                backgroundColor: CormacDesign.Color.floatingChromeBackground,
+                cornerRadius: rounded ? value : CormacDesign.CornerRadius.control,
+                borderColor: CormacDesign.Color.elevatedBorder,
+                borderWidth: 1
+            )
+
+            let label = NSTextField.cormacLabel("\(name) \(Int(value))", style: .monospaceCaption, color: .secondaryLabelColor)
+            let item = NSStackView(views: [block, label])
+            item.orientation = .horizontal
+            item.alignment = .centerY
+            item.spacing = CormacDesign.Padding.medium
+
+            NSLayoutConstraint.activate([
+                block.widthAnchor.constraint(equalToConstant: max(20, value * 2)),
+                block.heightAnchor.constraint(equalToConstant: 20),
+            ])
+            stack.addArrangedSubview(item)
+        }
+        return stack
     }
 
     private func makeKeyRecorderSample(recording: Bool) -> NSView {

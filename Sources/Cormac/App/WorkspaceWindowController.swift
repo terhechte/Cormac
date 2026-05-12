@@ -2825,23 +2825,23 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
         self.workNotesWidthConstraint = workNotesWidthConstraint
 
         let constraints = [
-            fileNavigatorToggleButton.leadingAnchor.constraint(equalTo: rootContentView.leadingAnchor, constant: 72),
-            fileNavigatorToggleButton.topAnchor.constraint(equalTo: rootContentView.topAnchor, constant: 7),
+            fileNavigatorToggleButton.leadingAnchor.constraint(equalTo: rootContentView.leadingAnchor, constant: CormacDesign.Margin.WindowChrome.leadingToolbarOffset),
+            fileNavigatorToggleButton.topAnchor.constraint(equalTo: rootContentView.topAnchor, constant: CormacDesign.Margin.WindowChrome.toolbarButtonTop),
             fileNavigatorToggleButton.widthAnchor.constraint(equalToConstant: CormacDesign.Size.toolbarIconButton.width),
             fileNavigatorToggleButton.heightAnchor.constraint(equalToConstant: CormacDesign.Size.toolbarIconButton.height),
 
-            workNotesToggleButton.trailingAnchor.constraint(equalTo: rootContentView.trailingAnchor, constant: -12),
-            workNotesToggleButton.topAnchor.constraint(equalTo: rootContentView.topAnchor, constant: 7),
+            workNotesToggleButton.trailingAnchor.constraint(equalTo: rootContentView.trailingAnchor, constant: -CormacDesign.Margin.WindowChrome.trailingToolbarButton),
+            workNotesToggleButton.topAnchor.constraint(equalTo: rootContentView.topAnchor, constant: CormacDesign.Margin.WindowChrome.toolbarButtonTop),
             workNotesToggleButton.widthAnchor.constraint(equalToConstant: CormacDesign.Size.toolbarIconButton.width),
             workNotesToggleButton.heightAnchor.constraint(equalToConstant: CormacDesign.Size.toolbarIconButton.height),
 
-            tabBarView.leadingAnchor.constraint(equalTo: fileNavigatorToggleButton.trailingAnchor, constant: 8),
-            tabBarView.trailingAnchor.constraint(equalTo: workNotesToggleButton.leadingAnchor, constant: -8),
-            tabBarView.topAnchor.constraint(equalTo: rootContentView.topAnchor, constant: 4),
-            tabBarView.heightAnchor.constraint(equalToConstant: 34),
+            tabBarView.leadingAnchor.constraint(equalTo: fileNavigatorToggleButton.trailingAnchor, constant: CormacDesign.Margin.WindowChrome.tabBarHorizontalGap),
+            tabBarView.trailingAnchor.constraint(equalTo: workNotesToggleButton.leadingAnchor, constant: -CormacDesign.Margin.WindowChrome.tabBarHorizontalGap),
+            tabBarView.topAnchor.constraint(equalTo: rootContentView.topAnchor, constant: CormacDesign.Margin.WindowChrome.tabBarTop),
+            tabBarView.heightAnchor.constraint(equalToConstant: CormacDesign.Margin.WindowChrome.tabBarHeight),
 
             fileNavigatorSidebar.leadingAnchor.constraint(equalTo: rootContentView.leadingAnchor),
-            fileNavigatorSidebar.topAnchor.constraint(equalTo: tabBarView.bottomAnchor, constant: 6),
+            fileNavigatorSidebar.topAnchor.constraint(equalTo: tabBarView.bottomAnchor, constant: CormacDesign.Margin.WindowChrome.sidebarTop),
             fileNavigatorSidebar.bottomAnchor.constraint(equalTo: statusBarView.topAnchor),
             fileNavigatorWidthConstraint,
 
@@ -2851,7 +2851,7 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
             fileNavigatorResizeHandle.bottomAnchor.constraint(equalTo: fileNavigatorSidebar.bottomAnchor),
 
             workNotesSidebar.trailingAnchor.constraint(equalTo: rootContentView.trailingAnchor),
-            workNotesSidebar.topAnchor.constraint(equalTo: tabBarView.bottomAnchor, constant: 6),
+            workNotesSidebar.topAnchor.constraint(equalTo: tabBarView.bottomAnchor, constant: CormacDesign.Margin.WindowChrome.sidebarTop),
             workNotesSidebar.bottomAnchor.constraint(equalTo: statusBarView.topAnchor),
             workNotesWidthConstraint,
 
@@ -2863,7 +2863,7 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
             workspaceViewport.leadingAnchor.constraint(equalTo: fileNavigatorSidebar.trailingAnchor),
             workspaceViewport.trailingAnchor.constraint(equalTo: workNotesSidebar.leadingAnchor),
             workspaceViewport.bottomAnchor.constraint(equalTo: statusBarView.topAnchor),
-            workspaceViewport.topAnchor.constraint(equalTo: tabBarView.bottomAnchor, constant: 6),
+            workspaceViewport.topAnchor.constraint(equalTo: tabBarView.bottomAnchor, constant: CormacDesign.Margin.WindowChrome.sidebarTop),
 
             statusBarView.leadingAnchor.constraint(equalTo: rootContentView.leadingAnchor),
             statusBarView.trailingAnchor.constraint(equalTo: rootContentView.trailingAnchor),
@@ -2878,8 +2878,8 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
         indexingIndicator.isHidden = true
         rootContentView.addSubview(indexingIndicator, positioned: .above, relativeTo: workspaceViewport)
         NSLayoutConstraint.activate([
-            indexingIndicator.trailingAnchor.constraint(equalTo: workspaceViewport.trailingAnchor, constant: -12),
-            indexingIndicator.bottomAnchor.constraint(equalTo: statusBarView.topAnchor, constant: -10),
+            indexingIndicator.trailingAnchor.constraint(equalTo: workspaceViewport.trailingAnchor, constant: -CormacDesign.Margin.WindowChrome.indexingTrailing),
+            indexingIndicator.bottomAnchor.constraint(equalTo: statusBarView.topAnchor, constant: -CormacDesign.Margin.WindowChrome.indexingBottom),
         ])
 
         installMinimap()
@@ -5783,31 +5783,31 @@ private final class WorkspaceFileNavigatorSidebarView: NSView, NSOutlineViewData
             backgroundView.topAnchor.constraint(equalTo: topAnchor),
             backgroundView.bottomAnchor.constraint(equalTo: bottomAnchor),
 
-            modeControl.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 8),
-            modeControl.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -8),
-            modeControl.topAnchor.constraint(equalTo: topAnchor, constant: 8),
-            modeControl.heightAnchor.constraint(equalToConstant: 22),
+            modeControl.leadingAnchor.constraint(equalTo: leadingAnchor, constant: CormacDesign.Padding.Sidebar.controlHorizontal),
+            modeControl.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -CormacDesign.Padding.Sidebar.controlHorizontal),
+            modeControl.topAnchor.constraint(equalTo: topAnchor, constant: CormacDesign.Padding.Sidebar.controlTop),
+            modeControl.heightAnchor.constraint(equalToConstant: CormacDesign.Size.sidebarModeControlHeight),
 
-            controls.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -8),
+            controls.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -CormacDesign.Padding.Sidebar.controlHorizontal),
             controls.centerYAnchor.constraint(equalTo: searchField.centerYAnchor),
 
             scrollView.leadingAnchor.constraint(equalTo: leadingAnchor),
             scrollView.trailingAnchor.constraint(equalTo: trailingAnchor),
-            scrollView.topAnchor.constraint(equalTo: modeControl.bottomAnchor, constant: 8),
-            scrollView.bottomAnchor.constraint(equalTo: searchField.topAnchor, constant: -8),
+            scrollView.topAnchor.constraint(equalTo: modeControl.bottomAnchor, constant: CormacDesign.Margin.Sidebar.modeToListGap),
+            scrollView.bottomAnchor.constraint(equalTo: searchField.topAnchor, constant: -CormacDesign.Margin.Sidebar.searchToControlsGap),
 
             interactionScrollView.leadingAnchor.constraint(equalTo: leadingAnchor),
             interactionScrollView.trailingAnchor.constraint(equalTo: trailingAnchor),
-            interactionScrollView.topAnchor.constraint(equalTo: modeControl.bottomAnchor, constant: 8),
-            interactionScrollView.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -8),
+            interactionScrollView.topAnchor.constraint(equalTo: modeControl.bottomAnchor, constant: CormacDesign.Margin.Sidebar.modeToListGap),
+            interactionScrollView.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -CormacDesign.Margin.Sidebar.interactionBottom),
 
-            searchField.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 10),
-            searchField.trailingAnchor.constraint(equalTo: controls.leadingAnchor, constant: -8),
-            searchField.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -10),
-            searchField.heightAnchor.constraint(equalToConstant: 26),
+            searchField.leadingAnchor.constraint(equalTo: leadingAnchor, constant: CormacDesign.Padding.Sidebar.searchLeading),
+            searchField.trailingAnchor.constraint(equalTo: controls.leadingAnchor, constant: -CormacDesign.Margin.Sidebar.searchToControlsGap),
+            searchField.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -CormacDesign.Padding.Sidebar.searchBottom),
+            searchField.heightAnchor.constraint(equalToConstant: CormacDesign.Size.sidebarSearchHeight),
 
-            emptyLabel.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 18),
-            emptyLabel.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -18),
+            emptyLabel.leadingAnchor.constraint(equalTo: leadingAnchor, constant: CormacDesign.Padding.Sidebar.emptyHorizontal),
+            emptyLabel.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -CormacDesign.Padding.Sidebar.emptyHorizontal),
             emptyLabel.centerYAnchor.constraint(equalTo: centerYAnchor),
         ])
 
@@ -6363,8 +6363,8 @@ private final class WorkspaceNotesSidebarView: NSView {
 
             placeholderLabel.centerXAnchor.constraint(equalTo: contentContainer.centerXAnchor),
             placeholderLabel.centerYAnchor.constraint(equalTo: contentContainer.centerYAnchor),
-            placeholderLabel.leadingAnchor.constraint(greaterThanOrEqualTo: contentContainer.leadingAnchor, constant: 24),
-            placeholderLabel.trailingAnchor.constraint(lessThanOrEqualTo: contentContainer.trailingAnchor, constant: -24),
+            placeholderLabel.leadingAnchor.constraint(greaterThanOrEqualTo: contentContainer.leadingAnchor, constant: CormacDesign.Padding.Sidebar.notesPlaceholderHorizontal),
+            placeholderLabel.trailingAnchor.constraint(lessThanOrEqualTo: contentContainer.trailingAnchor, constant: -CormacDesign.Padding.Sidebar.notesPlaceholderHorizontal),
         ])
     }
 
@@ -6465,7 +6465,7 @@ private final class WorkspaceStatusBarView: NSView {
 
         gitStack.orientation = .horizontal
         gitStack.alignment = .centerY
-        gitStack.spacing = 12
+        gitStack.spacing = CormacDesign.Padding.StatusBar.gitItemGap
         gitStack.translatesAutoresizingMaskIntoConstraints = false
         gitStack.setContentHuggingPriority(.required, for: .horizontal)
         gitStack.addArrangedSubview(branchLabel)
@@ -6482,12 +6482,12 @@ private final class WorkspaceStatusBarView: NSView {
             backgroundView.topAnchor.constraint(equalTo: topAnchor),
             backgroundView.bottomAnchor.constraint(equalTo: bottomAnchor),
 
-            pathLabel.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 12),
+            pathLabel.leadingAnchor.constraint(equalTo: leadingAnchor, constant: CormacDesign.Padding.StatusBar.horizontal),
             pathLabel.centerYAnchor.constraint(equalTo: centerYAnchor),
-            pathLabel.trailingAnchor.constraint(lessThanOrEqualTo: gitStack.leadingAnchor, constant: -16),
-            pathLabel.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -12),
+            pathLabel.trailingAnchor.constraint(lessThanOrEqualTo: gitStack.leadingAnchor, constant: -CormacDesign.Padding.StatusBar.pathToGitGap),
+            pathLabel.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -CormacDesign.Padding.StatusBar.horizontal),
 
-            gitStack.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -12),
+            gitStack.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -CormacDesign.Padding.StatusBar.horizontal),
             gitStack.centerYAnchor.constraint(equalTo: centerYAnchor),
         ])
     }
@@ -6517,7 +6517,7 @@ final class IndexingIndicatorView: NSView {
         background.state = .active
         background.blendingMode = .withinWindow
         background.wantsLayer = true
-        background.layer?.cornerRadius = 10
+        background.layer?.cornerRadius = CormacDesign.CornerRadius.statusPill
         background.translatesAutoresizingMaskIntoConstraints = false
         addSubview(background)
 
@@ -6540,16 +6540,16 @@ final class IndexingIndicatorView: NSView {
             background.topAnchor.constraint(equalTo: topAnchor),
             background.bottomAnchor.constraint(equalTo: bottomAnchor),
 
-            spinner.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 8),
+            spinner.leadingAnchor.constraint(equalTo: leadingAnchor, constant: CormacDesign.Padding.StatusPill.leading),
             spinner.centerYAnchor.constraint(equalTo: centerYAnchor),
-            spinner.widthAnchor.constraint(equalToConstant: 14),
-            spinner.heightAnchor.constraint(equalToConstant: 14),
+            spinner.widthAnchor.constraint(equalToConstant: CormacDesign.Size.inlineSpinner),
+            spinner.heightAnchor.constraint(equalToConstant: CormacDesign.Size.inlineSpinner),
 
-            label.leadingAnchor.constraint(equalTo: spinner.trailingAnchor, constant: 8),
-            label.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -10),
+            label.leadingAnchor.constraint(equalTo: spinner.trailingAnchor, constant: CormacDesign.Padding.StatusPill.itemGap),
+            label.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -CormacDesign.Padding.StatusPill.trailing),
             label.centerYAnchor.constraint(equalTo: centerYAnchor),
-            heightAnchor.constraint(equalToConstant: 26),
-            widthAnchor.constraint(greaterThanOrEqualToConstant: 140),
+            heightAnchor.constraint(equalToConstant: CormacDesign.Size.statusPillHeight),
+            widthAnchor.constraint(greaterThanOrEqualToConstant: CormacDesign.Size.statusPillMinWidth),
         ])
     }
 

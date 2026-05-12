@@ -40,6 +40,33 @@ public extension CormacDesign {
             public static let large: CGFloat = CormacDesign.Radius.largeBubble
         }
 
+        public enum CornerRadii {
+            public static let control: CGFloat = CormacDesign.CornerRadius.control
+            public static let card: CGFloat = CormacDesign.CornerRadius.card
+            public static let cardHeader: CGFloat = CormacDesign.CornerRadius.cardHeader
+            public static let workspaceTab: CGFloat = CormacDesign.CornerRadius.workspaceTab
+            public static let sidebarRow: CGFloat = CormacDesign.CornerRadius.sidebarRow
+            public static let overlay: CGFloat = CormacDesign.CornerRadius.overlay
+            public static let pill: CGFloat = CormacDesign.CornerRadius.pill
+        }
+
+        public enum Paddings {
+            public static let xsmall: CGFloat = CormacDesign.Padding.xsmall
+            public static let small: CGFloat = CormacDesign.Padding.small
+            public static let medium: CGFloat = CormacDesign.Padding.medium
+            public static let large: CGFloat = CormacDesign.Padding.large
+            public static let panel: CGFloat = CormacDesign.Padding.panel
+            public static let settings: CGFloat = CormacDesign.Padding.settings
+        }
+
+        public enum Margins {
+            public static let small: CGFloat = CormacDesign.Spacing.small
+            public static let medium: CGFloat = CormacDesign.Spacing.medium
+            public static let large: CGFloat = CormacDesign.Spacing.large
+            public static let panel: CGFloat = CormacDesign.Spacing.panelInset
+            public static let settings: CGFloat = CormacDesign.Spacing.settingsInset
+        }
+
         public enum TypographySizes {
             public static let body: CGFloat = 14
             public static let caption: CGFloat = 12
@@ -47,6 +74,12 @@ public extension CormacDesign {
 
         public static let hairlineOpacity: Double = CormacDesign.Opacity.hairline
         public static let transitionDuration: Double = CormacDesign.Duration.transition
+    }
+}
+
+public extension CormacLayoutInsets {
+    var swiftUIEdgeInsets: EdgeInsets {
+        EdgeInsets(top: top, leading: left, bottom: bottom, trailing: right)
     }
 }
 

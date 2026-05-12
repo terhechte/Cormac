@@ -1,5 +1,31 @@
 import AppKit
 
+public struct CormacLayoutInsets: Hashable, Sendable {
+    public var top: CGFloat
+    public var left: CGFloat
+    public var bottom: CGFloat
+    public var right: CGFloat
+
+    public init(top: CGFloat, left: CGFloat, bottom: CGFloat, right: CGFloat) {
+        self.top = top
+        self.left = left
+        self.bottom = bottom
+        self.right = right
+    }
+
+    public static func all(_ value: CGFloat) -> CormacLayoutInsets {
+        CormacLayoutInsets(top: value, left: value, bottom: value, right: value)
+    }
+
+    public static func horizontal(_ horizontal: CGFloat, vertical: CGFloat) -> CormacLayoutInsets {
+        CormacLayoutInsets(top: vertical, left: horizontal, bottom: vertical, right: horizontal)
+    }
+
+    public var nsEdgeInsets: NSEdgeInsets {
+        NSEdgeInsets(top: top, left: left, bottom: bottom, right: right)
+    }
+}
+
 public enum CormacDesign {
     public enum Color {
         public static var appBackground: NSColor {
@@ -253,6 +279,21 @@ public enum CormacDesign {
         public static let largeBubble: CGFloat = 22
     }
 
+    public enum CornerRadius {
+        public static let control = Radius.control
+        public static let card = Radius.small
+        public static let cardHeader = Radius.small
+        public static let workspaceTab = Radius.small
+        public static let sidebarRow = Radius.small
+        public static let statusPill = Radius.medium
+        public static let overlay = Radius.overlay
+        public static let composer = Radius.composer
+        public static let pill = Radius.pill
+        public static let tile = Radius.tile
+        public static let bubble = Radius.bubble
+        public static let largeBubble = Radius.largeBubble
+    }
+
     public enum Spacing {
         public static let xsmall: CGFloat = 4
         public static let small: CGFloat = 6
@@ -263,12 +304,105 @@ public enum CormacDesign {
         public static let settingsInset: CGFloat = 24
     }
 
+    public enum Padding {
+        public static let xsmall = Spacing.xsmall
+        public static let small = Spacing.small
+        public static let medium = Spacing.medium
+        public static let large = Spacing.large
+        public static let xlarge = Spacing.xlarge
+        public static let panel = Spacing.panelInset
+        public static let settings = Spacing.settingsInset
+
+        public enum CardHeader {
+            public static let horizontal = Spacing.large
+            public static let itemSpacing = Spacing.small
+            public static let compactItemSpacing = Spacing.xsmall
+            public static let badgeHorizontal = Spacing.xsmall
+        }
+
+        public enum Sidebar {
+            public static let controlHorizontal = Spacing.medium
+            public static let controlTop = Spacing.medium
+            public static let controlGap = Spacing.medium
+            public static let searchLeading = Spacing.large
+            public static let searchBottom = Spacing.large
+            public static let emptyHorizontal: CGFloat = 18
+            public static let notesPlaceholderHorizontal = Spacing.settingsInset
+            public static let fileIconLeading: CGFloat = 2
+            public static let fileIconGap = Spacing.xsmall
+            public static let fileTrailing = Spacing.small
+            public static let interactionHorizontal = Spacing.xlarge
+            public static let interactionTop: CGFloat = 7
+            public static let interactionSubtitleGap: CGFloat = 2
+        }
+
+        public enum StatusBar {
+            public static let horizontal = Spacing.xlarge
+            public static let pathToGitGap = Spacing.panelInset
+            public static let gitItemGap = Spacing.xlarge
+        }
+
+        public enum StatusPill {
+            public static let leading = Spacing.medium
+            public static let itemGap = Spacing.medium
+            public static let trailing = Spacing.large
+        }
+
+        public enum WorkspaceTab {
+            public static let content = CormacLayoutInsets(top: 2, left: 10, bottom: 2, right: 6)
+            public static let itemSpacing = Spacing.small
+        }
+
+        public enum Overlay {
+            public static let helpContent = Spacing.xlarge
+            public static let keyRecorderHorizontal = Spacing.small
+        }
+
+        public enum PreviewCatalog {
+            public static let content = CormacLayoutInsets.all(Spacing.settingsInset)
+            public static let rowSample = CormacLayoutInsets.horizontal(14, vertical: 0)
+        }
+    }
+
+    public enum Margin {
+        public enum WindowChrome {
+            public static let leadingToolbarOffset: CGFloat = 72
+            public static let trailingToolbarButton = Spacing.xlarge
+            public static let toolbarButtonTop: CGFloat = 7
+            public static let tabBarTop = Spacing.xsmall
+            public static let tabBarHeight: CGFloat = 34
+            public static let tabBarHorizontalGap = Spacing.medium
+            public static let sidebarTop = Spacing.small
+            public static let indexingTrailing = Spacing.xlarge
+            public static let indexingBottom = Spacing.large
+        }
+
+        public enum Sidebar {
+            public static let modeToListGap = Spacing.medium
+            public static let searchToControlsGap = Spacing.medium
+            public static let interactionBottom = Spacing.medium
+        }
+
+        public enum EntryCard {
+            public static let cardInset = Spacing.small
+            public static let helpHorizontal = Spacing.xlarge
+            public static let helpBottom = Spacing.xlarge
+        }
+
+        public enum PreviewCatalog {
+            public static let sectionGap = Spacing.settingsInset
+            public static let rowGap = Spacing.xlarge
+        }
+    }
+
     public enum Size {
         public static let headerButton = NSSize(width: 18, height: 18)
         public static let toolbarButtonWidth: CGFloat = 24
         public static let toolbarHeight: CGFloat = 30
         public static let toolbarIconButton = NSSize(width: 24, height: 22)
         public static let sidebarControlButton = NSSize(width: 22, height: 20)
+        public static let sidebarModeControlHeight: CGFloat = 22
+        public static let sidebarSearchHeight: CGFloat = 26
         public static let sidebarRowHeight: CGFloat = 22
         public static let sidebarInteractionRowHeight: CGFloat = 50
         public static let sidebarIcon: CGFloat = 16
@@ -276,6 +410,9 @@ public enum CormacDesign {
         public static let sidebarMetaWidth: CGFloat = 44
         public static let sidebarIndentation: CGFloat = 14
         public static let overlaySearchHeight: CGFloat = 32
+        public static let statusPillHeight: CGFloat = 26
+        public static let statusPillMinWidth: CGFloat = 140
+        public static let inlineSpinner: CGFloat = 14
         public static let statusDot: CGFloat = 6
         public static let kindDot: CGFloat = 8
 
@@ -482,7 +619,7 @@ open class CormacOverlayPanelView: NSView {
     }
 
     private func setupPanel() {
-        applyCormacLayer(cornerRadius: CormacDesign.Radius.overlay, masksToBounds: true)
+        applyCormacLayer(cornerRadius: CormacDesign.CornerRadius.overlay, masksToBounds: true)
 
         backgroundView.material = .hudWindow
         backgroundView.state = .active

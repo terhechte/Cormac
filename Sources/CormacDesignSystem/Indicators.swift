@@ -82,7 +82,7 @@ public final class CormacLetterPill: NSView {
 
         applyCormacLayer(
             backgroundColor: CormacDesign.Color.minimapLetterPillBackground,
-            cornerRadius: CormacDesign.Radius.pill,
+            cornerRadius: CormacDesign.CornerRadius.pill,
             borderColor: CormacDesign.Color.minimapTileBorder,
             borderWidth: 1
         )
@@ -90,8 +90,8 @@ public final class CormacLetterPill: NSView {
         NSLayoutConstraint.activate([
             widthAnchor.constraint(greaterThanOrEqualToConstant: CormacDesign.Size.letterPillMinWidth),
             heightAnchor.constraint(equalToConstant: CormacDesign.Size.letterPillHeight),
-            label.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 6),
-            label.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -6),
+            label.leadingAnchor.constraint(equalTo: leadingAnchor, constant: CormacDesign.Padding.small),
+            label.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -CormacDesign.Padding.small),
             label.centerYAnchor.constraint(equalTo: centerYAnchor),
         ])
 

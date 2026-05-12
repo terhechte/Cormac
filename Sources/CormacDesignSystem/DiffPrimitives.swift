@@ -14,7 +14,7 @@ public enum CormacDiffStyling {
     public static func applyFileContainerStyle(_ view: NSView) {
         view.applyCormacLayer(
             backgroundColor: CormacDesign.Color.diffFileBackground,
-            cornerRadius: CormacDesign.Radius.small,
+            cornerRadius: CormacDesign.CornerRadius.card,
             borderColor: CormacDesign.Color.elevatedBorder,
             borderWidth: 1
         )

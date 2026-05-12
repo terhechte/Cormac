@@ -30,7 +30,7 @@ struct EntryHeaderView: View {
     @Bindable var model: EntryHeaderModel
 
     var body: some View {
-        HStack(spacing: 6) {
+        HStack(spacing: CormacDesign.Padding.CardHeader.itemSpacing) {
             Text(model.title)
                 .font(.system(size: 12, design: .monospaced))
                 .foregroundStyle(textColor)
@@ -67,15 +67,15 @@ struct EntryHeaderView: View {
                 action: { model.onClose?() }
             )
         }
-        .padding(.horizontal, 10)
+        .padding(.horizontal, CormacDesign.Padding.CardHeader.horizontal)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
         .background(backgroundColor)
         .clipShape(
             UnevenRoundedRectangle(
-                topLeadingRadius: CormacDesign.Radius.small,
+                topLeadingRadius: CormacDesign.CornerRadius.cardHeader,
                 bottomLeadingRadius: 0,
                 bottomTrailingRadius: 0,
-                topTrailingRadius: CormacDesign.Radius.small
+                topTrailingRadius: CormacDesign.CornerRadius.cardHeader
             )
         )
     }
@@ -104,7 +104,7 @@ struct EntryHeaderView: View {
                 model.onCodingAgentSelection?(.manage)
             }
         } label: {
-            HStack(spacing: 4) {
+            HStack(spacing: CormacDesign.Padding.CardHeader.compactItemSpacing) {
                 Text(currentCodingAgentTitle)
                     .font(.system(size: 11, weight: .medium))
                     .lineLimit(1)

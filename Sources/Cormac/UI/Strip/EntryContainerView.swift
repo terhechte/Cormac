@@ -18,7 +18,7 @@ enum CodingAgentPickerSelection: Equatable {
 @MainActor
 final class EntryContainerView: NSView {
     static let headerHeight: CGFloat = CormacDesign.Size.entryHeaderHeight
-    static let cardInset: CGFloat = 6
+    static let cardInset: CGFloat = CormacDesign.Margin.EntryCard.cardInset
 
     private let entryID: WorkspaceEntry.ID
     private let cardDecorationView = CormacEntryCardBackgroundView()
@@ -254,8 +254,8 @@ final class EntryContainerView: NSView {
 
     private func vimHelpFrame() -> NSRect {
         guard isVimHelpVisible else { return .zero }
-        let horizontalInset: CGFloat = 12
-        let bottomInset: CGFloat = 12
+        let horizontalInset = CormacDesign.Margin.EntryCard.helpHorizontal
+        let bottomInset = CormacDesign.Margin.EntryCard.helpBottom
         let contentWidth = max(0, contentContainer.bounds.width - horizontalInset * 2)
         vimHelpOverlay.bodyLabel.preferredMaxLayoutWidth = max(0, contentWidth - 24)
         let textHeight = vimHelpOverlay.bodyLabel.intrinsicContentSize.height

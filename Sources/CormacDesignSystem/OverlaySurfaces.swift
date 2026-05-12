@@ -7,7 +7,7 @@ public final class CormacComposerSurface: NSView {
     public override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
         wantsLayer = true
-        layer?.cornerRadius = CormacDesign.Radius.composer
+        layer?.cornerRadius = CormacDesign.CornerRadius.composer
         layer?.borderWidth = 1
         layer?.borderColor = CormacDesign.Color.composerBorder.cgColor
         layer?.backgroundColor = CormacDesign.Color.composerBackground.cgColor
@@ -28,7 +28,7 @@ public enum CormacComposerStyling {
         scrollView.drawsBackground = false
         scrollView.borderType = .noBorder
         scrollView.wantsLayer = true
-        scrollView.layer?.cornerRadius = CormacDesign.Radius.overlay
+        scrollView.layer?.cornerRadius = CormacDesign.CornerRadius.overlay
         scrollView.layer?.backgroundColor = CormacDesign.Color.composerPromptBackground.cgColor
         scrollView.layer?.borderWidth = 1
         scrollView.layer?.borderColor = CormacDesign.Color.composerPromptBorder.cgColor
@@ -37,7 +37,7 @@ public enum CormacComposerStyling {
     public static func applyResponseBoxStyle(_ view: NSView) {
         view.applyCormacLayer(
             backgroundColor: CormacDesign.Color.composerResponseBackground,
-            cornerRadius: CormacDesign.Radius.overlay
+            cornerRadius: CormacDesign.CornerRadius.overlay
         )
     }
 }
@@ -49,13 +49,13 @@ public enum CormacComposerStyling {
 public final class CormacHelpOverlay: NSView {
     public let titleLabel = NSTextField(labelWithString: "")
     public let bodyLabel = NSTextField(labelWithString: "")
-    public let inset: CGFloat = 12
+    public let inset: CGFloat = CormacDesign.Padding.Overlay.helpContent
 
     public override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
         applyCormacLayer(
             backgroundColor: CormacDesign.Color.helpBackground,
-            cornerRadius: CormacDesign.Radius.small,
+            cornerRadius: CormacDesign.CornerRadius.overlay,
             borderColor: CormacDesign.Color.elevatedBorder,
             borderWidth: 1
         )
@@ -123,7 +123,7 @@ public final class CormacKeyRecorderField: NSView {
     public override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
         wantsLayer = true
-        layer?.cornerRadius = CormacDesign.Radius.control
+        layer?.cornerRadius = CormacDesign.CornerRadius.control
         layer?.borderWidth = 1
         setRecording(false)
 
@@ -134,8 +134,8 @@ public final class CormacKeyRecorderField: NSView {
         NSLayoutConstraint.activate([
             label.centerXAnchor.constraint(equalTo: centerXAnchor),
             label.centerYAnchor.constraint(equalTo: centerYAnchor),
-            label.leadingAnchor.constraint(greaterThanOrEqualTo: leadingAnchor, constant: 6),
-            label.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -6),
+            label.leadingAnchor.constraint(greaterThanOrEqualTo: leadingAnchor, constant: CormacDesign.Padding.Overlay.keyRecorderHorizontal),
+            label.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -CormacDesign.Padding.Overlay.keyRecorderHorizontal),
         ])
     }
 

@@ -263,16 +263,16 @@ public final class CormacSidebarFileCellView: NSTableCellView {
         addSubview(trailingField)
 
         NSLayoutConstraint.activate([
-            iconView.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 2),
+            iconView.leadingAnchor.constraint(equalTo: leadingAnchor, constant: CormacDesign.Padding.Sidebar.fileIconLeading),
             iconView.centerYAnchor.constraint(equalTo: centerYAnchor),
             iconView.widthAnchor.constraint(equalToConstant: CormacDesign.Size.sidebarIcon),
             iconView.heightAnchor.constraint(equalToConstant: CormacDesign.Size.sidebarIcon),
 
-            titleField.leadingAnchor.constraint(equalTo: iconView.trailingAnchor, constant: CormacDesign.Spacing.xsmall),
-            titleField.trailingAnchor.constraint(lessThanOrEqualTo: trailingField.leadingAnchor, constant: -CormacDesign.Spacing.small),
+            titleField.leadingAnchor.constraint(equalTo: iconView.trailingAnchor, constant: CormacDesign.Padding.Sidebar.fileIconGap),
+            titleField.trailingAnchor.constraint(lessThanOrEqualTo: trailingField.leadingAnchor, constant: -CormacDesign.Padding.Sidebar.fileTrailing),
             titleField.centerYAnchor.constraint(equalTo: centerYAnchor),
 
-            trailingField.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -CormacDesign.Spacing.small),
+            trailingField.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -CormacDesign.Padding.Sidebar.fileTrailing),
             trailingField.centerYAnchor.constraint(equalTo: centerYAnchor),
             trailingField.widthAnchor.constraint(equalToConstant: CormacDesign.Size.sidebarTrailingBadgeWidth),
         ])
@@ -334,15 +334,15 @@ public final class CormacSidebarTwoLineCellView: NSTableCellView {
         addSubview(trailingField)
 
         NSLayoutConstraint.activate([
-            titleField.leadingAnchor.constraint(equalTo: leadingAnchor, constant: CormacDesign.Spacing.xlarge),
-            titleField.trailingAnchor.constraint(lessThanOrEqualTo: trailingField.leadingAnchor, constant: -CormacDesign.Spacing.medium),
-            titleField.topAnchor.constraint(equalTo: topAnchor, constant: 7),
+            titleField.leadingAnchor.constraint(equalTo: leadingAnchor, constant: CormacDesign.Padding.Sidebar.interactionHorizontal),
+            titleField.trailingAnchor.constraint(lessThanOrEqualTo: trailingField.leadingAnchor, constant: -CormacDesign.Padding.medium),
+            titleField.topAnchor.constraint(equalTo: topAnchor, constant: CormacDesign.Padding.Sidebar.interactionTop),
 
             subtitleField.leadingAnchor.constraint(equalTo: titleField.leadingAnchor),
-            subtitleField.trailingAnchor.constraint(lessThanOrEqualTo: trailingField.leadingAnchor, constant: -CormacDesign.Spacing.medium),
-            subtitleField.topAnchor.constraint(equalTo: titleField.bottomAnchor, constant: 2),
+            subtitleField.trailingAnchor.constraint(lessThanOrEqualTo: trailingField.leadingAnchor, constant: -CormacDesign.Padding.medium),
+            subtitleField.topAnchor.constraint(equalTo: titleField.bottomAnchor, constant: CormacDesign.Padding.Sidebar.interactionSubtitleGap),
 
-            trailingField.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -CormacDesign.Spacing.xlarge),
+            trailingField.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -CormacDesign.Padding.Sidebar.interactionHorizontal),
             trailingField.firstBaselineAnchor.constraint(equalTo: titleField.firstBaselineAnchor),
             trailingField.widthAnchor.constraint(equalToConstant: CormacDesign.Size.sidebarMetaWidth),
         ])
@@ -385,7 +385,7 @@ public final class CormacStatusBarChromeView: NSView {
             topBorder.leadingAnchor.constraint(equalTo: leadingAnchor),
             topBorder.trailingAnchor.constraint(equalTo: trailingAnchor),
             topBorder.topAnchor.constraint(equalTo: topAnchor),
-            topBorder.heightAnchor.constraint(equalToConstant: 1),
+            topBorder.heightAnchor.constraint(equalToConstant: CormacDesign.Size.internalDividerThickness),
         ])
     }
 }
@@ -417,7 +417,7 @@ public final class CormacEntryCardBackgroundView: NSView {
     private func commonInit() {
         applyCormacLayer(
             backgroundColor: CormacDesign.Color.cardBackground,
-            cornerRadius: CormacDesign.Radius.small,
+            cornerRadius: CormacDesign.CornerRadius.card,
             borderWidth: 0
         )
         layer?.masksToBounds = false
@@ -460,7 +460,7 @@ public final class CormacEntryCardBorderView: NSView {
 
     private func commonInit() {
         applyCormacLayer(
-            cornerRadius: CormacDesign.Radius.small,
+            cornerRadius: CormacDesign.CornerRadius.card,
             borderWidth: 0
         )
         updateAppearance()
@@ -552,7 +552,7 @@ public struct CormacCardHeaderBadge: View {
             .font(.system(size: 10, weight: .semibold, design: .monospaced))
             .foregroundStyle(color)
             .opacity(opacity)
-            .padding(.horizontal, CormacDesign.Spacing.xsmall)
+            .padding(.horizontal, CormacDesign.Padding.CardHeader.badgeHorizontal)
             .help(tooltip)
     }
 }

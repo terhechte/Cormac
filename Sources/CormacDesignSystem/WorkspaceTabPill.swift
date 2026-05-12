@@ -67,7 +67,7 @@ public final class CormacWorkspaceTabPill: NSView {
 
     private func commonInit() {
         translatesAutoresizingMaskIntoConstraints = false
-        applyCormacLayer(cornerRadius: CormacDesign.Radius.small)
+        applyCormacLayer(cornerRadius: CormacDesign.CornerRadius.workspaceTab)
         setContentHuggingPriority(.required, for: .horizontal)
         setContentCompressionResistancePriority(.defaultHigh, for: .horizontal)
 
@@ -91,9 +91,9 @@ public final class CormacWorkspaceTabPill: NSView {
         contentStack.orientation = .horizontal
         contentStack.alignment = .centerY
         contentStack.distribution = .fill
-        contentStack.spacing = CormacDesign.Spacing.small
+        contentStack.spacing = CormacDesign.Padding.WorkspaceTab.itemSpacing
         contentStack.translatesAutoresizingMaskIntoConstraints = false
-        contentStack.edgeInsets = NSEdgeInsets(top: 2, left: 10, bottom: 2, right: 6)
+        contentStack.edgeInsets = CormacDesign.Padding.WorkspaceTab.content.nsEdgeInsets
         contentStack.setHuggingPriority(.required, for: .horizontal)
 
         contentStack.addArrangedSubview(accentDot)

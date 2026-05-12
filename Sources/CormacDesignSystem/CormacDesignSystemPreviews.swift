@@ -39,16 +39,42 @@ private struct CormacDesignSystemPreviewCatalog: View {
         ("monospaceDigitCaption", .monospaceDigitCaption),
     ]
 
+    private let cornerRadii: [(String, CGFloat)] = [
+        ("control", CormacDesign.CornerRadius.control),
+        ("card", CormacDesign.CornerRadius.card),
+        ("cardHeader", CormacDesign.CornerRadius.cardHeader),
+        ("workspaceTab", CormacDesign.CornerRadius.workspaceTab),
+        ("overlay", CormacDesign.CornerRadius.overlay),
+        ("pill", CormacDesign.CornerRadius.pill),
+    ]
+
+    private let paddingTokens: [(String, CGFloat)] = [
+        ("xsmall", CormacDesign.Padding.xsmall),
+        ("small", CormacDesign.Padding.small),
+        ("medium", CormacDesign.Padding.medium),
+        ("large", CormacDesign.Padding.large),
+        ("panel", CormacDesign.Padding.panel),
+        ("settings", CormacDesign.Padding.settings),
+    ]
+
+    private let marginTokens: [(String, CGFloat)] = [
+        ("sidebarTop", CormacDesign.Margin.WindowChrome.sidebarTop),
+        ("tabBarTop", CormacDesign.Margin.WindowChrome.tabBarTop),
+        ("entryCard.helpHorizontal", CormacDesign.Margin.EntryCard.helpHorizontal),
+        ("preview.sectionGap", CormacDesign.Margin.PreviewCatalog.sectionGap),
+    ]
+
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 24) {
+            VStack(alignment: .leading, spacing: CormacDesign.Margin.PreviewCatalog.sectionGap) {
                 title("Cormac Design System")
                 colorSection
+                layoutSection
                 typographySection
                 appKitControlSection
                 swiftUIBridgeSection
             }
-            .padding(24)
+            .padding(CormacDesign.Padding.settings)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .background(CormacDesign.SwiftUI.Colors.appBackground)
@@ -56,14 +82,45 @@ private struct CormacDesignSystemPreviewCatalog: View {
 
     private var colorSection: some View {
         section("Colors") {
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 160), spacing: 12)], alignment: .leading, spacing: 12) {
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 160), spacing: CormacDesign.Padding.xlarge)], alignment: .leading, spacing: CormacDesign.Padding.xlarge) {
                 ForEach(colors, id: \.0) { name, color in
-                    VStack(alignment: .leading, spacing: 8) {
-                        RoundedRectangle(cornerRadius: 6)
+                    VStack(alignment: .leading, spacing: CormacDesign.Padding.medium) {
+                        RoundedRectangle(cornerRadius: CormacDesign.CornerRadius.card)
                             .fill(Color(nsColor: color))
                             .frame(height: 42)
-                            .overlay(RoundedRectangle(cornerRadius: 6).stroke(.white.opacity(0.12)))
+                            .overlay(RoundedRectangle(cornerRadius: CormacDesign.CornerRadius.card).stroke(.white.opacity(0.12)))
                         Text(name)
+                            .font(.caption.monospaced())
+                            .foregroundStyle(.secondary)
+                    }
+                }
+            }
+        }
+    }
+
+    private var layoutSection: some View {
+        section("Layout Tokens") {
+            VStack(alignment: .leading, spacing: CormacDesign.Padding.large) {
+                tokenMeter(title: "Corner radius", values: cornerRadii, drawRounded: true)
+                tokenMeter(title: "Padding", values: paddingTokens)
+                tokenMeter(title: "Margin", values: marginTokens)
+            }
+        }
+    }
+
+    private func tokenMeter(title: String, values: [(String, CGFloat)], drawRounded: Bool = false) -> some View {
+        VStack(alignment: .leading, spacing: CormacDesign.Padding.medium) {
+            Text(title)
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.secondary)
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 160), spacing: CormacDesign.Padding.xlarge)], alignment: .leading, spacing: CormacDesign.Padding.medium) {
+                ForEach(values, id: \.0) { name, value in
+                    HStack(spacing: CormacDesign.Padding.medium) {
+                        RoundedRectangle(cornerRadius: drawRounded ? value : CormacDesign.CornerRadius.control)
+                            .fill(Color(nsColor: CormacDesign.Color.floatingChromeBackground))
+                            .frame(width: max(20, value * 2), height: 20)
+                            .overlay(RoundedRectangle(cornerRadius: drawRounded ? value : CormacDesign.CornerRadius.control).stroke(.white.opacity(0.14)))
+                        Text("\(name) \(Int(value))")
                             .font(.caption.monospaced())
                             .foregroundStyle(.secondary)
                     }
@@ -74,9 +131,9 @@ private struct CormacDesignSystemPreviewCatalog: View {
 
     private var typographySection: some View {
         section("Typography") {
-            VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: CormacDesign.Padding.large) {
                 ForEach(labelStyles, id: \.0) { name, style in
-                    HStack(alignment: .firstTextBaseline, spacing: 18) {
+                    HStack(alignment: .firstTextBaseline, spacing: CormacDesign.Padding.Sidebar.emptyHorizontal) {
                         Text(name)
                             .font(.caption.monospaced())
                             .foregroundStyle(.secondary)
@@ -92,7 +149,7 @@ private struct CormacDesignSystemPreviewCatalog: View {
 
     private var appKitControlSection: some View {
         section("AppKit Components") {
-            VStack(alignment: .leading, spacing: 14) {
+            VStack(alignment: .leading, spacing: CormacDesign.Padding.xlarge) {
                 AppKitPreviewRow(title: "Buttons") {
                     NSStackView(views: [
                         NSButton.cormacButton(title: "Chrome", target: nil, action: nil, style: .chrome),
@@ -175,7 +232,7 @@ private struct CormacDesignSystemPreviewCatalog: View {
                     let stack = NSStackView(views: [file, interaction])
                     stack.orientation = .vertical
                     stack.alignment = .leading
-                    stack.spacing = CormacDesign.Spacing.small
+                    stack.spacing = CormacDesign.Padding.small
                     for row in [file, interaction] {
                         row.widthAnchor.constraint(equalToConstant: 300).isActive = true
                     }
@@ -200,7 +257,7 @@ private struct CormacDesignSystemPreviewCatalog: View {
 
     private var swiftUIBridgeSection: some View {
         section("SwiftUI Bridge") {
-            HStack(spacing: 14) {
+            HStack(spacing: CormacDesign.Padding.xlarge) {
                 tokenCard("Background", CormacDesign.SwiftUI.Colors.conversationBackground)
                 tokenCard("Panel", CormacDesign.SwiftUI.Colors.conversationPanel)
                 tokenCard("User Bubble", CormacDesign.SwiftUI.Colors.conversationUserBubble)
@@ -210,11 +267,11 @@ private struct CormacDesignSystemPreviewCatalog: View {
     }
 
     private func tokenCard(_ title: String, _ color: Color) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            RoundedRectangle(cornerRadius: CormacDesign.SwiftUI.Radii.small)
+        VStack(alignment: .leading, spacing: CormacDesign.Padding.medium) {
+            RoundedRectangle(cornerRadius: CormacDesign.SwiftUI.CornerRadii.card)
                 .fill(color)
                 .frame(width: 130, height: 46)
-                .overlay(RoundedRectangle(cornerRadius: CormacDesign.SwiftUI.Radii.small).stroke(.white.opacity(0.12)))
+                .overlay(RoundedRectangle(cornerRadius: CormacDesign.SwiftUI.CornerRadii.card).stroke(.white.opacity(0.12)))
             Text(title)
                 .font(.caption)
                 .foregroundStyle(.secondary)
@@ -228,7 +285,7 @@ private struct CormacDesignSystemPreviewCatalog: View {
     }
 
     private func section<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: CormacDesign.Padding.xlarge) {
             Text(title)
                 .font(.headline)
             content()
