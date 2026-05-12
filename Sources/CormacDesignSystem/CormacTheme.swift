@@ -15,6 +15,7 @@ public enum CormacThemeTokenGroup: String, CaseIterable, Codable, Sendable {
     case padding = "Padding"
     case margins = "Margins"
     case sizes = "Sizes"
+    case terminal = "Terminal"
     case agentAttention = "Agent Attention"
 }
 
@@ -421,6 +422,34 @@ public enum CormacThemeDefaults {
         public static let fileListIcon = NSColor.secondaryLabelColor
         public static let fileListFolderIcon = NSColor.systemBlue
         public static let fileListGrid = NSColor.separatorColor.withAlphaComponent(0.35)
+        public static let terminalBackground = NSColor.black
+        public static let terminalForeground = NSColor.white
+        public static let terminalCursor = NSColor.white
+        public static let terminalCursorText = NSColor.black
+        public static let terminalSelectionBackground = NSColor.selectedContentBackgroundColor
+        public static let terminalSelectionForeground = NSColor.selectedTextColor
+        public static let terminalSearchBackground = NSColor(calibratedRed: 0xFF / 255, green: 0xE0 / 255, blue: 0x82 / 255, alpha: 1)
+        public static let terminalSearchForeground = NSColor.black
+        public static let terminalSearchSelectedBackground = NSColor(calibratedRed: 0xF2 / 255, green: 0xA5 / 255, blue: 0x7E / 255, alpha: 1)
+        public static let terminalSearchSelectedForeground = NSColor.black
+        public static let terminalSplitDivider = NSColor.separatorColor.withAlphaComponent(0.35)
+        public static let terminalUnfocusedSplitFill = NSColor.black
+        public static let terminalAnsiBlack = NSColor(calibratedRed: 0x00 / 255, green: 0x00 / 255, blue: 0x00 / 255, alpha: 1)
+        public static let terminalAnsiRed = NSColor(calibratedRed: 0xCC / 255, green: 0x00 / 255, blue: 0x00 / 255, alpha: 1)
+        public static let terminalAnsiGreen = NSColor(calibratedRed: 0x4E / 255, green: 0x9A / 255, blue: 0x06 / 255, alpha: 1)
+        public static let terminalAnsiYellow = NSColor(calibratedRed: 0xC4 / 255, green: 0xA0 / 255, blue: 0x00 / 255, alpha: 1)
+        public static let terminalAnsiBlue = NSColor(calibratedRed: 0x34 / 255, green: 0x65 / 255, blue: 0xA4 / 255, alpha: 1)
+        public static let terminalAnsiMagenta = NSColor(calibratedRed: 0x75 / 255, green: 0x50 / 255, blue: 0x7B / 255, alpha: 1)
+        public static let terminalAnsiCyan = NSColor(calibratedRed: 0x06 / 255, green: 0x98 / 255, blue: 0x9A / 255, alpha: 1)
+        public static let terminalAnsiWhite = NSColor(calibratedRed: 0xD3 / 255, green: 0xD7 / 255, blue: 0xCF / 255, alpha: 1)
+        public static let terminalAnsiBrightBlack = NSColor(calibratedRed: 0x55 / 255, green: 0x57 / 255, blue: 0x53 / 255, alpha: 1)
+        public static let terminalAnsiBrightRed = NSColor(calibratedRed: 0xEF / 255, green: 0x29 / 255, blue: 0x29 / 255, alpha: 1)
+        public static let terminalAnsiBrightGreen = NSColor(calibratedRed: 0x8A / 255, green: 0xE2 / 255, blue: 0x34 / 255, alpha: 1)
+        public static let terminalAnsiBrightYellow = NSColor(calibratedRed: 0xFC / 255, green: 0xE9 / 255, blue: 0x4F / 255, alpha: 1)
+        public static let terminalAnsiBrightBlue = NSColor(calibratedRed: 0x72 / 255, green: 0x9F / 255, blue: 0xCF / 255, alpha: 1)
+        public static let terminalAnsiBrightMagenta = NSColor(calibratedRed: 0xAD / 255, green: 0x7F / 255, blue: 0xA8 / 255, alpha: 1)
+        public static let terminalAnsiBrightCyan = NSColor(calibratedRed: 0x34 / 255, green: 0xE2 / 255, blue: 0xE2 / 255, alpha: 1)
+        public static let terminalAnsiBrightWhite = NSColor(calibratedRed: 0xEE / 255, green: 0xEE / 255, blue: 0xEC / 255, alpha: 1)
     }
 }
 
@@ -495,6 +524,34 @@ public extension CormacThemeManager {
             .init(id: "color.fileListIcon", label: "File List Icon", group: .colors, defaultColor: CormacThemeDefaults.Color.fileListIcon),
             .init(id: "color.fileListFolderIcon", label: "File List Folder Icon", group: .colors, defaultColor: CormacThemeDefaults.Color.fileListFolderIcon),
             .init(id: "color.fileListGrid", label: "File List Grid", group: .colors, defaultColor: CormacThemeDefaults.Color.fileListGrid),
+            .init(id: "color.terminalBackground", label: "Background", group: .terminal, defaultColor: CormacThemeDefaults.Color.terminalBackground),
+            .init(id: "color.terminalForeground", label: "Foreground", group: .terminal, defaultColor: CormacThemeDefaults.Color.terminalForeground),
+            .init(id: "color.terminalCursor", label: "Cursor", group: .terminal, defaultColor: CormacThemeDefaults.Color.terminalCursor),
+            .init(id: "color.terminalCursorText", label: "Cursor Text", group: .terminal, defaultColor: CormacThemeDefaults.Color.terminalCursorText),
+            .init(id: "color.terminalSelectionBackground", label: "Selection Background", group: .terminal, defaultColor: CormacThemeDefaults.Color.terminalSelectionBackground),
+            .init(id: "color.terminalSelectionForeground", label: "Selection Foreground", group: .terminal, defaultColor: CormacThemeDefaults.Color.terminalSelectionForeground),
+            .init(id: "color.terminalSearchBackground", label: "Search Background", group: .terminal, defaultColor: CormacThemeDefaults.Color.terminalSearchBackground),
+            .init(id: "color.terminalSearchForeground", label: "Search Foreground", group: .terminal, defaultColor: CormacThemeDefaults.Color.terminalSearchForeground),
+            .init(id: "color.terminalSearchSelectedBackground", label: "Selected Search Background", group: .terminal, defaultColor: CormacThemeDefaults.Color.terminalSearchSelectedBackground),
+            .init(id: "color.terminalSearchSelectedForeground", label: "Selected Search Foreground", group: .terminal, defaultColor: CormacThemeDefaults.Color.terminalSearchSelectedForeground),
+            .init(id: "color.terminalSplitDivider", label: "Split Divider", group: .terminal, defaultColor: CormacThemeDefaults.Color.terminalSplitDivider),
+            .init(id: "color.terminalUnfocusedSplitFill", label: "Unfocused Split Fill", group: .terminal, defaultColor: CormacThemeDefaults.Color.terminalUnfocusedSplitFill),
+            .init(id: "color.terminalAnsiBlack", label: "ANSI Black", group: .terminal, defaultColor: CormacThemeDefaults.Color.terminalAnsiBlack),
+            .init(id: "color.terminalAnsiRed", label: "ANSI Red", group: .terminal, defaultColor: CormacThemeDefaults.Color.terminalAnsiRed),
+            .init(id: "color.terminalAnsiGreen", label: "ANSI Green", group: .terminal, defaultColor: CormacThemeDefaults.Color.terminalAnsiGreen),
+            .init(id: "color.terminalAnsiYellow", label: "ANSI Yellow", group: .terminal, defaultColor: CormacThemeDefaults.Color.terminalAnsiYellow),
+            .init(id: "color.terminalAnsiBlue", label: "ANSI Blue", group: .terminal, defaultColor: CormacThemeDefaults.Color.terminalAnsiBlue),
+            .init(id: "color.terminalAnsiMagenta", label: "ANSI Magenta", group: .terminal, defaultColor: CormacThemeDefaults.Color.terminalAnsiMagenta),
+            .init(id: "color.terminalAnsiCyan", label: "ANSI Cyan", group: .terminal, defaultColor: CormacThemeDefaults.Color.terminalAnsiCyan),
+            .init(id: "color.terminalAnsiWhite", label: "ANSI White", group: .terminal, defaultColor: CormacThemeDefaults.Color.terminalAnsiWhite),
+            .init(id: "color.terminalAnsiBrightBlack", label: "ANSI Bright Black", group: .terminal, defaultColor: CormacThemeDefaults.Color.terminalAnsiBrightBlack),
+            .init(id: "color.terminalAnsiBrightRed", label: "ANSI Bright Red", group: .terminal, defaultColor: CormacThemeDefaults.Color.terminalAnsiBrightRed),
+            .init(id: "color.terminalAnsiBrightGreen", label: "ANSI Bright Green", group: .terminal, defaultColor: CormacThemeDefaults.Color.terminalAnsiBrightGreen),
+            .init(id: "color.terminalAnsiBrightYellow", label: "ANSI Bright Yellow", group: .terminal, defaultColor: CormacThemeDefaults.Color.terminalAnsiBrightYellow),
+            .init(id: "color.terminalAnsiBrightBlue", label: "ANSI Bright Blue", group: .terminal, defaultColor: CormacThemeDefaults.Color.terminalAnsiBrightBlue),
+            .init(id: "color.terminalAnsiBrightMagenta", label: "ANSI Bright Magenta", group: .terminal, defaultColor: CormacThemeDefaults.Color.terminalAnsiBrightMagenta),
+            .init(id: "color.terminalAnsiBrightCyan", label: "ANSI Bright Cyan", group: .terminal, defaultColor: CormacThemeDefaults.Color.terminalAnsiBrightCyan),
+            .init(id: "color.terminalAnsiBrightWhite", label: "ANSI Bright White", group: .terminal, defaultColor: CormacThemeDefaults.Color.terminalAnsiBrightWhite),
         ]
     }
 
@@ -540,6 +597,9 @@ public extension CormacThemeManager {
             .init(id: "typography.monospaceCaption", label: "Monospace Caption", group: .typography, defaultNumber: 10, minValue: 8, maxValue: 24, step: 0.5),
             .init(id: "typography.monospaceSmall", label: "Monospace Small", group: .typography, defaultNumber: 11, minValue: 8, maxValue: 24, step: 0.5),
             .init(id: "typography.monospaceBody", label: "Monospace Body", group: .typography, defaultNumber: 12, minValue: 8, maxValue: 28, step: 0.5),
+            .init(id: "terminal.minimumContrast", label: "Minimum Contrast", group: .terminal, defaultNumber: 1, minValue: 1, maxValue: 21, step: 0.1, unit: "ratio"),
+            .init(id: "terminal.backgroundOpacity", label: "Background Opacity", group: .terminal, defaultNumber: 1, minValue: 0.15, maxValue: 1, step: 0.01, unit: ""),
+            .init(id: "terminal.unfocusedSplitOpacity", label: "Unfocused Split Opacity", group: .terminal, defaultNumber: 0.7, minValue: 0.15, maxValue: 1, step: 0.01, unit: ""),
 
             .init(id: "padding.cardHeader.horizontal", label: "Card Header Horizontal", group: .padding, defaultNumber: 10, maxValue: 120),
             .init(id: "padding.cardHeader.itemSpacing", label: "Card Header Item Spacing", group: .padding, defaultNumber: 6, maxValue: 80),

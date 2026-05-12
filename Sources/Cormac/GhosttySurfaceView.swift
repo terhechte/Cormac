@@ -1,4 +1,5 @@
 @preconcurrency import AppKit
+import CormacDesignSystem
 import Foundation
 import GhosttyKit
 
@@ -22,7 +23,7 @@ final class GhosttySurfaceView: NSView {
         super.init(frame: NSRect(x: 0, y: 0, width: 960, height: 640))
 
         wantsLayer = true
-        layer?.backgroundColor = NSColor.black.cgColor
+        applyTheme()
 
         runtime.register(surfaceView: self)
         createSurface()
@@ -53,6 +54,10 @@ final class GhosttySurfaceView: NSView {
 
     override var mouseDownCanMoveWindow: Bool {
         false
+    }
+
+    func applyTheme() {
+        layer?.backgroundColor = CormacDesign.Color.terminalBackground.cgColor
     }
 
     override func becomeFirstResponder() -> Bool {

@@ -25,6 +25,11 @@ final class ZedThemeImporterTests: XCTestCase {
                 "editor.foreground": "#111111",
                 "editor.active_line.background": "#22222212",
                 "editor.gutter.background": "#f7f7f7",
+                "terminal.background": "#101010",
+                "terminal.foreground": "#fefefe",
+                "terminal.cursor": "#abcdef",
+                "terminal.ansi.red": "#ff5555",
+                "terminal.ansi.bright_red": "#ff7777",
                 "text": "#222222",
                 "text.muted": "#777777",
                 "icon.accent": "#339cff",
@@ -70,6 +75,11 @@ final class ZedThemeImporterTests: XCTestCase {
         XCTAssertEqual(imported[0].colors["color.fileListAlternateRowBackground"], "#22222212")
         XCTAssertEqual(imported[0].colors["color.fileListSelectedRowBackground"], "#CCCCCC4D")
         XCTAssertEqual(imported[0].colors["color.fileListFolderIcon"], "#339CFF")
+        XCTAssertEqual(imported[0].colors["color.terminalBackground"], "#101010")
+        XCTAssertEqual(imported[0].colors["color.terminalForeground"], "#FEFEFE")
+        XCTAssertEqual(imported[0].colors["color.terminalCursor"], "#ABCDEF")
+        XCTAssertEqual(imported[0].colors["color.terminalAnsiRed"], "#FF5555")
+        XCTAssertEqual(imported[0].colors["color.terminalAnsiBrightRed"], "#FF7777")
         XCTAssertEqual(imported[1].colors["color.appBackground"], "#111111")
     }
 

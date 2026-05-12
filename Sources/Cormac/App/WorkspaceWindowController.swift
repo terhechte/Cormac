@@ -144,6 +144,8 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
         window.titlebarAppearsTransparent = true
         window.isMovableByWindowBackground = true
         window.toolbarStyle = .unifiedCompact
+        window.isOpaque = false
+        window.backgroundColor = .clear
 
         super.init(window: window)
         window.delegate = self

@@ -319,6 +319,120 @@ public enum CormacDesign {
         public static var fileListGrid: NSColor {
             CormacDesign.themeColor("color.fileListGrid", default: CormacThemeDefaults.Color.fileListGrid)
         }
+
+        // MARK: - Ghostty terminal palette
+
+        public static var terminalBackground: NSColor {
+            CormacDesign.themeColor("color.terminalBackground", default: CormacThemeDefaults.Color.terminalBackground)
+        }
+
+        public static var terminalForeground: NSColor {
+            CormacDesign.themeColor("color.terminalForeground", default: CormacThemeDefaults.Color.terminalForeground)
+        }
+
+        public static var terminalCursor: NSColor {
+            CormacDesign.themeColor("color.terminalCursor", default: CormacThemeDefaults.Color.terminalCursor)
+        }
+
+        public static var terminalCursorText: NSColor {
+            CormacDesign.themeColor("color.terminalCursorText", default: CormacThemeDefaults.Color.terminalCursorText)
+        }
+
+        public static var terminalSelectionBackground: NSColor {
+            CormacDesign.themeColor("color.terminalSelectionBackground", default: CormacThemeDefaults.Color.terminalSelectionBackground)
+        }
+
+        public static var terminalSelectionForeground: NSColor {
+            CormacDesign.themeColor("color.terminalSelectionForeground", default: CormacThemeDefaults.Color.terminalSelectionForeground)
+        }
+
+        public static var terminalSearchBackground: NSColor {
+            CormacDesign.themeColor("color.terminalSearchBackground", default: CormacThemeDefaults.Color.terminalSearchBackground)
+        }
+
+        public static var terminalSearchForeground: NSColor {
+            CormacDesign.themeColor("color.terminalSearchForeground", default: CormacThemeDefaults.Color.terminalSearchForeground)
+        }
+
+        public static var terminalSearchSelectedBackground: NSColor {
+            CormacDesign.themeColor("color.terminalSearchSelectedBackground", default: CormacThemeDefaults.Color.terminalSearchSelectedBackground)
+        }
+
+        public static var terminalSearchSelectedForeground: NSColor {
+            CormacDesign.themeColor("color.terminalSearchSelectedForeground", default: CormacThemeDefaults.Color.terminalSearchSelectedForeground)
+        }
+
+        public static var terminalSplitDivider: NSColor {
+            CormacDesign.themeColor("color.terminalSplitDivider", default: CormacThemeDefaults.Color.terminalSplitDivider)
+        }
+
+        public static var terminalUnfocusedSplitFill: NSColor {
+            CormacDesign.themeColor("color.terminalUnfocusedSplitFill", default: CormacThemeDefaults.Color.terminalUnfocusedSplitFill)
+        }
+
+        public static var terminalAnsiBlack: NSColor {
+            CormacDesign.themeColor("color.terminalAnsiBlack", default: CormacThemeDefaults.Color.terminalAnsiBlack)
+        }
+
+        public static var terminalAnsiRed: NSColor {
+            CormacDesign.themeColor("color.terminalAnsiRed", default: CormacThemeDefaults.Color.terminalAnsiRed)
+        }
+
+        public static var terminalAnsiGreen: NSColor {
+            CormacDesign.themeColor("color.terminalAnsiGreen", default: CormacThemeDefaults.Color.terminalAnsiGreen)
+        }
+
+        public static var terminalAnsiYellow: NSColor {
+            CormacDesign.themeColor("color.terminalAnsiYellow", default: CormacThemeDefaults.Color.terminalAnsiYellow)
+        }
+
+        public static var terminalAnsiBlue: NSColor {
+            CormacDesign.themeColor("color.terminalAnsiBlue", default: CormacThemeDefaults.Color.terminalAnsiBlue)
+        }
+
+        public static var terminalAnsiMagenta: NSColor {
+            CormacDesign.themeColor("color.terminalAnsiMagenta", default: CormacThemeDefaults.Color.terminalAnsiMagenta)
+        }
+
+        public static var terminalAnsiCyan: NSColor {
+            CormacDesign.themeColor("color.terminalAnsiCyan", default: CormacThemeDefaults.Color.terminalAnsiCyan)
+        }
+
+        public static var terminalAnsiWhite: NSColor {
+            CormacDesign.themeColor("color.terminalAnsiWhite", default: CormacThemeDefaults.Color.terminalAnsiWhite)
+        }
+
+        public static var terminalAnsiBrightBlack: NSColor {
+            CormacDesign.themeColor("color.terminalAnsiBrightBlack", default: CormacThemeDefaults.Color.terminalAnsiBrightBlack)
+        }
+
+        public static var terminalAnsiBrightRed: NSColor {
+            CormacDesign.themeColor("color.terminalAnsiBrightRed", default: CormacThemeDefaults.Color.terminalAnsiBrightRed)
+        }
+
+        public static var terminalAnsiBrightGreen: NSColor {
+            CormacDesign.themeColor("color.terminalAnsiBrightGreen", default: CormacThemeDefaults.Color.terminalAnsiBrightGreen)
+        }
+
+        public static var terminalAnsiBrightYellow: NSColor {
+            CormacDesign.themeColor("color.terminalAnsiBrightYellow", default: CormacThemeDefaults.Color.terminalAnsiBrightYellow)
+        }
+
+        public static var terminalAnsiBrightBlue: NSColor {
+            CormacDesign.themeColor("color.terminalAnsiBrightBlue", default: CormacThemeDefaults.Color.terminalAnsiBrightBlue)
+        }
+
+        public static var terminalAnsiBrightMagenta: NSColor {
+            CormacDesign.themeColor("color.terminalAnsiBrightMagenta", default: CormacThemeDefaults.Color.terminalAnsiBrightMagenta)
+        }
+
+        public static var terminalAnsiBrightCyan: NSColor {
+            CormacDesign.themeColor("color.terminalAnsiBrightCyan", default: CormacThemeDefaults.Color.terminalAnsiBrightCyan)
+        }
+
+        public static var terminalAnsiBrightWhite: NSColor {
+            CormacDesign.themeColor("color.terminalAnsiBrightWhite", default: CormacThemeDefaults.Color.terminalAnsiBrightWhite)
+        }
     }
 
     public enum Opacity {
@@ -527,6 +641,20 @@ public enum CormacDesign {
         public static var minimapKindBarHeight: CGFloat { CormacDesign.themeNumber("size.minimapKindBarHeight", default: 2) }
         public static var letterPillHeight: CGFloat { CormacDesign.themeNumber("size.letterPillHeight", default: 18) }
         public static var letterPillMinWidth: CGFloat { CormacDesign.themeNumber("size.letterPillMinWidth", default: 22) }
+    }
+
+    public enum Terminal {
+        public static var minimumContrast: CGFloat {
+            CormacDesign.themeNumber("terminal.minimumContrast", default: 1)
+        }
+
+        public static var backgroundOpacity: CGFloat {
+            CormacDesign.themeNumber("terminal.backgroundOpacity", default: 1)
+        }
+
+        public static var unfocusedSplitOpacity: CGFloat {
+            CormacDesign.themeNumber("terminal.unfocusedSplitOpacity", default: 0.7)
+        }
     }
 
     public enum AgentAttention {

@@ -94,8 +94,8 @@ public final class CormacSidebarBackgroundView: NSVisualEffectView {
 
     private func commonInit() {
         material = .sidebar
-        state = .active
-        blendingMode = .withinWindow
+        state = .followsWindowActiveState
+        blendingMode = .behindWindow
         translatesAutoresizingMaskIntoConstraints = false
     }
 }
@@ -353,7 +353,12 @@ public final class CormacSidebarTwoLineCellView: NSTableCellView {
 
 @MainActor
 public final class CormacStatusBarChromeView: NSView {
-    private let backgroundView = CormacSidebarBackgroundView()
+    private let backgroundView: CormacSidebarBackgroundView = {
+        let view = CormacSidebarBackgroundView()
+        view.state = .active
+        view.blendingMode = .withinWindow
+        return view
+    }()
     private let topBorder = NSView()
 
     public override init(frame frameRect: NSRect) {
