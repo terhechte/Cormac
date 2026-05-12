@@ -28,6 +28,13 @@ final class ZedThemeImporterTests: XCTestCase {
                 "editor.line_number": "#888888",
                 "editor.selection_background": "#12345678",
                 "editor.cursor": "#fedcba",
+                "syntax.keyword": "#aa00ff",
+                "syntax.function": "#0066cc",
+                "syntax.string": "#008800",
+                "syntax.comment": "#999999",
+                "syntax.operator": "#ff00aa",
+                "syntax.link_uri": "#0055ff",
+                "syntax.title": "#cc5500",
                 "terminal.background": "#101010",
                 "terminal.foreground": "#fefefe",
                 "terminal.cursor": "#abcdef",
@@ -85,6 +92,13 @@ final class ZedThemeImporterTests: XCTestCase {
         XCTAssertEqual(imported[0].colors["color.editorActiveLineBackground"], "#22222212")
         XCTAssertEqual(imported[0].colors["color.editorSelectionBackground"], "#12345678")
         XCTAssertEqual(imported[0].colors["color.editorCursor"], "#FEDCBA")
+        XCTAssertEqual(imported[0].colors["color.editorSyntaxKeyword"], "#AA00FF")
+        XCTAssertEqual(imported[0].colors["color.editorSyntaxFunction"], "#0066CC")
+        XCTAssertEqual(imported[0].colors["color.editorSyntaxString"], "#008800")
+        XCTAssertEqual(imported[0].colors["color.editorSyntaxComment"], "#999999")
+        XCTAssertEqual(imported[0].colors["color.editorSyntaxOperator"], "#FF00AA")
+        XCTAssertEqual(imported[0].colors["color.editorSyntaxLinkUrl"], "#0055FF")
+        XCTAssertEqual(imported[0].colors["color.editorSyntaxHeading"], "#CC5500")
         XCTAssertEqual(imported[0].colors["color.terminalBackground"], "#101010")
         XCTAssertEqual(imported[0].colors["color.terminalForeground"], "#FEFEFE")
         XCTAssertEqual(imported[0].colors["color.terminalCursor"], "#ABCDEF")

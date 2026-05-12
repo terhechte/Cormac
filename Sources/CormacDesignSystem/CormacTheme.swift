@@ -20,6 +20,136 @@ public enum CormacThemeTokenGroup: String, CaseIterable, Codable, Sendable {
     case agentAttention = "Agent Attention"
 }
 
+public enum CormacThemeComponent: String, CaseIterable, Sendable {
+    case foundations = "Foundations"
+    case windowChrome = "Window Chrome"
+    case entryCards = "Entry Cards"
+    case workspaceTabs = "Workspace Tabs"
+    case sidebar = "Sidebar"
+    case statusBar = "Status Bar"
+    case diff = "Diff"
+    case fileList = "File List"
+    case editor = "Editor"
+    case terminal = "Terminal"
+    case composer = "Composer"
+    case overlays = "Overlays"
+    case minimap = "Minimap"
+    case agentAttention = "Agent Attention"
+    case previewCatalog = "Preview Catalog"
+
+    public var label: String { rawValue }
+
+    public static func component(for tokenID: String, group: CormacThemeTokenGroup) -> CormacThemeComponent {
+        let id = tokenID
+        let lowercased = id.lowercased()
+
+        if lowercased.contains("difffile")
+            || lowercased.contains("diffhunk")
+            || lowercased.contains("diffline")
+            || lowercased.hasPrefix("color.diff")
+            || lowercased == "size.difflineheight" {
+            return .diff
+        }
+
+        if lowercased.hasPrefix("color.filelist") {
+            return .fileList
+        }
+
+        if lowercased.hasPrefix("color.editor") {
+            return .editor
+        }
+
+        if lowercased.contains("sidebar") {
+            return .sidebar
+        }
+
+        if lowercased.contains("workspacetab") {
+            return .workspaceTabs
+        }
+
+        if lowercased.contains("statusbar")
+            || lowercased.contains("statuspill")
+            || lowercased == "size.statusdot"
+            || lowercased == "color.runningindicator"
+            || lowercased == "color.vimmodeaccent" {
+            return .statusBar
+        }
+
+        if lowercased.hasPrefix("terminal.") || lowercased.hasPrefix("color.terminal") {
+            return .terminal
+        }
+
+        if lowercased.contains("composer") {
+            return .composer
+        }
+
+        if lowercased.hasPrefix("agentattention.")
+            || lowercased.hasPrefix("color.agentattention")
+            || lowercased == "color.pendingborder" {
+            return .agentAttention
+        }
+
+        if lowercased.contains("minimap")
+            || lowercased.contains("letterpill")
+            || lowercased == "size.kinddot" {
+            return .minimap
+        }
+
+        if lowercased.contains("overlay")
+            || lowercased.contains("keyrecorder")
+            || lowercased == "color.overlayscrim"
+            || lowercased == "color.helpbackground" {
+            return .overlays
+        }
+
+        if lowercased.contains("cardheader")
+            || lowercased.contains("entrycard")
+            || lowercased == "color.cardbackground"
+            || lowercased == "color.activeborder"
+            || lowercased == "color.inactiveborder"
+            || lowercased == "color.elevatedborder"
+            || lowercased == "cornerradius.card" {
+            return .entryCards
+        }
+
+        if lowercased.contains("windowchrome")
+            || lowercased == "color.stripbackground"
+            || lowercased == "color.toolbarbackground"
+            || lowercased == "color.floatingchromebackground"
+            || lowercased == "color.splitdividerbackground"
+            || lowercased == "color.quickterminalborder"
+            || lowercased.hasPrefix("size.toolbar")
+            || lowercased == "size.headerbutton.width"
+            || lowercased == "size.headerbutton.height"
+            || lowercased == "size.splitdividerthickness"
+            || lowercased == "size.internaldividerthickness" {
+            return .windowChrome
+        }
+
+        if lowercased.contains("previewcatalog") {
+            return .previewCatalog
+        }
+
+        switch group {
+        case .editor:
+            return .editor
+        case .terminal:
+            return .terminal
+        case .agentAttention:
+            return .agentAttention
+        case .colors,
+             .baseRadii,
+             .cornerRadii,
+             .spacing,
+             .typography,
+             .padding,
+             .margins,
+             .sizes:
+            return .foundations
+        }
+    }
+}
+
 public struct CormacThemeToken: Identifiable, Hashable, Sendable {
     public let id: String
     public let label: String
@@ -70,6 +200,12 @@ public struct CormacThemeToken: Identifiable, Hashable, Sendable {
         self.maxValue = maxValue
         self.step = step
         self.unit = unit
+    }
+}
+
+public extension CormacThemeToken {
+    var component: CormacThemeComponent {
+        CormacThemeComponent.component(for: id, group: group)
     }
 }
 
@@ -359,6 +495,10 @@ public extension NSColor {
 
 public enum CormacThemeDefaults {
     public enum Color {
+        private static func hex(_ value: String) -> NSColor {
+            NSColor(cormacHex: value) ?? .labelColor
+        }
+
         public static let appBackground = NSColor(calibratedWhite: 0.07, alpha: 1.0)
         public static let stripBackground = NSColor(calibratedWhite: 0.08, alpha: 1.0)
         public static let cardBackground = NSColor.black
@@ -436,6 +576,36 @@ public enum CormacThemeDefaults {
         public static let editorCommandLineBackground = NSColor.controlBackgroundColor.withAlphaComponent(0.42)
         public static let editorErrorBackground = NSColor.systemRed.withAlphaComponent(0.12)
         public static let editorErrorForeground = NSColor.systemRed
+        public static let editorSyntaxText = editorForeground
+        public static let editorSyntaxKeyword = hex("#FF7AB2")
+        public static let editorSyntaxTypeName = hex("#DABAFF")
+        public static let editorSyntaxTag = hex("#7DD3FC")
+        public static let editorSyntaxAttribute = hex("#F6C177")
+        public static let editorSyntaxConstructor = hex("#DABAFF")
+        public static let editorSyntaxFunction = hex("#82AAFF")
+        public static let editorSyntaxMethod = hex("#82AAFF")
+        public static let editorSyntaxMacro = hex("#C792EA")
+        public static let editorSyntaxString = hex("#C3E88D")
+        public static let editorSyntaxEscape = hex("#F78C6C")
+        public static let editorSyntaxCharacter = hex("#C3E88D")
+        public static let editorSyntaxNumber = hex("#F78C6C")
+        public static let editorSyntaxBoolean = hex("#FFCB6B")
+        public static let editorSyntaxConstant = hex("#FFCB6B")
+        public static let editorSyntaxComment = hex("#6B7280")
+        public static let editorSyntaxVariable = editorForeground
+        public static let editorSyntaxParameter = hex("#F6C177")
+        public static let editorSyntaxProperty = hex("#B4C7FF")
+        public static let editorSyntaxModule = hex("#DABAFF")
+        public static let editorSyntaxLabel = hex("#F6C177")
+        public static let editorSyntaxPunctuation = hex("#C7CBD8")
+        public static let editorSyntaxOperator = hex("#89DDFF")
+        public static let editorSyntaxHeading = hex("#82AAFF")
+        public static let editorSyntaxRawText = editorForeground
+        public static let editorSyntaxLink = hex("#82AAFF")
+        public static let editorSyntaxLinkUrl = hex("#89DDFF")
+        public static let editorSyntaxEmphasis = hex("#F6C177")
+        public static let editorSyntaxStrong = hex("#FFCB6B")
+        public static let editorSyntaxUnknown = editorForeground
         public static let terminalBackground = NSColor.black
         public static let terminalForeground = NSColor.white
         public static let terminalCursor = NSColor.white
@@ -551,6 +721,36 @@ public extension CormacThemeManager {
             .init(id: "color.editorCommandLineBackground", label: "Command Line Background", group: .editor, defaultColor: CormacThemeDefaults.Color.editorCommandLineBackground),
             .init(id: "color.editorErrorBackground", label: "Error Background", group: .editor, defaultColor: CormacThemeDefaults.Color.editorErrorBackground),
             .init(id: "color.editorErrorForeground", label: "Error Foreground", group: .editor, defaultColor: CormacThemeDefaults.Color.editorErrorForeground),
+            .init(id: "color.editorSyntaxText", label: "Syntax Text", group: .editor, defaultColor: CormacThemeDefaults.Color.editorSyntaxText),
+            .init(id: "color.editorSyntaxKeyword", label: "Syntax Keyword", group: .editor, defaultColor: CormacThemeDefaults.Color.editorSyntaxKeyword),
+            .init(id: "color.editorSyntaxTypeName", label: "Syntax Type Name", group: .editor, defaultColor: CormacThemeDefaults.Color.editorSyntaxTypeName),
+            .init(id: "color.editorSyntaxTag", label: "Syntax Tag", group: .editor, defaultColor: CormacThemeDefaults.Color.editorSyntaxTag),
+            .init(id: "color.editorSyntaxAttribute", label: "Syntax Attribute", group: .editor, defaultColor: CormacThemeDefaults.Color.editorSyntaxAttribute),
+            .init(id: "color.editorSyntaxConstructor", label: "Syntax Constructor", group: .editor, defaultColor: CormacThemeDefaults.Color.editorSyntaxConstructor),
+            .init(id: "color.editorSyntaxFunction", label: "Syntax Function", group: .editor, defaultColor: CormacThemeDefaults.Color.editorSyntaxFunction),
+            .init(id: "color.editorSyntaxMethod", label: "Syntax Method", group: .editor, defaultColor: CormacThemeDefaults.Color.editorSyntaxMethod),
+            .init(id: "color.editorSyntaxMacro", label: "Syntax Macro", group: .editor, defaultColor: CormacThemeDefaults.Color.editorSyntaxMacro),
+            .init(id: "color.editorSyntaxString", label: "Syntax String", group: .editor, defaultColor: CormacThemeDefaults.Color.editorSyntaxString),
+            .init(id: "color.editorSyntaxEscape", label: "Syntax Escape", group: .editor, defaultColor: CormacThemeDefaults.Color.editorSyntaxEscape),
+            .init(id: "color.editorSyntaxCharacter", label: "Syntax Character", group: .editor, defaultColor: CormacThemeDefaults.Color.editorSyntaxCharacter),
+            .init(id: "color.editorSyntaxNumber", label: "Syntax Number", group: .editor, defaultColor: CormacThemeDefaults.Color.editorSyntaxNumber),
+            .init(id: "color.editorSyntaxBoolean", label: "Syntax Boolean", group: .editor, defaultColor: CormacThemeDefaults.Color.editorSyntaxBoolean),
+            .init(id: "color.editorSyntaxConstant", label: "Syntax Constant", group: .editor, defaultColor: CormacThemeDefaults.Color.editorSyntaxConstant),
+            .init(id: "color.editorSyntaxComment", label: "Syntax Comment", group: .editor, defaultColor: CormacThemeDefaults.Color.editorSyntaxComment),
+            .init(id: "color.editorSyntaxVariable", label: "Syntax Variable", group: .editor, defaultColor: CormacThemeDefaults.Color.editorSyntaxVariable),
+            .init(id: "color.editorSyntaxParameter", label: "Syntax Parameter", group: .editor, defaultColor: CormacThemeDefaults.Color.editorSyntaxParameter),
+            .init(id: "color.editorSyntaxProperty", label: "Syntax Property", group: .editor, defaultColor: CormacThemeDefaults.Color.editorSyntaxProperty),
+            .init(id: "color.editorSyntaxModule", label: "Syntax Module", group: .editor, defaultColor: CormacThemeDefaults.Color.editorSyntaxModule),
+            .init(id: "color.editorSyntaxLabel", label: "Syntax Label", group: .editor, defaultColor: CormacThemeDefaults.Color.editorSyntaxLabel),
+            .init(id: "color.editorSyntaxPunctuation", label: "Syntax Punctuation", group: .editor, defaultColor: CormacThemeDefaults.Color.editorSyntaxPunctuation),
+            .init(id: "color.editorSyntaxOperator", label: "Syntax Operator", group: .editor, defaultColor: CormacThemeDefaults.Color.editorSyntaxOperator),
+            .init(id: "color.editorSyntaxHeading", label: "Syntax Heading", group: .editor, defaultColor: CormacThemeDefaults.Color.editorSyntaxHeading),
+            .init(id: "color.editorSyntaxRawText", label: "Syntax Raw Text", group: .editor, defaultColor: CormacThemeDefaults.Color.editorSyntaxRawText),
+            .init(id: "color.editorSyntaxLink", label: "Syntax Link", group: .editor, defaultColor: CormacThemeDefaults.Color.editorSyntaxLink),
+            .init(id: "color.editorSyntaxLinkUrl", label: "Syntax Link URL", group: .editor, defaultColor: CormacThemeDefaults.Color.editorSyntaxLinkUrl),
+            .init(id: "color.editorSyntaxEmphasis", label: "Syntax Emphasis", group: .editor, defaultColor: CormacThemeDefaults.Color.editorSyntaxEmphasis),
+            .init(id: "color.editorSyntaxStrong", label: "Syntax Strong", group: .editor, defaultColor: CormacThemeDefaults.Color.editorSyntaxStrong),
+            .init(id: "color.editorSyntaxUnknown", label: "Syntax Unknown", group: .editor, defaultColor: CormacThemeDefaults.Color.editorSyntaxUnknown),
             .init(id: "color.terminalBackground", label: "Background", group: .terminal, defaultColor: CormacThemeDefaults.Color.terminalBackground),
             .init(id: "color.terminalForeground", label: "Foreground", group: .terminal, defaultColor: CormacThemeDefaults.Color.terminalForeground),
             .init(id: "color.terminalCursor", label: "Cursor", group: .terminal, defaultColor: CormacThemeDefaults.Color.terminalCursor),

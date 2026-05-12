@@ -1677,7 +1677,7 @@ private final class RighterEditorCanvasView: NSView {
             let column = Self.intClamped(cell.cellStart)
             (glyph as NSString).draw(
                 at: NSPoint(x: textOriginX + CGFloat(column) * charWidth, y: y),
-                withAttributes: textAttributes(for: highlightStyle(for: cell, row: row))
+                withAttributes: textAttributes(for: highlightSpan(for: cell, row: row))
             )
         }
     }
@@ -1817,22 +1817,22 @@ private final class RighterEditorCanvasView: NSView {
         return cell.text
     }
 
-    private func highlightStyle(for cell: RighterDisplayCell, row: Int) -> RighterHighlightStyle? {
+    private func highlightSpan(for cell: RighterDisplayCell, row: Int) -> RighterHighlightSpan? {
         let cellStart = cell.charStart
         let cellEnd = max(cell.charEnd, cell.charStart + 1)
-        var fallbackStyle: RighterHighlightStyle?
+        var fallbackSpan: RighterHighlightSpan?
 
         for span in renderState.highlightSpans(row: row) {
             let spanStart = span.startColumn
             let spanEnd = max(span.endColumn, span.startColumn + 1)
             guard spanStart < cellEnd && spanEnd > cellStart else { continue }
             if spanStart <= cellStart && cellStart < spanEnd {
-                return span.style
+                return span
             }
-            fallbackStyle = fallbackStyle ?? span.style
+            fallbackSpan = fallbackSpan ?? span
         }
 
-        return fallbackStyle
+        return fallbackSpan
     }
 
     private func diagnosticDisplayRange(_ diagnostic: RighterDiagnostic, row: Int) -> Range<Int>? {
@@ -1906,21 +1906,84 @@ private final class RighterEditorCanvasView: NSView {
         charWidth = (" " as NSString).size(withAttributes: [.font: font]).width
     }
 
-    private func textAttributes(for style: RighterHighlightStyle?) -> [NSAttributedString.Key: Any] {
-        guard let style else { return textAttributes }
+    private func textAttributes(for span: RighterHighlightSpan?) -> [NSAttributedString.Key: Any] {
+        guard let span else { return textAttributes }
         var attributes = textAttributes
-        if let foreground = style.foreground {
-            attributes[.foregroundColor] = NSColor(
-                srgbRed: CGFloat(foreground.red) / 255,
-                green: CGFloat(foreground.green) / 255,
-                blue: CGFloat(foreground.blue) / 255,
-                alpha: 1
-            )
-        }
-        if style.italic {
+        attributes[.foregroundColor] = syntaxColor(for: span.token)
+        if span.style.italic {
             attributes[.font] = italicFont
         }
         return attributes
+    }
+
+    private func syntaxColor(for token: RighterSyntaxToken) -> NSColor {
+        let theme = Self.syntaxTheme(for: token)
+        return CormacThemeManager.shared.color(id: theme.id, default: theme.defaultColor)
+    }
+
+    private static func syntaxTheme(for token: RighterSyntaxToken) -> (id: String, defaultColor: NSColor) {
+        switch token {
+        case .text:
+            return ("color.editorSyntaxText", CormacThemeDefaults.Color.editorSyntaxText)
+        case .keyword:
+            return ("color.editorSyntaxKeyword", CormacThemeDefaults.Color.editorSyntaxKeyword)
+        case .typeName:
+            return ("color.editorSyntaxTypeName", CormacThemeDefaults.Color.editorSyntaxTypeName)
+        case .tag:
+            return ("color.editorSyntaxTag", CormacThemeDefaults.Color.editorSyntaxTag)
+        case .attribute:
+            return ("color.editorSyntaxAttribute", CormacThemeDefaults.Color.editorSyntaxAttribute)
+        case .constructor:
+            return ("color.editorSyntaxConstructor", CormacThemeDefaults.Color.editorSyntaxConstructor)
+        case .function:
+            return ("color.editorSyntaxFunction", CormacThemeDefaults.Color.editorSyntaxFunction)
+        case .method:
+            return ("color.editorSyntaxMethod", CormacThemeDefaults.Color.editorSyntaxMethod)
+        case .macro:
+            return ("color.editorSyntaxMacro", CormacThemeDefaults.Color.editorSyntaxMacro)
+        case .stringLiteral:
+            return ("color.editorSyntaxString", CormacThemeDefaults.Color.editorSyntaxString)
+        case .escape:
+            return ("color.editorSyntaxEscape", CormacThemeDefaults.Color.editorSyntaxEscape)
+        case .character:
+            return ("color.editorSyntaxCharacter", CormacThemeDefaults.Color.editorSyntaxCharacter)
+        case .numberLiteral:
+            return ("color.editorSyntaxNumber", CormacThemeDefaults.Color.editorSyntaxNumber)
+        case .booleanLiteral:
+            return ("color.editorSyntaxBoolean", CormacThemeDefaults.Color.editorSyntaxBoolean)
+        case .constant:
+            return ("color.editorSyntaxConstant", CormacThemeDefaults.Color.editorSyntaxConstant)
+        case .comment:
+            return ("color.editorSyntaxComment", CormacThemeDefaults.Color.editorSyntaxComment)
+        case .variable:
+            return ("color.editorSyntaxVariable", CormacThemeDefaults.Color.editorSyntaxVariable)
+        case .parameter:
+            return ("color.editorSyntaxParameter", CormacThemeDefaults.Color.editorSyntaxParameter)
+        case .property:
+            return ("color.editorSyntaxProperty", CormacThemeDefaults.Color.editorSyntaxProperty)
+        case .module:
+            return ("color.editorSyntaxModule", CormacThemeDefaults.Color.editorSyntaxModule)
+        case .label:
+            return ("color.editorSyntaxLabel", CormacThemeDefaults.Color.editorSyntaxLabel)
+        case .punctuation:
+            return ("color.editorSyntaxPunctuation", CormacThemeDefaults.Color.editorSyntaxPunctuation)
+        case .operatorToken:
+            return ("color.editorSyntaxOperator", CormacThemeDefaults.Color.editorSyntaxOperator)
+        case .heading:
+            return ("color.editorSyntaxHeading", CormacThemeDefaults.Color.editorSyntaxHeading)
+        case .rawText:
+            return ("color.editorSyntaxRawText", CormacThemeDefaults.Color.editorSyntaxRawText)
+        case .link:
+            return ("color.editorSyntaxLink", CormacThemeDefaults.Color.editorSyntaxLink)
+        case .linkUrl:
+            return ("color.editorSyntaxLinkUrl", CormacThemeDefaults.Color.editorSyntaxLinkUrl)
+        case .emphasis:
+            return ("color.editorSyntaxEmphasis", CormacThemeDefaults.Color.editorSyntaxEmphasis)
+        case .strong:
+            return ("color.editorSyntaxStrong", CormacThemeDefaults.Color.editorSyntaxStrong)
+        case .unknown:
+            return ("color.editorSyntaxUnknown", CormacThemeDefaults.Color.editorSyntaxUnknown)
+        }
     }
 
     private static func precedes(_ lhs: RighterViewCell, _ rhs: RighterViewCell) -> Bool {
