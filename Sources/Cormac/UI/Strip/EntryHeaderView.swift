@@ -85,15 +85,11 @@ struct EntryHeaderView: View {
     }
 
     private var textColor: Color {
-        Color(nsColor: isHighlighted
-            ? CormacDesign.Color.activeCardHeaderText
-            : CormacDesign.Color.inactiveCardHeaderText)
+        CormacCardHeaderStyling.textColor(isHighlighted: isHighlighted)
     }
 
     private var backgroundColor: Color {
-        Color(nsColor: isHighlighted
-            ? CormacDesign.Color.activeCardHeaderBackground
-            : CormacDesign.Color.inactiveCardHeaderBackground)
+        CormacCardHeaderStyling.backgroundColor(isHighlighted: isHighlighted)
     }
 
     private var codingAgentPicker: some View {
@@ -147,12 +143,12 @@ struct EntryHeaderView: View {
         let tooltip = model.vimMode == .normal
             ? "Vim Normal mode is active for this card. Press Ctrl+; to return to Insert mode."
             : "Vim Insert mode is active for this card. Press Ctrl+; to enter Normal mode."
-        return Text(label)
-            .font(.system(size: 10, weight: .semibold, design: .monospaced))
-            .foregroundStyle(color)
-            .opacity(isHighlighted ? 1.0 : 0.78)
-            .padding(.horizontal, 4)
-            .help(tooltip)
+        return CormacCardHeaderBadge(
+            label: label,
+            color: color,
+            opacity: isHighlighted ? 1.0 : 0.78,
+            tooltip: tooltip
+        )
     }
 
     private func headerSymbolButton(
@@ -160,17 +156,11 @@ struct EntryHeaderView: View {
         tooltip: String,
         action: @escaping () -> Void
     ) -> some View {
-        Button(action: action) {
-            Image(systemName: systemName)
-                .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(textColor)
-                .frame(
-                    width: CormacDesign.Size.headerButton.width,
-                    height: CormacDesign.Size.headerButton.height
-                )
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .help(tooltip)
+        CormacCardHeaderSymbolButton(
+            systemName: systemName,
+            tooltip: tooltip,
+            tint: textColor,
+            action: action
+        )
     }
 }

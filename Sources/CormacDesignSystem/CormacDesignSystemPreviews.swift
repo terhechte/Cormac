@@ -9,6 +9,11 @@ private struct CormacDesignSystemPreviewCatalog: View {
         ("headerBackground", CormacDesign.Color.headerBackground),
         ("toolbarBackground", CormacDesign.Color.toolbarBackground),
         ("floatingChromeBackground", CormacDesign.Color.floatingChromeBackground),
+        ("sidebarBorder", CormacDesign.Color.sidebarBorder),
+        ("sidebarIcon", CormacDesign.Color.sidebarIcon),
+        ("sidebarFolderIcon", CormacDesign.Color.sidebarFolderIcon),
+        ("sidebarSecondaryText", CormacDesign.Color.sidebarSecondaryText),
+        ("statusBarText", CormacDesign.Color.statusBarText),
         ("activeBorder", CormacDesign.Color.activeBorder),
         ("inactiveBorder", CormacDesign.Color.inactiveBorder),
         ("elevatedBorder", CormacDesign.Color.elevatedBorder),
@@ -98,6 +103,38 @@ private struct CormacDesignSystemPreviewCatalog: View {
                     ]).configuredHorizontal()
                 }
 
+                AppKitPreviewRow(title: "Icon Buttons") {
+                    let left = NSButton.cormacIconButton(
+                        symbolName: "sidebar.left",
+                        accessibilityLabel: "Toggle File Navigator",
+                        target: nil,
+                        action: nil,
+                        style: .toolbarToggle
+                    )
+                    left.constrainToCormacIconButtonSize(.toolbarToggle)
+                    left.setCormacIconButtonActive(true)
+
+                    let recent = NSButton.cormacIconButton(
+                        symbolName: "clock",
+                        accessibilityLabel: "Only show recent files",
+                        target: nil,
+                        action: nil,
+                        style: .sidebarControl
+                    )
+                    recent.constrainToCormacIconButtonSize(.sidebarControl)
+
+                    let refresh = NSButton.cormacIconButton(
+                        symbolName: "arrow.clockwise",
+                        accessibilityLabel: "Refresh files",
+                        target: nil,
+                        action: nil,
+                        style: .sidebarControl
+                    )
+                    refresh.constrainToCormacIconButtonSize(.sidebarControl)
+
+                    return NSStackView(views: [left, recent, refresh]).configuredHorizontal()
+                }
+
                 AppKitPreviewRow(title: "Indicators") {
                     NSStackView(views: [
                         CormacAccentDot(color: .systemGreen),
@@ -115,6 +152,36 @@ private struct CormacDesignSystemPreviewCatalog: View {
                     let inactive = CormacWorkspaceTabPill()
                     inactive.configure(.init(title: "Experiments", count: 2, accentColor: .systemPurple, hasRunningProcess: false, isActive: false))
                     return NSStackView(views: [active, inactive]).configuredHorizontal()
+                }
+
+                AppKitPreviewRow(title: "Sidebar Rows") {
+                    let file = CormacSidebarFileCellView()
+                    file.configure(.init(
+                        title: "WorkspaceWindowController.swift",
+                        symbolName: "doc",
+                        symbolAccessibilityDescription: "File",
+                        trailingText: "M",
+                        trailingColor: .systemOrange
+                    ))
+
+                    let interaction = CormacSidebarTwoLineCellView()
+                    interaction.configure(.init(
+                        title: "Resume editor card polish",
+                        subtitle: "Codex",
+                        trailingText: "12m",
+                        toolTip: nil
+                    ))
+
+                    let stack = NSStackView(views: [file, interaction])
+                    stack.orientation = .vertical
+                    stack.alignment = .leading
+                    stack.spacing = CormacDesign.Spacing.small
+                    for row in [file, interaction] {
+                        row.widthAnchor.constraint(equalToConstant: 300).isActive = true
+                    }
+                    file.heightAnchor.constraint(equalToConstant: CormacDesign.Size.sidebarRowHeight).isActive = true
+                    interaction.heightAnchor.constraint(equalToConstant: CormacDesign.Size.sidebarInteractionRowHeight).isActive = true
+                    return stack
                 }
 
                 AppKitPreviewRow(title: "Input + Overlay") {
@@ -207,4 +274,3 @@ private extension NSStackView {
         .frame(width: 920, height: 760)
         .preferredColorScheme(.dark)
 }
-

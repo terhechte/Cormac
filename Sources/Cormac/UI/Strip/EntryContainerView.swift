@@ -13,12 +13,6 @@ enum CodingAgentPickerSelection: Equatable {
     case manage
 }
 
-private final class NonHitTestingView: NSView {
-    override func hitTest(_ point: NSPoint) -> NSView? {
-        nil
-    }
-}
-
 /// One card in the scrollable strip: header bar + content region + right-edge
 /// resize handle. Owns the WorkspaceEntryContent for one entry.
 @MainActor
@@ -27,15 +21,13 @@ final class EntryContainerView: NSView {
     static let cardInset: CGFloat = 6
 
     private let entryID: WorkspaceEntry.ID
-    private let cardDecorationView = NSView()
-    private let borderOverlayView = NonHitTestingView()
+    private let cardDecorationView = CormacEntryCardBackgroundView()
+    private let borderOverlayView = CormacEntryCardBorderView()
     private let headerModel = EntryHeaderModel()
     private let headerHostingController: NSHostingController<EntryHeaderView>
     private let contentContainer = NSView()
     private let splitTreeView = SplitTreeView()
-    private let vimHelpOverlay = NSView()
-    private let vimHelpTitleLabel = NSTextField(labelWithString: "")
-    private let vimHelpTextLabel = NSTextField(labelWithString: "")
+    private let vimHelpOverlay = CormacHelpOverlay()
     private let resizeHandle = EntryResizeHandle(frame: .zero)
     private var isActive = false
     private var hasCardAgentAttention = false
@@ -147,8 +139,8 @@ final class EntryContainerView: NSView {
     func setVimShortcutHelp(isVisible: Bool, title: String, rows: [(String, String)]) {
         isVimHelpVisible = isVisible
         vimHelpOverlay.isHidden = !isVisible
-        vimHelpTitleLabel.stringValue = title
-        vimHelpTextLabel.stringValue = Self.formattedShortcutRows(rows)
+        vimHelpOverlay.titleLabel.stringValue = title
+        vimHelpOverlay.bodyLabel.stringValue = Self.formattedShortcutRows(rows)
         needsLayout = true
     }
 
@@ -200,7 +192,7 @@ final class EntryContainerView: NSView {
 
         splitTreeView.frame = contentContainer.bounds
         vimHelpOverlay.frame = vimHelpFrame()
-        layoutVimHelpOverlay()
+        vimHelpOverlay.needsLayout = true
 
         resizeHandle.frame = NSRect(
             x: bounds.maxX - handleWidth - EntryContainerView.cardInset,
@@ -221,16 +213,7 @@ final class EntryContainerView: NSView {
     // MARK: - Setup
 
     private func setupCardDecoration() {
-        cardDecorationView.applyCormacLayer(
-            cornerRadius: CormacDesign.Radius.small,
-            borderWidth: 0
-        )
         addSubview(cardDecorationView)
-
-        borderOverlayView.applyCormacLayer(
-            cornerRadius: CormacDesign.Radius.small,
-            borderWidth: 0
-        )
     }
 
     private func setupHeader() {
@@ -252,28 +235,8 @@ final class EntryContainerView: NSView {
         contentContainer.addSubview(splitTreeView)
         addSubview(borderOverlayView)
 
-        vimHelpOverlay.applyCormacLayer(
-            backgroundColor: CormacDesign.Color.helpBackground,
-            cornerRadius: CormacDesign.Radius.small,
-            borderColor: CormacDesign.Color.elevatedBorder,
-            borderWidth: 1
-        )
         vimHelpOverlay.isHidden = true
         contentContainer.addSubview(vimHelpOverlay)
-
-        vimHelpTitleLabel.applyCormacLabelStyle(.captionSemibold)
-        vimHelpTitleLabel.textColor = .labelColor
-        vimHelpTitleLabel.isBordered = false
-        vimHelpTitleLabel.drawsBackground = false
-        vimHelpOverlay.addSubview(vimHelpTitleLabel)
-
-        vimHelpTextLabel.applyCormacLabelStyle(.monospaceSmall)
-        vimHelpTextLabel.textColor = .secondaryLabelColor
-        vimHelpTextLabel.isBordered = false
-        vimHelpTextLabel.drawsBackground = false
-        vimHelpTextLabel.maximumNumberOfLines = 0
-        vimHelpTextLabel.lineBreakMode = .byWordWrapping
-        vimHelpOverlay.addSubview(vimHelpTextLabel)
     }
 
     private func setupResizeHandle() {
@@ -294,8 +257,8 @@ final class EntryContainerView: NSView {
         let horizontalInset: CGFloat = 12
         let bottomInset: CGFloat = 12
         let contentWidth = max(0, contentContainer.bounds.width - horizontalInset * 2)
-        vimHelpTextLabel.preferredMaxLayoutWidth = max(0, contentWidth - 24)
-        let textHeight = vimHelpTextLabel.intrinsicContentSize.height
+        vimHelpOverlay.bodyLabel.preferredMaxLayoutWidth = max(0, contentWidth - 24)
+        let textHeight = vimHelpOverlay.bodyLabel.intrinsicContentSize.height
         let height = min(
             max(96, textHeight + 48),
             max(96, contentContainer.bounds.height * 0.55)
@@ -308,27 +271,6 @@ final class EntryContainerView: NSView {
         )
     }
 
-    private func layoutVimHelpOverlay() {
-        guard !vimHelpOverlay.isHidden else { return }
-        let inset: CGFloat = 12
-        let titleHeight = vimHelpTitleLabel.intrinsicContentSize.height
-        vimHelpTitleLabel.frame = NSRect(
-            x: inset,
-            y: vimHelpOverlay.bounds.height - inset - titleHeight,
-            width: max(0, vimHelpOverlay.bounds.width - inset * 2),
-            height: titleHeight
-        )
-
-        let textTop = vimHelpTitleLabel.frame.minY - 8
-        vimHelpTextLabel.preferredMaxLayoutWidth = max(0, vimHelpOverlay.bounds.width - inset * 2)
-        vimHelpTextLabel.frame = NSRect(
-            x: inset,
-            y: inset,
-            width: max(0, vimHelpOverlay.bounds.width - inset * 2),
-            height: max(0, textTop - inset)
-        )
-    }
-
     private static func formattedShortcutRows(_ rows: [(String, String)]) -> String {
         let keyWidth = min(18, max(0, rows.map { $0.0.count }.max() ?? 0))
         return rows.map { key, description in
@@ -338,25 +280,15 @@ final class EntryContainerView: NSView {
     }
 
     private func applyActiveStyling() {
-        let cardLayer = cardDecorationView.layer
-        let borderLayer = borderOverlayView.layer
-        cardLayer?.backgroundColor = CormacDesign.Color.cardBackground.cgColor
-        cardLayer?.masksToBounds = false
+        let state: CormacEntryCardState
         if hasCardAgentAttention {
-            borderLayer?.borderColor = CormacDesign.Color.agentAttentionBorder.cgColor
-            borderLayer?.borderWidth = CormacDesign.AgentAttention.cardBorderWidth
-            cardLayer?.shadowColor = CormacDesign.Color.agentAttentionBorder.cgColor
-            cardLayer?.shadowOpacity = 0.32
-            cardLayer?.shadowRadius = 10
-            cardLayer?.shadowOffset = .zero
+            state = .attention
         } else if isActive {
-            borderLayer?.borderColor = CormacDesign.Color.activeBorder.cgColor
-            borderLayer?.borderWidth = 1
-            cardLayer?.shadowOpacity = 0
+            state = .active
         } else {
-            borderLayer?.borderColor = nil
-            borderLayer?.borderWidth = 0
-            cardLayer?.shadowOpacity = 0
+            state = .inactive
         }
+        cardDecorationView.state = state
+        borderOverlayView.state = state
     }
 }

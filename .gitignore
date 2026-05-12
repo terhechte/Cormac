@@ -12,3 +12,9 @@ Build/
 .claude/skills/*
 !.claude/skills/cormac-browser/
 !.claude/skills/cormac-browser/SKILL.md
+ACP.md
+PLAN.md
+icon.png
+ideas.md
+layout.sketch
+run.sh

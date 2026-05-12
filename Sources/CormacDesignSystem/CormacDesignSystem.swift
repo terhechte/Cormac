@@ -42,6 +42,38 @@ public enum CormacDesign {
             NSColor.windowBackgroundColor.withAlphaComponent(0.72)
         }
 
+        public static var sidebarBorder: NSColor {
+            NSColor.separatorColor.withAlphaComponent(0.28)
+        }
+
+        public static var sidebarIcon: NSColor {
+            .secondaryLabelColor
+        }
+
+        public static var sidebarFolderIcon: NSColor {
+            .systemBlue
+        }
+
+        public static var sidebarSecondaryText: NSColor {
+            .secondaryLabelColor
+        }
+
+        public static var sidebarControlInactive: NSColor {
+            .secondaryLabelColor
+        }
+
+        public static var sidebarControlActive: NSColor {
+            .controlAccentColor
+        }
+
+        public static var statusBarBorder: NSColor {
+            sidebarBorder
+        }
+
+        public static var statusBarText: NSColor {
+            .secondaryLabelColor
+        }
+
         public static var overlayScrim: NSColor {
             NSColor.black.withAlphaComponent(0.35)
         }
@@ -235,6 +267,14 @@ public enum CormacDesign {
         public static let headerButton = NSSize(width: 18, height: 18)
         public static let toolbarButtonWidth: CGFloat = 24
         public static let toolbarHeight: CGFloat = 30
+        public static let toolbarIconButton = NSSize(width: 24, height: 22)
+        public static let sidebarControlButton = NSSize(width: 22, height: 20)
+        public static let sidebarRowHeight: CGFloat = 22
+        public static let sidebarInteractionRowHeight: CGFloat = 50
+        public static let sidebarIcon: CGFloat = 16
+        public static let sidebarTrailingBadgeWidth: CGFloat = 18
+        public static let sidebarMetaWidth: CGFloat = 44
+        public static let sidebarIndentation: CGFloat = 14
         public static let overlaySearchHeight: CGFloat = 32
         public static let statusDot: CGFloat = 6
         public static let kindDot: CGFloat = 8

@@ -127,6 +127,14 @@ private final class DesignSystemCatalogView: NSView {
                 NSButton.cormacButton(title: item.title, target: nil, action: nil, style: item.style)
             }()))
         }
+        stackView.addArrangedSubview(row(
+            name: "NSButton.cormacIconButton (toolbar)",
+            sample: makeIconButtonSample(style: .toolbarToggle, symbolName: "sidebar.left", active: true)
+        ))
+        stackView.addArrangedSubview(row(
+            name: "NSButton.cormacIconButton (sidebar)",
+            sample: makeIconButtonSample(style: .sidebarControl, symbolName: "clock", active: false)
+        ))
 
         stackView.addArrangedSubview(sectionTitle("Inputs"))
         stackView.addArrangedSubview(row(name: "NSSearchField.applyCormacOverlaySearchStyle", sample: makeSearchField()))
@@ -139,6 +147,9 @@ private final class DesignSystemCatalogView: NSView {
         stackView.addArrangedSubview(sectionTitle("Containers"))
         stackView.addArrangedSubview(row(name: "CormacToolbarView", sample: makeToolbarSample()))
         stackView.addArrangedSubview(row(name: "CormacOverlayPanelView", sample: makeOverlayPanelSample()))
+        stackView.addArrangedSubview(row(name: "CormacStatusBarChromeView", sample: makeStatusBarChromeSample()))
+        stackView.addArrangedSubview(row(name: "CormacEntryCardChrome", sample: makeEntryCardChromeSample()))
+        stackView.addArrangedSubview(row(name: "CormacSidebar row cells", sample: makeSidebarRowsSample()))
         stackView.addArrangedSubview(row(name: "CormacSeparator.make", sample: CormacSeparator.make(width: 320)))
         stackView.addArrangedSubview(row(name: "NSView.applyCormacLayer", sample: makeLayerSample()))
         stackView.addArrangedSubview(row(name: "Status and kind dots", sample: makeDotSample()))
@@ -187,6 +198,102 @@ private final class DesignSystemCatalogView: NSView {
             isActive: active
         ))
         return pill
+    }
+
+    private func makeIconButtonSample(style: CormacIconButtonStyle, symbolName: String, active: Bool) -> NSView {
+        let button = NSButton.cormacIconButton(
+            symbolName: symbolName,
+            accessibilityLabel: symbolName,
+            target: self,
+            action: #selector(noopAction(_:)),
+            style: style
+        )
+        button.constrainToCormacIconButtonSize(style)
+        button.setCormacIconButtonActive(active)
+        return button
+    }
+
+    private func makeStatusBarChromeSample() -> NSView {
+        let statusBar = CormacStatusBarChromeView()
+        let path = NSTextField.cormacLabel("~/Developer/Cormac", style: .caption, color: CormacDesign.Color.statusBarText)
+        let branch = NSTextField.cormacLabel("branch main", style: .captionMedium, color: CormacDesign.Color.statusBarText)
+        let stack = NSStackView(views: [path, branch])
+        stack.orientation = .horizontal
+        stack.alignment = .centerY
+        stack.spacing = CormacDesign.Spacing.xlarge
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        statusBar.addSubview(stack)
+
+        NSLayoutConstraint.activate([
+            statusBar.widthAnchor.constraint(equalToConstant: 380),
+            statusBar.heightAnchor.constraint(equalToConstant: 24),
+            stack.leadingAnchor.constraint(equalTo: statusBar.leadingAnchor, constant: 12),
+            stack.trailingAnchor.constraint(lessThanOrEqualTo: statusBar.trailingAnchor, constant: -12),
+            stack.centerYAnchor.constraint(equalTo: statusBar.centerYAnchor),
+        ])
+        return statusBar
+    }
+
+    private func makeEntryCardChromeSample() -> NSView {
+        let container = NSView()
+        container.translatesAutoresizingMaskIntoConstraints = false
+
+        let background = CormacEntryCardBackgroundView()
+        let border = CormacEntryCardBorderView()
+        let label = NSTextField.cormacLabel("Editor card", style: .captionMedium, color: .labelColor)
+        [background, border, label].forEach {
+            $0.translatesAutoresizingMaskIntoConstraints = false
+            container.addSubview($0)
+        }
+        background.state = .active
+        border.state = .active
+
+        NSLayoutConstraint.activate([
+            container.widthAnchor.constraint(equalToConstant: 240),
+            container.heightAnchor.constraint(equalToConstant: 84),
+            background.leadingAnchor.constraint(equalTo: container.leadingAnchor),
+            background.trailingAnchor.constraint(equalTo: container.trailingAnchor),
+            background.topAnchor.constraint(equalTo: container.topAnchor),
+            background.bottomAnchor.constraint(equalTo: container.bottomAnchor),
+            border.leadingAnchor.constraint(equalTo: background.leadingAnchor),
+            border.trailingAnchor.constraint(equalTo: background.trailingAnchor),
+            border.topAnchor.constraint(equalTo: background.topAnchor),
+            border.bottomAnchor.constraint(equalTo: background.bottomAnchor),
+            label.centerXAnchor.constraint(equalTo: container.centerXAnchor),
+            label.centerYAnchor.constraint(equalTo: container.centerYAnchor),
+        ])
+        return container
+    }
+
+    private func makeSidebarRowsSample() -> NSView {
+        let file = CormacSidebarFileCellView()
+        file.configure(.init(
+            title: "WorkspaceWindowController.swift",
+            symbolName: "doc",
+            symbolAccessibilityDescription: "File",
+            trailingText: "M",
+            trailingColor: .systemOrange
+        ))
+
+        let interaction = CormacSidebarTwoLineCellView()
+        interaction.configure(.init(
+            title: "Resume editor card polish",
+            subtitle: "Codex",
+            trailingText: "12m",
+            toolTip: nil
+        ))
+
+        let stack = NSStackView(views: [file, interaction])
+        stack.orientation = .vertical
+        stack.alignment = .leading
+        stack.spacing = CormacDesign.Spacing.small
+        NSLayoutConstraint.activate([
+            file.widthAnchor.constraint(equalToConstant: 320),
+            file.heightAnchor.constraint(equalToConstant: CormacDesign.Size.sidebarRowHeight),
+            interaction.widthAnchor.constraint(equalToConstant: 320),
+            interaction.heightAnchor.constraint(equalToConstant: CormacDesign.Size.sidebarInteractionRowHeight),
+        ])
+        return stack
     }
 
     private func makeDiffLineSample(_ kind: CormacDiffStyling.LineKind, prefix: String, text: String) -> NSView {
@@ -487,6 +594,14 @@ private final class DesignSystemCatalogView: NSView {
             ("headerBackground", CormacDesign.Color.headerBackground),
             ("toolbarBackground", CormacDesign.Color.toolbarBackground),
             ("floatingChromeBackground", CormacDesign.Color.floatingChromeBackground),
+            ("sidebarBorder", CormacDesign.Color.sidebarBorder),
+            ("sidebarIcon", CormacDesign.Color.sidebarIcon),
+            ("sidebarFolderIcon", CormacDesign.Color.sidebarFolderIcon),
+            ("sidebarSecondaryText", CormacDesign.Color.sidebarSecondaryText),
+            ("sidebarControlInactive", CormacDesign.Color.sidebarControlInactive),
+            ("sidebarControlActive", CormacDesign.Color.sidebarControlActive),
+            ("statusBarBorder", CormacDesign.Color.statusBarBorder),
+            ("statusBarText", CormacDesign.Color.statusBarText),
             ("overlayScrim", CormacDesign.Color.overlayScrim),
             ("activeBorder", CormacDesign.Color.activeBorder),
             ("inactiveBorder", CormacDesign.Color.inactiveBorder),

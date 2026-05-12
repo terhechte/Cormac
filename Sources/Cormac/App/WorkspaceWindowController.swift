@@ -28,8 +28,8 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
     private let statusBarView = WorkspaceStatusBarView()
     private let fileNavigatorSidebar = WorkspaceFileNavigatorSidebarView()
     private let workNotesSidebar = WorkspaceNotesSidebarView()
-    private let fileNavigatorResizeHandle = SidebarResizeHandle(edge: .right)
-    private let workNotesResizeHandle = SidebarResizeHandle(edge: .left)
+    private let fileNavigatorResizeHandle = CormacSidebarResizeHandle(edge: .right)
+    private let workNotesResizeHandle = CormacSidebarResizeHandle(edge: .left)
     private let fileNavigatorToggleButton = NSButton()
     private let workNotesToggleButton = NSButton()
     private var fileNavigatorWidthConstraint: NSLayoutConstraint?
@@ -2827,13 +2827,13 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
         let constraints = [
             fileNavigatorToggleButton.leadingAnchor.constraint(equalTo: rootContentView.leadingAnchor, constant: 72),
             fileNavigatorToggleButton.topAnchor.constraint(equalTo: rootContentView.topAnchor, constant: 7),
-            fileNavigatorToggleButton.widthAnchor.constraint(equalToConstant: 24),
-            fileNavigatorToggleButton.heightAnchor.constraint(equalToConstant: 22),
+            fileNavigatorToggleButton.widthAnchor.constraint(equalToConstant: CormacDesign.Size.toolbarIconButton.width),
+            fileNavigatorToggleButton.heightAnchor.constraint(equalToConstant: CormacDesign.Size.toolbarIconButton.height),
 
             workNotesToggleButton.trailingAnchor.constraint(equalTo: rootContentView.trailingAnchor, constant: -12),
             workNotesToggleButton.topAnchor.constraint(equalTo: rootContentView.topAnchor, constant: 7),
-            workNotesToggleButton.widthAnchor.constraint(equalToConstant: 24),
-            workNotesToggleButton.heightAnchor.constraint(equalToConstant: 22),
+            workNotesToggleButton.widthAnchor.constraint(equalToConstant: CormacDesign.Size.toolbarIconButton.width),
+            workNotesToggleButton.heightAnchor.constraint(equalToConstant: CormacDesign.Size.toolbarIconButton.height),
 
             tabBarView.leadingAnchor.constraint(equalTo: fileNavigatorToggleButton.trailingAnchor, constant: 8),
             tabBarView.trailingAnchor.constraint(equalTo: workNotesToggleButton.leadingAnchor, constant: -8),
@@ -2845,8 +2845,8 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
             fileNavigatorSidebar.bottomAnchor.constraint(equalTo: statusBarView.topAnchor),
             fileNavigatorWidthConstraint,
 
-            fileNavigatorResizeHandle.leadingAnchor.constraint(equalTo: fileNavigatorSidebar.trailingAnchor, constant: -SidebarResizeHandle.hitThickness / 2),
-            fileNavigatorResizeHandle.widthAnchor.constraint(equalToConstant: SidebarResizeHandle.hitThickness),
+            fileNavigatorResizeHandle.leadingAnchor.constraint(equalTo: fileNavigatorSidebar.trailingAnchor, constant: -CormacSidebarResizeHandle.hitThickness / 2),
+            fileNavigatorResizeHandle.widthAnchor.constraint(equalToConstant: CormacSidebarResizeHandle.hitThickness),
             fileNavigatorResizeHandle.topAnchor.constraint(equalTo: fileNavigatorSidebar.topAnchor),
             fileNavigatorResizeHandle.bottomAnchor.constraint(equalTo: fileNavigatorSidebar.bottomAnchor),
 
@@ -2855,8 +2855,8 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
             workNotesSidebar.bottomAnchor.constraint(equalTo: statusBarView.topAnchor),
             workNotesWidthConstraint,
 
-            workNotesResizeHandle.leadingAnchor.constraint(equalTo: workNotesSidebar.leadingAnchor, constant: -SidebarResizeHandle.hitThickness / 2),
-            workNotesResizeHandle.widthAnchor.constraint(equalToConstant: SidebarResizeHandle.hitThickness),
+            workNotesResizeHandle.leadingAnchor.constraint(equalTo: workNotesSidebar.leadingAnchor, constant: -CormacSidebarResizeHandle.hitThickness / 2),
+            workNotesResizeHandle.widthAnchor.constraint(equalToConstant: CormacSidebarResizeHandle.hitThickness),
             workNotesResizeHandle.topAnchor.constraint(equalTo: workNotesSidebar.topAnchor),
             workNotesResizeHandle.bottomAnchor.constraint(equalTo: workNotesSidebar.bottomAnchor),
 
@@ -2908,16 +2908,13 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
         accessibilityLabel: String,
         action: Selector
     ) {
-        button.translatesAutoresizingMaskIntoConstraints = false
-        button.image = NSImage(systemSymbolName: symbolName, accessibilityDescription: accessibilityLabel)
-        button.imagePosition = .imageOnly
-        button.bezelStyle = .texturedRounded
-        button.isBordered = false
-        button.focusRingType = .none
-        button.controlSize = .small
-        button.toolTip = accessibilityLabel
-        button.target = self
-        button.action = action
+        button.applyCormacIconButtonStyle(
+            symbolName: symbolName,
+            accessibilityLabel: accessibilityLabel,
+            target: self,
+            action: action,
+            style: .toolbarToggle
+        )
     }
 
     private func setFileNavigatorVisible(_ visible: Bool, animated: Bool) {
@@ -2925,7 +2922,7 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
         fileNavigatorWidthConstraint?.constant = visible ? fileNavigatorSidebarWidth : 0
         fileNavigatorSidebar.isHidden = !visible
         fileNavigatorResizeHandle.isHidden = !visible
-        fileNavigatorToggleButton.contentTintColor = visible ? .controlAccentColor : .secondaryLabelColor
+        fileNavigatorToggleButton.setCormacIconButtonActive(visible)
         relayoutSidebars(animated: animated)
     }
 
@@ -2954,7 +2951,7 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
         workNotesWidthConstraint?.constant = visible ? workNotesSidebarWidth : 0
         workNotesSidebar.isHidden = !visible
         workNotesResizeHandle.isHidden = !visible
-        workNotesToggleButton.contentTintColor = visible ? .controlAccentColor : .secondaryLabelColor
+        workNotesToggleButton.setCormacIconButtonActive(visible)
         relayoutSidebars(animated: animated)
         if visible {
             workNotesSidebar.viewportDidChange()
@@ -5578,59 +5575,6 @@ private final class WorkspaceFileNavigatorNode {
 }
 
 @MainActor
-private final class SidebarResizeHandle: NSView {
-    enum Edge {
-        case left
-        case right
-    }
-
-    static let hitThickness: CGFloat = 10
-
-    var currentWidth: () -> CGFloat = { 0 }
-    var availableWidth: () -> CGFloat = { .greatestFiniteMagnitude }
-    var onResize: ((CGFloat) -> Void)?
-
-    private let edge: Edge
-    private var dragStartX: CGFloat = 0
-    private var dragStartWidth: CGFloat = 0
-
-    init(edge: Edge) {
-        self.edge = edge
-        super.init(frame: .zero)
-        wantsLayer = true
-    }
-
-    required init?(coder: NSCoder) {
-        fatalError("init(coder:) has not been implemented")
-    }
-
-    override var mouseDownCanMoveWindow: Bool { false }
-
-    override func resetCursorRects() {
-        addCursorRect(bounds, cursor: .resizeLeftRight)
-    }
-
-    override func mouseDown(with event: NSEvent) {
-        dragStartX = event.locationInWindow.x
-        dragStartWidth = currentWidth()
-        NSCursor.resizeLeftRight.set()
-    }
-
-    override func mouseDragged(with event: NSEvent) {
-        let delta: CGFloat
-        switch edge {
-        case .left:
-            delta = dragStartX - event.locationInWindow.x
-        case .right:
-            delta = event.locationInWindow.x - dragStartX
-        }
-        let proposed = min(max(0, dragStartWidth + delta), availableWidth())
-        onResize?(proposed)
-        NSCursor.resizeLeftRight.set()
-    }
-}
-
-@MainActor
 private final class WorkspaceFileNavigatorSidebarView: NSView, NSOutlineViewDataSource, NSOutlineViewDelegate, NSTableViewDataSource, NSTableViewDelegate, NSSearchFieldDelegate {
     private enum Mode: Int {
         case files = 0
@@ -5643,7 +5587,7 @@ private final class WorkspaceFileNavigatorSidebarView: NSView, NSOutlineViewData
     var onOpenInteractionInAICard: ((Conversation, ACPClientConfiguration) -> Void)?
     var onOpenInteractionInEditor: ((URL) -> Void)?
 
-    private let backgroundView = NSVisualEffectView()
+    private let backgroundView = CormacSidebarBackgroundView()
     private let modeControl = NSSegmentedControl(labels: ["Files", "AI"], trackingMode: .selectOne, target: nil, action: nil)
     private let modifiedButton = NSButton()
     private let recentButton = NSButton()
@@ -5653,7 +5597,7 @@ private final class WorkspaceFileNavigatorSidebarView: NSView, NSOutlineViewData
     private let interactionScrollView = NSScrollView()
     private let interactionTableView = WorkspaceAIInteractionTableView()
     private let searchField = NSSearchField()
-    private let emptyLabel = NSTextField.cormacLabel("", style: .caption, color: .secondaryLabelColor)
+    private let emptyLabel = NSTextField.cormacLabel("", style: .caption, color: CormacDesign.Color.sidebarSecondaryText)
 
     private let sessionObserverID = "WorkspaceFileNavigatorSidebarView.\(UUID().uuidString)"
     private var representedSignature: WorkspaceFileNavigatorSignature?
@@ -5747,15 +5691,10 @@ private final class WorkspaceFileNavigatorSidebarView: NSView, NSOutlineViewData
     private func setupViews() {
         wantsLayer = true
 
-        backgroundView.material = .sidebar
-        backgroundView.state = .active
-        backgroundView.blendingMode = .withinWindow
-        backgroundView.translatesAutoresizingMaskIntoConstraints = false
         addSubview(backgroundView)
 
         modeControl.selectedSegment = Mode.files.rawValue
-        modeControl.controlSize = .small
-        modeControl.segmentDistribution = .fillEqually
+        CormacSidebarStyling.applyModeControl(modeControl)
         modeControl.target = self
         modeControl.action = #selector(modeChanged(_:))
         modeControl.translatesAutoresizingMaskIntoConstraints = false
@@ -5782,7 +5721,7 @@ private final class WorkspaceFileNavigatorSidebarView: NSView, NSOutlineViewData
 
         let controls = NSStackView(views: [recentButton, refreshButton, modifiedButton])
         controls.orientation = .horizontal
-        controls.spacing = 4
+        controls.spacing = CormacDesign.Spacing.xsmall
         controls.alignment = .centerY
         controls.translatesAutoresizingMaskIntoConstraints = false
         addSubview(controls)
@@ -5792,10 +5731,7 @@ private final class WorkspaceFileNavigatorSidebarView: NSView, NSOutlineViewData
         outlineView.addTableColumn(column)
         outlineView.outlineTableColumn = column
         outlineView.headerView = nil
-        outlineView.rowHeight = 22
-        outlineView.indentationPerLevel = 14
-        outlineView.style = .sourceList
-        outlineView.backgroundColor = .clear
+        CormacSidebarStyling.applyOutlineView(outlineView)
         outlineView.dataSource = self
         outlineView.delegate = self
         outlineView.target = self
@@ -5805,13 +5741,7 @@ private final class WorkspaceFileNavigatorSidebarView: NSView, NSOutlineViewData
         }
 
         scrollView.documentView = outlineView
-        scrollView.hasVerticalScroller = true
-        scrollView.autohidesScrollers = true
-        scrollView.scrollerStyle = .overlay
-        scrollView.drawsBackground = false
-        scrollView.borderType = .noBorder
-        scrollView.contentView.drawsBackground = false
-        scrollView.contentView.backgroundColor = .clear
+        CormacSidebarStyling.applyScrollView(scrollView)
         scrollView.translatesAutoresizingMaskIntoConstraints = false
         addSubview(scrollView)
 
@@ -5821,11 +5751,7 @@ private final class WorkspaceFileNavigatorSidebarView: NSView, NSOutlineViewData
         interactionColumn.minWidth = 180
         interactionTableView.addTableColumn(interactionColumn)
         interactionTableView.headerView = nil
-        interactionTableView.rowHeight = 50
-        interactionTableView.style = .sourceList
-        interactionTableView.columnAutoresizingStyle = .uniformColumnAutoresizingStyle
-        interactionTableView.backgroundColor = .clear
-        interactionTableView.selectionHighlightStyle = .regular
+        CormacSidebarStyling.applyInteractionTableView(interactionTableView)
         interactionTableView.dataSource = self
         interactionTableView.delegate = self
         interactionTableView.target = self
@@ -5835,18 +5761,12 @@ private final class WorkspaceFileNavigatorSidebarView: NSView, NSOutlineViewData
         }
 
         interactionScrollView.documentView = interactionTableView
-        interactionScrollView.hasVerticalScroller = true
-        interactionScrollView.autohidesScrollers = true
-        interactionScrollView.scrollerStyle = .overlay
-        interactionScrollView.drawsBackground = false
-        interactionScrollView.borderType = .noBorder
-        interactionScrollView.contentView.drawsBackground = false
-        interactionScrollView.contentView.backgroundColor = .clear
+        CormacSidebarStyling.applyScrollView(interactionScrollView)
         interactionScrollView.translatesAutoresizingMaskIntoConstraints = false
         addSubview(interactionScrollView)
 
         searchField.placeholderString = "Search"
-        searchField.font = .systemFont(ofSize: 12)
+        CormacSidebarStyling.applySearchField(searchField)
         searchField.delegate = self
         searchField.translatesAutoresizingMaskIntoConstraints = false
         addSubview(searchField)
@@ -5902,18 +5822,14 @@ private final class WorkspaceFileNavigatorSidebarView: NSView, NSOutlineViewData
         toolTip: String,
         action: Selector
     ) {
-        button.image = NSImage(systemSymbolName: symbolName, accessibilityDescription: toolTip)
-        button.imagePosition = .imageOnly
-        button.bezelStyle = .texturedRounded
-        button.isBordered = false
-        button.focusRingType = .none
-        button.controlSize = .small
-        button.toolTip = toolTip
-        button.target = self
-        button.action = action
-        button.translatesAutoresizingMaskIntoConstraints = false
-        button.widthAnchor.constraint(equalToConstant: 22).isActive = true
-        button.heightAnchor.constraint(equalToConstant: 20).isActive = true
+        button.applyCormacIconButtonStyle(
+            symbolName: symbolName,
+            accessibilityLabel: toolTip,
+            target: self,
+            action: action,
+            style: .sidebarControl
+        )
+        button.constrainToCormacIconButtonSize(.sidebarControl)
     }
 
     private func updateSessionObserver(rootURL: URL?) {
@@ -6049,9 +5965,9 @@ private final class WorkspaceFileNavigatorSidebarView: NSView, NSOutlineViewData
     }
 
     private func updateFilterButtonTint() {
-        modifiedButton.contentTintColor = isModifiedOnly ? .controlAccentColor : .secondaryLabelColor
-        recentButton.contentTintColor = isRecentOnly ? .controlAccentColor : .secondaryLabelColor
-        refreshButton.contentTintColor = .secondaryLabelColor
+        modifiedButton.setCormacIconButtonActive(isModifiedOnly)
+        recentButton.setCormacIconButtonActive(isRecentOnly)
+        refreshButton.setCormacIconButtonActive(false)
     }
 
     @objc private func toggleModifiedFilter(_ sender: Any?) {
@@ -6081,10 +5997,20 @@ private final class WorkspaceFileNavigatorSidebarView: NSView, NSOutlineViewData
     func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
         guard conversations.indices.contains(row) else { return nil }
         let identifier = NSUserInterfaceItemIdentifier("WorkspaceAIInteractionCell")
-        let cell = tableView.makeView(withIdentifier: identifier, owner: self) as? WorkspaceAIInteractionCellView
-            ?? WorkspaceAIInteractionCellView()
+        let cell = tableView.makeView(withIdentifier: identifier, owner: self) as? CormacSidebarTwoLineCellView
+            ?? CormacSidebarTwoLineCellView()
         cell.identifier = identifier
-        cell.configure(conversation: conversations[row])
+        let conversation = conversations[row]
+        let title = conversation.title?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let displayTitle = title?.isEmpty == false
+            ? title!
+            : conversation.sourcePath.deletingPathExtension().lastPathComponent
+        cell.configure(.init(
+            title: String.sanitizedForAppKit(displayTitle),
+            subtitle: Self.providerLabel(conversation.provider),
+            trailingText: Self.shortRelativeTime(conversation.endedAt ?? conversation.startedAt),
+            toolTip: conversation.sourcePath.path
+        ))
         return cell
     }
 
@@ -6158,6 +6084,27 @@ private final class WorkspaceFileNavigatorSidebarView: NSView, NSOutlineViewData
         return ACPClientStore.shared.clients.first { matcher.matches($0) }
     }
 
+    private static func providerLabel(_ provider: Provider) -> String {
+        switch provider {
+        case .claudeCode: return "Claude Code"
+        case .codex: return "Codex"
+        case .piAgent: return "Pi"
+        case .openCode: return "OpenCode"
+        }
+    }
+
+    private static func shortRelativeTime(_ date: Date?) -> String {
+        guard let date else { return "" }
+        let elapsed = max(0, Date().timeIntervalSince(date))
+        if elapsed < 60 { return "now" }
+        if elapsed < 60 * 60 { return "\(Int(elapsed / 60))m" }
+        if elapsed < 24 * 60 * 60 { return "\(Int(elapsed / 3600))h" }
+        if elapsed < 7 * 24 * 60 * 60 { return "\(Int(elapsed / 86_400))d" }
+        if elapsed < 30 * 24 * 60 * 60 { return "\(Int(elapsed / 604_800))w" }
+        if elapsed < 365 * 24 * 60 * 60 { return "\(Int(elapsed / 2_592_000))mo" }
+        return "\(Int(elapsed / 31_536_000))y"
+    }
+
     func outlineView(_ outlineView: NSOutlineView, numberOfChildrenOfItem item: Any?) -> Int {
         if let node = item as? WorkspaceFileNavigatorNode {
             return node.children.count
@@ -6180,10 +6127,19 @@ private final class WorkspaceFileNavigatorSidebarView: NSView, NSOutlineViewData
     func outlineView(_ outlineView: NSOutlineView, viewFor tableColumn: NSTableColumn?, item: Any) -> NSView? {
         guard let node = item as? WorkspaceFileNavigatorNode else { return nil }
         let identifier = NSUserInterfaceItemIdentifier("WorkspaceFileNavigatorCell")
-        let cell = outlineView.makeView(withIdentifier: identifier, owner: self) as? WorkspaceFileNavigatorCellView
-            ?? WorkspaceFileNavigatorCellView()
+        let cell = outlineView.makeView(withIdentifier: identifier, owner: self) as? CormacSidebarFileCellView
+            ?? CormacSidebarFileCellView()
         cell.identifier = identifier
-        cell.configure(node: node)
+        cell.configure(.init(
+            title: String.sanitizedForAppKit(node.data.name),
+            symbolName: node.isDirectory ? "folder" : "doc",
+            symbolAccessibilityDescription: node.isDirectory ? "Folder" : "File",
+            symbolTintColor: node.isDirectory
+                ? CormacDesign.Color.sidebarFolderIcon
+                : CormacDesign.Color.sidebarIcon,
+            trailingText: node.data.status?.badge,
+            trailingColor: node.data.status?.color ?? CormacDesign.Color.sidebarSecondaryText
+        ))
         return cell
     }
 
@@ -6226,70 +6182,6 @@ private final class WorkspaceFileNavigatorOutlineView: NSOutlineView {
         }
         selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
         onContextMenu?(row, event)
-    }
-}
-
-@MainActor
-private final class WorkspaceFileNavigatorCellView: NSTableCellView {
-    private let iconView = NSImageView()
-    private let titleField = NSTextField.cormacLabel("", style: .caption)
-    private let statusField = NSTextField.cormacLabel("", style: .monospaceCaptionSemibold)
-
-    override init(frame frameRect: NSRect) {
-        super.init(frame: frameRect)
-        setup()
-    }
-
-    required init?(coder: NSCoder) {
-        fatalError("init(coder:) has not been implemented")
-    }
-
-    private func setup() {
-        iconView.translatesAutoresizingMaskIntoConstraints = false
-        iconView.symbolConfiguration = NSImage.SymbolConfiguration(pointSize: 13, weight: .regular)
-        iconView.contentTintColor = .secondaryLabelColor
-        addSubview(iconView)
-
-        titleField.lineBreakMode = .byTruncatingMiddle
-        titleField.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(titleField)
-
-        statusField.alignment = .right
-        statusField.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(statusField)
-
-        NSLayoutConstraint.activate([
-            iconView.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 2),
-            iconView.centerYAnchor.constraint(equalTo: centerYAnchor),
-            iconView.widthAnchor.constraint(equalToConstant: 16),
-            iconView.heightAnchor.constraint(equalToConstant: 16),
-
-            titleField.leadingAnchor.constraint(equalTo: iconView.trailingAnchor, constant: 4),
-            titleField.trailingAnchor.constraint(lessThanOrEqualTo: statusField.leadingAnchor, constant: -6),
-            titleField.centerYAnchor.constraint(equalTo: centerYAnchor),
-
-            statusField.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -6),
-            statusField.centerYAnchor.constraint(equalTo: centerYAnchor),
-            statusField.widthAnchor.constraint(equalToConstant: 18),
-        ])
-    }
-
-    func configure(node: WorkspaceFileNavigatorNode) {
-        titleField.stringValue = node.data.name
-        iconView.image = NSImage(
-            systemSymbolName: node.isDirectory ? "folder" : "doc",
-            accessibilityDescription: node.isDirectory ? "Folder" : "File"
-        )
-        iconView.contentTintColor = node.isDirectory ? .systemBlue : .secondaryLabelColor
-
-        if let status = node.data.status {
-            statusField.isHidden = false
-            statusField.stringValue = status.badge
-            statusField.textColor = status.color
-        } else {
-            statusField.isHidden = true
-            statusField.stringValue = ""
-        }
     }
 }
 
@@ -6374,85 +6266,10 @@ private struct ACPClientMatcher {
 }
 
 @MainActor
-private final class WorkspaceAIInteractionCellView: NSTableCellView {
-    private let titleField = NSTextField.cormacLabel("", style: .captionMedium)
-    private let providerField = NSTextField.cormacLabel("", style: .caption, color: .secondaryLabelColor)
-    private let timeField = NSTextField.cormacLabel("", style: .captionMedium, color: .secondaryLabelColor)
-
-    override init(frame frameRect: NSRect) {
-        super.init(frame: frameRect)
-        setup()
-    }
-
-    required init?(coder: NSCoder) {
-        fatalError("init(coder:) has not been implemented")
-    }
-
-    private func setup() {
-        titleField.lineBreakMode = .byTruncatingTail
-        titleField.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(titleField)
-
-        providerField.lineBreakMode = .byTruncatingTail
-        providerField.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(providerField)
-
-        timeField.alignment = .right
-        timeField.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(timeField)
-
-        NSLayoutConstraint.activate([
-            titleField.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 12),
-            titleField.trailingAnchor.constraint(lessThanOrEqualTo: timeField.leadingAnchor, constant: -8),
-            titleField.topAnchor.constraint(equalTo: topAnchor, constant: 7),
-
-            providerField.leadingAnchor.constraint(equalTo: titleField.leadingAnchor),
-            providerField.trailingAnchor.constraint(lessThanOrEqualTo: timeField.leadingAnchor, constant: -8),
-            providerField.topAnchor.constraint(equalTo: titleField.bottomAnchor, constant: 2),
-
-            timeField.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -12),
-            timeField.firstBaselineAnchor.constraint(equalTo: titleField.firstBaselineAnchor),
-            timeField.widthAnchor.constraint(equalToConstant: 44),
-        ])
-    }
-
-    func configure(conversation: Conversation) {
-        let title = conversation.title?.trimmingCharacters(in: .whitespacesAndNewlines)
-        titleField.stringValue = String.sanitizedForAppKit(
-            title?.isEmpty == false ? title! : conversation.sourcePath.deletingPathExtension().lastPathComponent
-        )
-        providerField.stringValue = Self.providerLabel(conversation.provider)
-        timeField.stringValue = Self.shortRelativeTime(conversation.endedAt ?? conversation.startedAt)
-        toolTip = conversation.sourcePath.path
-    }
-
-    private static func providerLabel(_ provider: Provider) -> String {
-        switch provider {
-        case .claudeCode: return "Claude Code"
-        case .codex: return "Codex"
-        case .piAgent: return "Pi"
-        case .openCode: return "OpenCode"
-        }
-    }
-
-    private static func shortRelativeTime(_ date: Date?) -> String {
-        guard let date else { return "" }
-        let elapsed = max(0, Date().timeIntervalSince(date))
-        if elapsed < 60 { return "now" }
-        if elapsed < 60 * 60 { return "\(Int(elapsed / 60))m" }
-        if elapsed < 24 * 60 * 60 { return "\(Int(elapsed / 3600))h" }
-        if elapsed < 7 * 24 * 60 * 60 { return "\(Int(elapsed / 86_400))d" }
-        if elapsed < 30 * 24 * 60 * 60 { return "\(Int(elapsed / 604_800))w" }
-        if elapsed < 365 * 24 * 60 * 60 { return "\(Int(elapsed / 2_592_000))mo" }
-        return "\(Int(elapsed / 31_536_000))y"
-    }
-}
-
-@MainActor
 private final class WorkspaceNotesSidebarView: NSView {
-    private let backgroundView = NSVisualEffectView()
+    private let backgroundView = CormacSidebarBackgroundView()
     private let contentContainer = NSView()
-    private let placeholderLabel = NSTextField.cormacLabel("", style: .caption, color: .secondaryLabelColor)
+    private let placeholderLabel = NSTextField.cormacLabel("", style: .caption, color: CormacDesign.Color.sidebarSecondaryText)
 
     private var representedNotesURL: URL?
     private var editorContent: EditorContent?
@@ -6522,10 +6339,6 @@ private final class WorkspaceNotesSidebarView: NSView {
     private func setupViews() {
         wantsLayer = true
 
-        backgroundView.material = .sidebar
-        backgroundView.state = .active
-        backgroundView.blendingMode = .withinWindow
-        backgroundView.translatesAutoresizingMaskIntoConstraints = false
         addSubview(backgroundView)
 
         contentContainer.translatesAutoresizingMaskIntoConstraints = false
@@ -6602,12 +6415,11 @@ private final class WorkspaceNotesSidebarView: NSView {
 
 @MainActor
 private final class WorkspaceStatusBarView: NSView {
-    private let backgroundView = NSVisualEffectView()
-    private let topBorder = NSView()
-    private let pathLabel = NSTextField.cormacLabel("", style: .caption, color: .secondaryLabelColor)
-    private let branchLabel = NSTextField.cormacLabel("", style: .captionMedium, color: .secondaryLabelColor)
-    private let modifiedLabel = NSTextField.cormacLabel("", style: .monospaceCaptionSemibold, color: .secondaryLabelColor)
-    private let untrackedLabel = NSTextField.cormacLabel("", style: .monospaceCaptionSemibold, color: .secondaryLabelColor)
+    private let backgroundView = CormacStatusBarChromeView()
+    private let pathLabel = NSTextField.cormacLabel("", style: .caption, color: CormacDesign.Color.statusBarText)
+    private let branchLabel = NSTextField.cormacLabel("", style: .captionMedium, color: CormacDesign.Color.statusBarText)
+    private let modifiedLabel = NSTextField.cormacLabel("", style: .monospaceCaptionSemibold, color: CormacDesign.Color.statusBarText)
+    private let untrackedLabel = NSTextField.cormacLabel("", style: .monospaceCaptionSemibold, color: CormacDesign.Color.statusBarText)
     private let gitStack = NSStackView()
 
     override init(frame frameRect: NSRect) {
@@ -6641,16 +6453,7 @@ private final class WorkspaceStatusBarView: NSView {
     private func setupViews() {
         wantsLayer = true
 
-        backgroundView.material = .sidebar
-        backgroundView.state = .active
-        backgroundView.blendingMode = .withinWindow
-        backgroundView.translatesAutoresizingMaskIntoConstraints = false
         addSubview(backgroundView)
-
-        topBorder.wantsLayer = true
-        topBorder.layer?.backgroundColor = NSColor.separatorColor.withAlphaComponent(0.28).cgColor
-        topBorder.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(topBorder)
 
         pathLabel.lineBreakMode = .byTruncatingMiddle
         pathLabel.translatesAutoresizingMaskIntoConstraints = false
@@ -6678,11 +6481,6 @@ private final class WorkspaceStatusBarView: NSView {
             backgroundView.trailingAnchor.constraint(equalTo: trailingAnchor),
             backgroundView.topAnchor.constraint(equalTo: topAnchor),
             backgroundView.bottomAnchor.constraint(equalTo: bottomAnchor),
-
-            topBorder.leadingAnchor.constraint(equalTo: leadingAnchor),
-            topBorder.trailingAnchor.constraint(equalTo: trailingAnchor),
-            topBorder.topAnchor.constraint(equalTo: topAnchor),
-            topBorder.heightAnchor.constraint(equalToConstant: 1),
 
             pathLabel.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 12),
             pathLabel.centerYAnchor.constraint(equalTo: centerYAnchor),
