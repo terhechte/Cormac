@@ -2,16 +2,16 @@ import Foundation
 
 typealias PaneID = UUID
 
-enum SplitAxis: String, Codable, Sendable {
+enum SplitAxis: String, Codable, Sendable, Equatable {
     case horizontal
     case vertical
 }
 
-indirect enum SplitTree: Codable, Sendable {
+indirect enum SplitTree: Codable, Sendable, Equatable {
     case leaf(PaneID)
     case split(axis: SplitAxis, children: [Child])
 
-    struct Child: Codable, Sendable {
+    struct Child: Codable, Sendable, Equatable {
         var tree: SplitTree
         var ratio: Double
     }

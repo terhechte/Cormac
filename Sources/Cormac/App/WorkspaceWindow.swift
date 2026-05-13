@@ -15,9 +15,11 @@ final class WorkspaceWindow: NSWindow {
     var overlayKeyInterceptor: ((NSEvent) -> Bool)?
 
     override func makeFirstResponder(_ responder: NSResponder?) -> Bool {
+        let previousResponder = firstResponder
         let result = super.makeFirstResponder(responder)
-        if result {
-            firstResponderDidChange?(responder)
+        let currentResponder = firstResponder
+        if result, currentResponder !== previousResponder {
+            firstResponderDidChange?(currentResponder)
         }
         return result
     }

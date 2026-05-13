@@ -11,7 +11,7 @@ enum EntryKind: Codable, Sendable, Equatable {
     case codingAgent(ACPAgentEntryConfiguration)
 }
 
-struct WorkspaceEntry: Identifiable, Codable, Sendable {
+struct WorkspaceEntry: Identifiable, Codable, Sendable, Equatable {
     static let defaultWidth: Double = 640
     static let minimumWidth: Double = 320
     static let maximumWidth: Double = 1600

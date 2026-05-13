@@ -1,7 +1,7 @@
 import AppKit
 import CormacDesignSystem
 
-struct WorkspaceTabItem {
+struct WorkspaceTabItem: Equatable {
     let id: Workspace.ID
     let title: String
     let entryCount: Int
@@ -27,6 +27,7 @@ final class WorkspaceTabBarView: NSView {
     private let addButton = NSButton(title: "+", target: nil, action: nil)
     private let newCardButton = NSButton(title: "", target: nil, action: nil)
     private var tabViews: [WorkspaceTabView] = []
+    private var currentItems: [WorkspaceTabItem] = []
     private var pressedTabID: Workspace.ID?
     private var pressedTabStartPoint: NSPoint?
     private var pressedTabTranslationX: CGFloat = 0
@@ -96,6 +97,12 @@ final class WorkspaceTabBarView: NSView {
     }
 
     func updateTabs(_ items: [WorkspaceTabItem]) {
+        guard items != currentItems else {
+            newCardButton.isEnabled = !items.isEmpty
+            return
+        }
+        currentItems = items
+
         for arrangedSubview in stackView.arrangedSubviews {
             stackView.removeArrangedSubview(arrangedSubview)
             arrangedSubview.removeFromSuperview()

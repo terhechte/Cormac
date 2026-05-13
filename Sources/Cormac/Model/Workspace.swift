@@ -14,7 +14,7 @@ struct QuickTerminalState: Codable, Sendable, Equatable {
     }
 }
 
-struct Workspace: Identifiable, Codable, Sendable {
+struct Workspace: Identifiable, Codable, Sendable, Equatable {
     let id: UUID
     var title: String
     var rootFolder: URL?

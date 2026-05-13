@@ -44,7 +44,8 @@ final class WorkspaceStore {
     }
 
     func removeWorkspace(_ id: Workspace.ID) {
-        workspaces.removeAll(where: { $0.id == id })
+        guard let index = workspaces.firstIndex(where: { $0.id == id }) else { return }
+        workspaces.remove(at: index)
         if activeWorkspaceID == id {
             activeWorkspaceID = workspaces.first?.id
         }
@@ -53,6 +54,7 @@ final class WorkspaceStore {
 
     func setActiveWorkspace(_ id: Workspace.ID) {
         guard workspaces.contains(where: { $0.id == id }) else { return }
+        guard activeWorkspaceID != id else { return }
         activeWorkspaceID = id
         notify()
     }
@@ -66,18 +68,24 @@ final class WorkspaceStore {
         notify()
     }
 
-    func update(_ id: Workspace.ID, _ transform: (inout Workspace) -> Void) {
-        guard let index = workspaces.firstIndex(where: { $0.id == id }) else { return }
+    @discardableResult
+    func update(_ id: Workspace.ID, _ transform: (inout Workspace) -> Void) -> Bool {
+        guard let index = workspaces.firstIndex(where: { $0.id == id }) else { return false }
+        let before = workspaces[index]
         transform(&workspaces[index])
+        guard workspaces[index] != before else { return false }
         notify()
+        return true
     }
 
     /// Replace the full workspace list + active id in a single notification.
     /// Used by the File → Reset State action so observers (including the
     /// persistence save) don't fire once per removed workspace.
     func replaceAll(workspaces: [Workspace], activeWorkspaceID: Workspace.ID? = nil) {
+        let resolvedActiveWorkspaceID = activeWorkspaceID ?? workspaces.first?.id
+        guard self.workspaces != workspaces || self.activeWorkspaceID != resolvedActiveWorkspaceID else { return }
         self.workspaces = workspaces
-        self.activeWorkspaceID = activeWorkspaceID ?? workspaces.first?.id
+        self.activeWorkspaceID = resolvedActiveWorkspaceID
         notify()
     }
 

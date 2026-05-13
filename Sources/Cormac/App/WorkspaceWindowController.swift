@@ -2352,7 +2352,9 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NST
         updateContainerActivation(in: workspaceID)
 
         if let content = paneContentsByWorkspace[workspaceID]?[resolvedPaneID] {
-            content.makeFirstResponder()
+            if !firstResponderIsWithin(content.view) {
+                content.makeFirstResponder()
+            }
         }
         syncVimTargetForActiveCard()
 
@@ -2367,6 +2369,15 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NST
             entryID: entryID,
             paneID: resolvedPaneID
         )
+    }
+
+    private func firstResponderIsWithin(_ rootView: NSView) -> Bool {
+        var current = window?.firstResponder as? NSView
+        while let view = current {
+            if view === rootView { return true }
+            current = view.superview
+        }
+        return false
     }
 
     /// Called from `WorkspaceWindow.sendEvent` for every keyDown while the
@@ -3406,7 +3417,12 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NST
            let activeEntryID = workspace.activeEntryID,
            !workspace.entries.isEmpty {
             DispatchQueue.main.async { [weak self] in
-                self?.activateEntry(activeEntryID, paneID: nil, in: activeWorkspaceID, scroll: false)
+                guard let self,
+                      self.store.activeWorkspaceID == activeWorkspaceID,
+                      self.displayedWorkspaceID == activeWorkspaceID else {
+                    return
+                }
+                self.activateEntry(activeEntryID, paneID: nil, in: activeWorkspaceID, scroll: false)
             }
         }
     }
