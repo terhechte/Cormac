@@ -13,6 +13,8 @@ final class WorkspaceWindow: NSWindow {
     /// before they bubble up to the main menu. Returning nil from the
     /// closure means "let the event flow normally."
     var overlayKeyInterceptor: ((NSEvent) -> Bool)?
+    var chromeMouseInterceptor: ((NSEvent) -> Bool)?
+    var shouldSuppressWindowDrag: ((NSEvent) -> Bool)?
 
     override func makeFirstResponder(_ responder: NSResponder?) -> Bool {
         let result = super.makeFirstResponder(responder)
@@ -23,9 +25,27 @@ final class WorkspaceWindow: NSWindow {
     }
 
     override func sendEvent(_ event: NSEvent) {
+        if Self.chromeMouseEventTypes.contains(event.type),
+           let interceptor = chromeMouseInterceptor,
+           interceptor(event) {
+            return
+        }
         if event.type == .keyDown, let interceptor = overlayKeyInterceptor, interceptor(event) {
             return
         }
         super.sendEvent(event)
     }
+
+    override func performDrag(with event: NSEvent) {
+        if shouldSuppressWindowDrag?(event) == true {
+            return
+        }
+        super.performDrag(with: event)
+    }
+
+    private static let chromeMouseEventTypes: Set<NSEvent.EventType> = [
+        .leftMouseDown,
+        .leftMouseDragged,
+        .leftMouseUp,
+    ]
 }

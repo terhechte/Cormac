@@ -107,11 +107,11 @@ final class WorkspaceTabBarView: NSView {
                 guard let tabView else { return }
                 self?.onEditWorkspace?(item.id, tabView)
             }
-            tabView.onDragMove = { [weak self] translationX in
-                self?.handleDragMove(for: item.id, translationX: translationX)
+            tabView.onDragMove = { [weak tabView] translationX in
+                tabView?.setDragTranslation(translationX)
             }
-            tabView.onDragEnd = { [weak self] in
-                self?.handleDragEnd(for: item.id)
+            tabView.onDragEnd = { [weak self] translationX in
+                self?.handleDragEnd(for: item.id, translationX: translationX)
             }
             stackView.addArrangedSubview(tabView)
             tabViews.append(tabView)
@@ -128,27 +128,57 @@ final class WorkspaceTabBarView: NSView {
         tabViews.forEach { $0.applyTheme() }
     }
 
-    private func handleDragMove(for id: Workspace.ID, translationX: CGFloat) {
-        guard let draggedIndex = tabViews.firstIndex(where: { $0.workspaceID == id }) else { return }
-        let draggedTab = tabViews[draggedIndex]
-        let draggedCenterX = draggedTab.frame.midX + translationX
+    override var mouseDownCanMoveWindow: Bool { false }
 
-        var targetIndex = draggedIndex
-        for (index, tab) in tabViews.enumerated() where index != draggedIndex {
-            if draggedCenterX > tab.frame.midX {
-                targetIndex = max(targetIndex, index)
-            } else {
-                targetIndex = min(targetIndex, index)
+    override func mouseDown(with event: NSEvent) {
+        window?.performDrag(with: event)
+    }
+
+    func chromeMouseTarget(at windowPoint: NSPoint) -> NSView? {
+        let point = convert(windowPoint, from: nil)
+        guard bounds.contains(point) else { return nil }
+
+        for button in [addButton, newCardButton] {
+            guard !button.isHidden, button.isEnabled else { continue }
+            let buttonPoint = button.convert(windowPoint, from: nil)
+            if button.bounds.contains(buttonPoint) {
+                return button
             }
         }
 
-        guard targetIndex != draggedIndex else { return }
+        for tab in tabViews.reversed() {
+            let tabPoint = tab.convert(windowPoint, from: nil)
+            if tab.bounds.contains(tabPoint) {
+                return tab.chromeMouseTarget(at: tabPoint)
+            }
+        }
+
+        return self
+    }
+
+    private func handleDragEnd(for id: Workspace.ID, translationX: CGFloat) {
+        defer {
+            for tab in tabViews {
+                tab.resetDragTranslation()
+            }
+        }
+
+        guard let targetIndex = reorderTargetIndex(for: id, translationX: translationX),
+              let draggedIndex = tabViews.firstIndex(where: { $0.workspaceID == id }),
+              targetIndex != draggedIndex else {
+            return
+        }
         onReorderWorkspace?(id, targetIndex)
     }
 
-    private func handleDragEnd(for id: Workspace.ID) {
-        for tab in tabViews {
-            tab.resetDragTranslation()
+    private func reorderTargetIndex(for id: Workspace.ID, translationX: CGFloat) -> Int? {
+        guard let draggedIndex = tabViews.firstIndex(where: { $0.workspaceID == id }) else { return nil }
+        let draggedTab = tabViews[draggedIndex]
+        let draggedCenterX = draggedTab.frame.midX + translationX
+        return tabViews.enumerated().reduce(0) { targetIndex, pair in
+            let (index, tab) = pair
+            guard index != draggedIndex else { return targetIndex }
+            return draggedCenterX > tab.frame.midX ? targetIndex + 1 : targetIndex
         }
     }
 
@@ -167,7 +197,7 @@ private final class WorkspaceTabView: NSView {
     var onClose: (() -> Void)?
     var onEdit: (() -> Void)?
     var onDragMove: ((CGFloat) -> Void)?
-    var onDragEnd: (() -> Void)?
+    var onDragEnd: ((CGFloat) -> Void)?
 
     let workspaceID: Workspace.ID
 
@@ -182,6 +212,7 @@ private final class WorkspaceTabView: NSView {
     private let item: WorkspaceTabItem
 
     private var dragStartPoint: NSPoint?
+    private var dragTranslationX: CGFloat = 0
     private var isDragging = false
 
     init(item: WorkspaceTabItem) {
@@ -309,6 +340,21 @@ private final class WorkspaceTabView: NSView {
 
     // MARK: - Mouse
 
+    override var mouseDownCanMoveWindow: Bool { false }
+
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        guard bounds.contains(point) else { return nil }
+        return chromeMouseTarget(at: point)
+    }
+
+    func chromeMouseTarget(at point: NSPoint) -> NSView {
+        let closePoint = closeButton.convert(point, from: self)
+        if closeButton.bounds.insetBy(dx: -4, dy: -4).contains(closePoint) {
+            return closeButton
+        }
+        return self
+    }
+
     override func mouseDown(with event: NSEvent) {
         if event.clickCount == 2 {
             onEdit?()
@@ -316,14 +362,15 @@ private final class WorkspaceTabView: NSView {
         }
 
         dragStartPoint = convert(event.locationInWindow, from: nil)
+        dragTranslationX = 0
         isDragging = false
-        onSelect?()
     }
 
     override func mouseDragged(with event: NSEvent) {
         guard let start = dragStartPoint else { return }
         let point = convert(event.locationInWindow, from: nil)
         let dx = point.x - start.x
+        dragTranslationX = dx
 
         if !isDragging, abs(dx) > 4 {
             isDragging = true
@@ -335,14 +382,26 @@ private final class WorkspaceTabView: NSView {
 
     override func mouseUp(with event: NSEvent) {
         if isDragging {
-            onDragEnd?()
+            onDragEnd?(dragTranslationX)
+        } else {
+            let point = convert(event.locationInWindow, from: nil)
+            if bounds.contains(point) {
+                onSelect?()
+            }
         }
         dragStartPoint = nil
+        dragTranslationX = 0
         isDragging = false
     }
 
+    func setDragTranslation(_ translationX: CGFloat) {
+        layer?.zPosition = 1
+        layer?.transform = CATransform3DMakeTranslation(translationX, 0, 0)
+    }
+
     func resetDragTranslation() {
-        // Placeholder — future: animate into new slot. For now, stack re-layout after reorder handles it.
+        layer?.zPosition = 0
+        layer?.transform = CATransform3DIdentity
     }
 
     @objc private func handleClose() {

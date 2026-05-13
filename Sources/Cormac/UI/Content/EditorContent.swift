@@ -1738,7 +1738,7 @@ private final class RighterEditorCanvasView: NSView {
     }
 
     private func mouseCell(for event: NSEvent) -> EditorMouseCell {
-        let point = convert(event.locationInWindow, from: nil)
+        let point = documentPoint(for: event)
         let row = Int(floor((point.y - verticalInset) / lineHeight))
         let column = Int(floor((point.x - textOriginX) / charWidth))
         let clampedRow = Self.clamped(row, lowerBound: 0, upperBound: renderState.rowCount - 1)
@@ -1751,6 +1751,21 @@ private final class RighterEditorCanvasView: NSView {
             clickCount: event.clickCount,
             modifierFlags: event.modifierFlags.intersection(.deviceIndependentFlagsMask)
         )
+    }
+
+    private func documentPoint(for event: NSEvent) -> NSPoint {
+        let converted = convert(event.locationInWindow, from: nil)
+        let visible = visibleRect
+        guard !visible.isEmpty else { return converted }
+
+        var point = converted
+        if visible.minY > 0, converted.y < visible.minY {
+            point.y += visible.minY
+        }
+        if visible.minX > 0, converted.x < visible.minX {
+            point.x += visible.minX
+        }
+        return point
     }
 
     private func fullLineSelectionRect(row: Int, y: CGFloat) -> NSRect {

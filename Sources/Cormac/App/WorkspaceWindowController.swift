@@ -21,7 +21,7 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
     private let runtime: GhosttyRuntime
     private let store: WorkspaceStore
 
-    private let rootContentView = NSView()
+    private let rootContentView = WorkspaceRootContentView()
     private let workspaceViewport = NSView()
     private let tabBarView = WorkspaceTabBarView()
     private let indexingIndicator = IndexingIndicatorView()
@@ -75,6 +75,7 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
     private var acpClientsObserverToken: NSObjectProtocol?
     private var agentAttentionObserverToken: NSObjectProtocol?
     private var themeObserverToken: NSObjectProtocol?
+    private var chromeMouseTarget: NSView?
 
     private let minimapOverlay = MinimapOverlayView()
     private let workspaceMinimapOverlay = WorkspaceMinimapOverlayView()
@@ -142,7 +143,7 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
         window.center()
         window.titleVisibility = .hidden
         window.titlebarAppearsTransparent = true
-        window.isMovableByWindowBackground = true
+        window.isMovableByWindowBackground = false
         window.toolbarStyle = .unifiedCompact
         window.isOpaque = false
         window.backgroundColor = .clear
@@ -154,6 +155,12 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
         }
         window.overlayKeyInterceptor = { [weak self] event in
             self?.interceptWindowKey(event) ?? false
+        }
+        window.chromeMouseInterceptor = { [weak self] event in
+            self?.interceptChromeMouse(event) ?? false
+        }
+        window.shouldSuppressWindowDrag = { [weak self] event in
+            self?.shouldSuppressWindowDrag(event) ?? false
         }
 
         preferencesObserverToken = NotificationCenter.default.addObserver(
@@ -2356,6 +2363,81 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
         return interceptVimKey(event)
     }
 
+    private func interceptChromeMouse(_ event: NSEvent) -> Bool {
+        switch event.type {
+        case .leftMouseDown:
+            guard let target = chromeMouseTarget(at: event.locationInWindow) else {
+                return false
+            }
+            if target === rootContentView || target === tabBarView {
+                chromeMouseTarget = nil
+                window?.performDrag(with: event)
+                return true
+            }
+            chromeMouseTarget = target
+            if target is NSButton {
+                return true
+            }
+            target.mouseDown(with: event)
+            return true
+
+        case .leftMouseDragged:
+            guard let target = chromeMouseTarget else { return false }
+            if !(target is NSButton) {
+                target.mouseDragged(with: event)
+            }
+            return true
+
+        case .leftMouseUp:
+            guard let target = chromeMouseTarget else { return false }
+            chromeMouseTarget = nil
+            if let button = target as? NSButton {
+                let point = button.convert(event.locationInWindow, from: nil)
+                if button.bounds.contains(point), button.isEnabled {
+                    button.performClick(nil)
+                }
+            } else {
+                target.mouseUp(with: event)
+            }
+            return true
+
+        default:
+            return false
+        }
+    }
+
+    private func chromeMouseTarget(at windowPoint: NSPoint) -> NSView? {
+        let rootPoint = rootContentView.convert(windowPoint, from: nil)
+
+        for button in [fileNavigatorToggleButton, workNotesToggleButton] {
+            guard !button.isHidden, button.alphaValue > 0 else { continue }
+            let buttonPoint = button.convert(windowPoint, from: nil)
+            if button.bounds.contains(buttonPoint) {
+                return button
+            }
+        }
+
+        if !tabBarView.isHidden {
+            let tabBarPoint = tabBarView.convert(windowPoint, from: nil)
+            if tabBarView.bounds.contains(tabBarPoint) {
+                return tabBarView.chromeMouseTarget(at: windowPoint) ?? tabBarView
+            }
+        }
+
+        if rootContentView.shouldDragWindow?(rootPoint) == true {
+            return rootContentView
+        }
+
+        return nil
+    }
+
+    private func shouldSuppressWindowDrag(_ event: NSEvent) -> Bool {
+        guard let target = chromeMouseTarget(at: event.locationInWindow) else {
+            return false
+        }
+        return target !== rootContentView && target !== tabBarView
+    }
+
     private func interceptOverlayKey(_ event: NSEvent) -> Bool {
         guard overlayHost.isPresenting else { return false }
         if event.keyCode == 0x35 { // Escape
@@ -2778,6 +2860,16 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
             return
         }
 
+        rootContentView.shouldDragWindow = { [weak self] point in
+            guard let self else { return false }
+            let chromeFrames = [
+                self.fileNavigatorToggleButton.frame,
+                self.tabBarView.frame,
+                self.workNotesToggleButton.frame,
+            ].filter { !$0.isEmpty }
+            guard let topChromeMinY = chromeFrames.map(\.minY).min() else { return false }
+            return point.y >= topChromeMinY
+        }
         rootContentView.autoresizingMask = [.width, .height]
         rootContentView.frame = window.frame
         rootContentView.wantsLayer = true
@@ -7287,6 +7379,22 @@ private final class NewCardPickerView: CormacOverlayPanelView {
         for (index, row) in rowViews.enumerated() {
             row.setSelected(index == selectedIndex)
         }
+    }
+}
+
+@MainActor
+private final class WorkspaceRootContentView: NSView {
+    var shouldDragWindow: ((NSPoint) -> Bool)?
+
+    override var mouseDownCanMoveWindow: Bool { false }
+
+    override func mouseDown(with event: NSEvent) {
+        let point = convert(event.locationInWindow, from: nil)
+        if shouldDragWindow?(point) == true {
+            window?.performDrag(with: event)
+            return
+        }
+        super.mouseDown(with: event)
     }
 }
 
