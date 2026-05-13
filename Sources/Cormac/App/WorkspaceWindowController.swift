@@ -16,14 +16,25 @@ enum ImageZoomDirection {
     case reset
 }
 
+private extension NSToolbar.Identifier {
+    static let cormacWorkspaceToolbar = NSToolbar.Identifier("Cormac.WorkspaceToolbar")
+}
+
+private extension NSToolbarItem.Identifier {
+    static let cormacFileNavigatorToggle = NSToolbarItem.Identifier("Cormac.FileNavigatorToggle")
+    static let cormacWorkspaceTabs = NSToolbarItem.Identifier("Cormac.WorkspaceTabs")
+    static let cormacWorkNotesToggle = NSToolbarItem.Identifier("Cormac.WorkNotesToggle")
+}
+
 @MainActor
-final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSMenuItemValidation {
+final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSToolbarDelegate, NSMenuItemValidation {
     private let runtime: GhosttyRuntime
     private let store: WorkspaceStore
 
     private let rootContentView = WorkspaceRootContentView()
     private let workspaceViewport = NSView()
     private let tabBarView = WorkspaceTabBarView()
+    private let workspaceToolbar = NSToolbar(identifier: .cormacWorkspaceToolbar)
     private let indexingIndicator = IndexingIndicatorView()
     private let statusBarView = WorkspaceStatusBarView()
     private let fileNavigatorSidebar = WorkspaceFileNavigatorSidebarView()
@@ -75,7 +86,8 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
     private var acpClientsObserverToken: NSObjectProtocol?
     private var agentAttentionObserverToken: NSObjectProtocol?
     private var themeObserverToken: NSObjectProtocol?
-    private var chromeMouseTarget: NSView?
+    private var toolbarSizingConstraintsInstalled = false
+    private var tabBarToolbarPreferredWidthConstraint: NSLayoutConstraint?
 
     private let minimapOverlay = MinimapOverlayView()
     private let workspaceMinimapOverlay = WorkspaceMinimapOverlayView()
@@ -130,37 +142,48 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
     private static let minimumWorkNotesSidebarWidth: CGFloat = 220
     private static let maximumWorkNotesSidebarWidth: CGFloat = 560
     private static let statusBarHeight: CGFloat = 24
+    private static let toolbarTabBarMinimumWidth: CGFloat = 280
+    private static let toolbarTabBarMaximumWidth: CGFloat = 1_200
+    private static let toolbarSideChromeAllowance: CGFloat = 190
 
     init(runtime: GhosttyRuntime, store: WorkspaceStore) {
         self.runtime = runtime
         self.store = store
 
         let rect = NSRect(x: 0, y: 0, width: 1280, height: 800)
-        let styleMask: NSWindow.StyleMask = [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView]
+        let styleMask: NSWindow.StyleMask = [.titled, .closable, .miniaturizable, .resizable]
         let window = WorkspaceWindow(contentRect: rect, styleMask: styleMask, backing: .buffered, defer: false)
         window.title = "Cormac"
         window.isReleasedWhenClosed = false
         window.center()
         window.titleVisibility = .hidden
-        window.titlebarAppearsTransparent = true
+        window.titlebarAppearsTransparent = false
         window.isMovableByWindowBackground = false
         window.toolbarStyle = .unifiedCompact
-        window.isOpaque = false
-        window.backgroundColor = .clear
+        window.titlebarSeparatorStyle = .none
+        window.isOpaque = true
+        window.backgroundColor = .windowBackgroundColor
 
         super.init(window: window)
         window.delegate = self
+        configureSidebarToggleButton(
+            fileNavigatorToggleButton,
+            symbolName: "sidebar.left",
+            accessibilityLabel: "Toggle File Navigator",
+            action: #selector(toggleFileNavigatorSidebar(_:))
+        )
+        configureSidebarToggleButton(
+            workNotesToggleButton,
+            symbolName: "sidebar.right",
+            accessibilityLabel: "Toggle Work Notes",
+            action: #selector(toggleWorkNotesSidebar(_:))
+        )
+        configureToolbar()
         window.firstResponderDidChange = { [weak self] responder in
             self?.handleFirstResponderChange(responder)
         }
         window.overlayKeyInterceptor = { [weak self] event in
             self?.interceptWindowKey(event) ?? false
-        }
-        window.chromeMouseInterceptor = { [weak self] event in
-            self?.interceptChromeMouse(event) ?? false
-        }
-        window.shouldSuppressWindowDrag = { [weak self] event in
-            self?.shouldSuppressWindowDrag(event) ?? false
         }
 
         preferencesObserverToken = NotificationCenter.default.addObserver(
@@ -2363,81 +2386,6 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
         return interceptVimKey(event)
     }
 
-    private func interceptChromeMouse(_ event: NSEvent) -> Bool {
-        switch event.type {
-        case .leftMouseDown:
-            guard let target = chromeMouseTarget(at: event.locationInWindow) else {
-                return false
-            }
-            if target === rootContentView || target === tabBarView {
-                chromeMouseTarget = nil
-                window?.performDrag(with: event)
-                return true
-            }
-            chromeMouseTarget = target
-            if target is NSButton {
-                return true
-            }
-            target.mouseDown(with: event)
-            return true
-
-        case .leftMouseDragged:
-            guard let target = chromeMouseTarget else { return false }
-            if !(target is NSButton) {
-                target.mouseDragged(with: event)
-            }
-            return true
-
-        case .leftMouseUp:
-            guard let target = chromeMouseTarget else { return false }
-            chromeMouseTarget = nil
-            if let button = target as? NSButton {
-                let point = button.convert(event.locationInWindow, from: nil)
-                if button.bounds.contains(point), button.isEnabled {
-                    button.performClick(nil)
-                }
-            } else {
-                target.mouseUp(with: event)
-            }
-            return true
-
-        default:
-            return false
-        }
-    }
-
-    private func chromeMouseTarget(at windowPoint: NSPoint) -> NSView? {
-        let rootPoint = rootContentView.convert(windowPoint, from: nil)
-
-        for button in [fileNavigatorToggleButton, workNotesToggleButton] {
-            guard !button.isHidden, button.alphaValue > 0 else { continue }
-            let buttonPoint = button.convert(windowPoint, from: nil)
-            if button.bounds.contains(buttonPoint) {
-                return button
-            }
-        }
-
-        if !tabBarView.isHidden {
-            let tabBarPoint = tabBarView.convert(windowPoint, from: nil)
-            if tabBarView.bounds.contains(tabBarPoint) {
-                return tabBarView.chromeMouseTarget(at: windowPoint) ?? tabBarView
-            }
-        }
-
-        if rootContentView.shouldDragWindow?(rootPoint) == true {
-            return rootContentView
-        }
-
-        return nil
-    }
-
-    private func shouldSuppressWindowDrag(_ event: NSEvent) -> Bool {
-        guard let target = chromeMouseTarget(at: event.locationInWindow) else {
-            return false
-        }
-        return target !== rootContentView && target !== tabBarView
-    }
-
     private func interceptOverlayKey(_ event: NSEvent) -> Bool {
         guard overlayHost.isPresenting else { return false }
         if event.keyCode == 0x35 { // Escape
@@ -2728,6 +2676,119 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
         return true
     }
 
+    // MARK: - Toolbar
+
+    private func configureToolbar() {
+        tabBarView.showsChromeBackground = false
+        installToolbarSizingConstraintsIfNeeded()
+        updateToolbarTabBarWidth()
+
+        workspaceToolbar.delegate = self
+        workspaceToolbar.displayMode = .iconOnly
+        workspaceToolbar.sizeMode = .regular
+        workspaceToolbar.allowsUserCustomization = false
+        workspaceToolbar.autosavesConfiguration = false
+
+        window?.toolbar = workspaceToolbar
+    }
+
+    private func installToolbarSizingConstraintsIfNeeded() {
+        guard !toolbarSizingConstraintsInstalled else { return }
+        toolbarSizingConstraintsInstalled = true
+
+        fileNavigatorToggleButton.translatesAutoresizingMaskIntoConstraints = false
+        workNotesToggleButton.translatesAutoresizingMaskIntoConstraints = false
+        tabBarView.translatesAutoresizingMaskIntoConstraints = false
+
+        let buttonSize = CormacDesign.Size.toolbarIconButton
+        let tabBarHeight = CormacDesign.Margin.WindowChrome.tabBarHeight
+        let tabBarPreferredWidth = tabBarView.widthAnchor.constraint(equalToConstant: 560)
+        tabBarPreferredWidth.priority = .defaultHigh
+        tabBarToolbarPreferredWidthConstraint = tabBarPreferredWidth
+
+        NSLayoutConstraint.activate([
+            fileNavigatorToggleButton.widthAnchor.constraint(equalToConstant: buttonSize.width),
+            fileNavigatorToggleButton.heightAnchor.constraint(equalToConstant: buttonSize.height),
+            workNotesToggleButton.widthAnchor.constraint(equalToConstant: buttonSize.width),
+            workNotesToggleButton.heightAnchor.constraint(equalToConstant: buttonSize.height),
+            tabBarView.widthAnchor.constraint(greaterThanOrEqualToConstant: Self.toolbarTabBarMinimumWidth),
+            tabBarPreferredWidth,
+            tabBarView.heightAnchor.constraint(equalToConstant: tabBarHeight),
+        ])
+    }
+
+    private func updateToolbarTabBarWidth() {
+        guard let window else { return }
+        let availableWidth = window.frame.width - Self.toolbarSideChromeAllowance
+        tabBarToolbarPreferredWidthConstraint?.constant = min(
+            Self.toolbarTabBarMaximumWidth,
+            max(Self.toolbarTabBarMinimumWidth, availableWidth)
+        )
+    }
+
+    func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
+        [
+            .cormacFileNavigatorToggle,
+            .cormacWorkspaceTabs,
+            .cormacWorkNotesToggle,
+            .flexibleSpace,
+            .space,
+        ]
+    }
+
+    func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
+        [
+            .cormacFileNavigatorToggle,
+            .cormacWorkspaceTabs,
+            .flexibleSpace,
+            .cormacWorkNotesToggle,
+        ]
+    }
+
+    func toolbar(
+        _ toolbar: NSToolbar,
+        itemForItemIdentifier itemIdentifier: NSToolbarItem.Identifier,
+        willBeInsertedIntoToolbar flag: Bool
+    ) -> NSToolbarItem? {
+        switch itemIdentifier {
+        case .cormacFileNavigatorToggle:
+            return makeToolbarButtonItem(
+                identifier: itemIdentifier,
+                label: "File Navigator",
+                button: fileNavigatorToggleButton
+            )
+        case .cormacWorkspaceTabs:
+            let item = NSToolbarItem(itemIdentifier: itemIdentifier)
+            item.label = "Workspaces"
+            item.paletteLabel = "Workspaces"
+            item.view = tabBarView
+            item.visibilityPriority = .high
+            return item
+        case .cormacWorkNotesToggle:
+            return makeToolbarButtonItem(
+                identifier: itemIdentifier,
+                label: "Work Notes",
+                button: workNotesToggleButton
+            )
+        default:
+            return nil
+        }
+    }
+
+    private func makeToolbarButtonItem(
+        identifier: NSToolbarItem.Identifier,
+        label: String,
+        button: NSButton
+    ) -> NSToolbarItem {
+        let item = NSToolbarItem(itemIdentifier: identifier)
+        item.label = label
+        item.paletteLabel = label
+        item.toolTip = button.toolTip
+        item.view = button
+        item.visibilityPriority = .high
+        return item
+    }
+
     private func handleFirstResponderChange(_ responder: NSResponder?) {
         guard let responder else { return }
 
@@ -2833,8 +2894,8 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
     private func applyTheme() {
         rootContentView.layer?.backgroundColor = CormacDesign.Color.appBackground.cgColor
         workspaceViewport.layer?.backgroundColor = CormacDesign.Color.appBackground.cgColor
-        fileNavigatorToggleButton.setCormacIconButtonActive(isFileNavigatorVisible)
-        workNotesToggleButton.setCormacIconButtonActive(isWorkNotesVisible)
+        setToolbarSidebarButton(fileNavigatorToggleButton, active: isFileNavigatorVisible)
+        setToolbarSidebarButton(workNotesToggleButton, active: isWorkNotesVisible)
         tabBarView.applyTheme()
         fileNavigatorSidebar.applyTheme()
         workNotesSidebar.applyTheme()
@@ -2860,39 +2921,11 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
             return
         }
 
-        rootContentView.shouldDragWindow = { [weak self] point in
-            guard let self else { return false }
-            let chromeFrames = [
-                self.fileNavigatorToggleButton.frame,
-                self.tabBarView.frame,
-                self.workNotesToggleButton.frame,
-            ].filter { !$0.isEmpty }
-            guard let topChromeMinY = chromeFrames.map(\.minY).min() else { return false }
-            return point.y >= topChromeMinY
-        }
         rootContentView.autoresizingMask = [.width, .height]
-        rootContentView.frame = window.frame
+        rootContentView.frame = window.contentView?.bounds ?? NSRect(origin: .zero, size: window.frame.size)
         rootContentView.wantsLayer = true
         rootContentView.layer?.backgroundColor = CormacDesign.Color.appBackground.cgColor
         window.contentView = rootContentView
-
-        configureSidebarToggleButton(
-            fileNavigatorToggleButton,
-            symbolName: "sidebar.left",
-            accessibilityLabel: "Toggle File Navigator",
-            action: #selector(toggleFileNavigatorSidebar(_:))
-        )
-        configureSidebarToggleButton(
-            workNotesToggleButton,
-            symbolName: "sidebar.right",
-            accessibilityLabel: "Toggle Work Notes",
-            action: #selector(toggleWorkNotesSidebar(_:))
-        )
-        rootContentView.addSubview(fileNavigatorToggleButton)
-        rootContentView.addSubview(workNotesToggleButton)
-
-        tabBarView.translatesAutoresizingMaskIntoConstraints = false
-        rootContentView.addSubview(tabBarView)
 
         fileNavigatorSidebar.translatesAutoresizingMaskIntoConstraints = false
         rootContentView.addSubview(fileNavigatorSidebar)
@@ -2952,23 +2985,8 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
         self.workNotesWidthConstraint = workNotesWidthConstraint
 
         let constraints = [
-            fileNavigatorToggleButton.leadingAnchor.constraint(equalTo: rootContentView.leadingAnchor, constant: CormacDesign.Margin.WindowChrome.leadingToolbarOffset),
-            fileNavigatorToggleButton.topAnchor.constraint(equalTo: rootContentView.topAnchor, constant: CormacDesign.Margin.WindowChrome.toolbarButtonTop),
-            fileNavigatorToggleButton.widthAnchor.constraint(equalToConstant: CormacDesign.Size.toolbarIconButton.width),
-            fileNavigatorToggleButton.heightAnchor.constraint(equalToConstant: CormacDesign.Size.toolbarIconButton.height),
-
-            workNotesToggleButton.trailingAnchor.constraint(equalTo: rootContentView.trailingAnchor, constant: -CormacDesign.Margin.WindowChrome.trailingToolbarButton),
-            workNotesToggleButton.topAnchor.constraint(equalTo: rootContentView.topAnchor, constant: CormacDesign.Margin.WindowChrome.toolbarButtonTop),
-            workNotesToggleButton.widthAnchor.constraint(equalToConstant: CormacDesign.Size.toolbarIconButton.width),
-            workNotesToggleButton.heightAnchor.constraint(equalToConstant: CormacDesign.Size.toolbarIconButton.height),
-
-            tabBarView.leadingAnchor.constraint(equalTo: fileNavigatorToggleButton.trailingAnchor, constant: CormacDesign.Margin.WindowChrome.tabBarHorizontalGap),
-            tabBarView.trailingAnchor.constraint(equalTo: workNotesToggleButton.leadingAnchor, constant: -CormacDesign.Margin.WindowChrome.tabBarHorizontalGap),
-            tabBarView.topAnchor.constraint(equalTo: rootContentView.topAnchor, constant: CormacDesign.Margin.WindowChrome.tabBarTop),
-            tabBarView.heightAnchor.constraint(equalToConstant: CormacDesign.Margin.WindowChrome.tabBarHeight),
-
             fileNavigatorSidebar.leadingAnchor.constraint(equalTo: rootContentView.leadingAnchor),
-            fileNavigatorSidebar.topAnchor.constraint(equalTo: tabBarView.bottomAnchor, constant: CormacDesign.Margin.WindowChrome.sidebarTop),
+            fileNavigatorSidebar.topAnchor.constraint(equalTo: rootContentView.topAnchor),
             fileNavigatorSidebar.bottomAnchor.constraint(equalTo: statusBarView.topAnchor),
             fileNavigatorWidthConstraint,
 
@@ -2978,7 +2996,7 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
             fileNavigatorResizeHandle.bottomAnchor.constraint(equalTo: fileNavigatorSidebar.bottomAnchor),
 
             workNotesSidebar.trailingAnchor.constraint(equalTo: rootContentView.trailingAnchor),
-            workNotesSidebar.topAnchor.constraint(equalTo: tabBarView.bottomAnchor, constant: CormacDesign.Margin.WindowChrome.sidebarTop),
+            workNotesSidebar.topAnchor.constraint(equalTo: rootContentView.topAnchor),
             workNotesSidebar.bottomAnchor.constraint(equalTo: statusBarView.topAnchor),
             workNotesWidthConstraint,
 
@@ -2990,7 +3008,7 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
             workspaceViewport.leadingAnchor.constraint(equalTo: fileNavigatorSidebar.trailingAnchor),
             workspaceViewport.trailingAnchor.constraint(equalTo: workNotesSidebar.leadingAnchor),
             workspaceViewport.bottomAnchor.constraint(equalTo: statusBarView.topAnchor),
-            workspaceViewport.topAnchor.constraint(equalTo: tabBarView.bottomAnchor, constant: CormacDesign.Margin.WindowChrome.sidebarTop),
+            workspaceViewport.topAnchor.constraint(equalTo: rootContentView.topAnchor),
 
             statusBarView.leadingAnchor.constraint(equalTo: rootContentView.leadingAnchor),
             statusBarView.trailingAnchor.constraint(equalTo: rootContentView.trailingAnchor),
@@ -3044,12 +3062,22 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
         )
     }
 
+    private func setToolbarSidebarButton(_ button: NSButton, active: Bool) {
+        button.contentTintColor = active
+            ? toolbarSidebarActiveTintColor()
+            : CormacDesign.Color.sidebarControlInactive
+    }
+
+    private func toolbarSidebarActiveTintColor() -> NSColor {
+        CormacDesign.Color.sidebarControlActive.blended(withFraction: 0.45, of: .labelColor) ?? .labelColor
+    }
+
     private func setFileNavigatorVisible(_ visible: Bool, animated: Bool) {
         isFileNavigatorVisible = visible
         fileNavigatorWidthConstraint?.constant = visible ? fileNavigatorSidebarWidth : 0
         fileNavigatorSidebar.isHidden = !visible
         fileNavigatorResizeHandle.isHidden = !visible
-        fileNavigatorToggleButton.setCormacIconButtonActive(visible)
+        setToolbarSidebarButton(fileNavigatorToggleButton, active: visible)
         relayoutSidebars(animated: animated)
     }
 
@@ -3078,7 +3106,7 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
         workNotesWidthConstraint?.constant = visible ? workNotesSidebarWidth : 0
         workNotesSidebar.isHidden = !visible
         workNotesResizeHandle.isHidden = !visible
-        workNotesToggleButton.setCormacIconButtonActive(visible)
+        setToolbarSidebarButton(workNotesToggleButton, active: visible)
         relayoutSidebars(animated: animated)
         if visible {
             workNotesSidebar.viewportDidChange()
@@ -4590,6 +4618,7 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
     // MARK: - NSWindowDelegate
 
     func windowDidResize(_ notification: Notification) {
+        updateToolbarTabBarWidth()
         updateMinimapWidth()
         updateWorkspaceMinimapLayout()
         workNotesSidebar.viewportDidChange()
@@ -7384,18 +7413,7 @@ private final class NewCardPickerView: CormacOverlayPanelView {
 
 @MainActor
 private final class WorkspaceRootContentView: NSView {
-    var shouldDragWindow: ((NSPoint) -> Bool)?
-
     override var mouseDownCanMoveWindow: Bool { false }
-
-    override func mouseDown(with event: NSEvent) {
-        let point = convert(event.locationInWindow, from: nil)
-        if shouldDragWindow?(point) == true {
-            window?.performDrag(with: event)
-            return
-        }
-        super.mouseDown(with: event)
-    }
 }
 
 @MainActor

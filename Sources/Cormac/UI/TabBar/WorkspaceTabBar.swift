@@ -19,11 +19,18 @@ final class WorkspaceTabBarView: NSView {
     var onCreateCardMenu: ((NSView) -> Void)?
     var onEditWorkspace: ((Workspace.ID, NSView) -> Void)?
     var onReorderWorkspace: ((Workspace.ID, Int) -> Void)?
+    var showsChromeBackground = true {
+        didSet { applyTheme() }
+    }
 
     private let stackView = NSStackView()
     private let addButton = NSButton(title: "+", target: nil, action: nil)
     private let newCardButton = NSButton(title: "", target: nil, action: nil)
     private var tabViews: [WorkspaceTabView] = []
+    private var pressedTabID: Workspace.ID?
+    private var pressedTabStartPoint: NSPoint?
+    private var pressedTabTranslationX: CGFloat = 0
+    private var isDraggingPressedTab = false
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
@@ -121,8 +128,10 @@ final class WorkspaceTabBarView: NSView {
     }
 
     func applyTheme() {
-        layer?.backgroundColor = CormacDesign.Color.floatingChromeBackground.cgColor
-        layer?.cornerRadius = CormacDesign.Radius.medium
+        layer?.backgroundColor = showsChromeBackground
+            ? CormacDesign.Color.floatingChromeBackground.cgColor
+            : NSColor.clear.cgColor
+        layer?.cornerRadius = showsChromeBackground ? CormacDesign.Radius.medium : 0
         stackView.spacing = CormacDesign.Spacing.small
         newCardButton.contentTintColor = CormacDesign.Color.sidebarControlInactive
         tabViews.forEach { $0.applyTheme() }
@@ -130,30 +139,98 @@ final class WorkspaceTabBarView: NSView {
 
     override var mouseDownCanMoveWindow: Bool { false }
 
-    override func mouseDown(with event: NSEvent) {
-        window?.performDrag(with: event)
-    }
-
-    func chromeMouseTarget(at windowPoint: NSPoint) -> NSView? {
-        let point = convert(windowPoint, from: nil)
+    override func hitTest(_ point: NSPoint) -> NSView? {
         guard bounds.contains(point) else { return nil }
 
         for button in [addButton, newCardButton] {
             guard !button.isHidden, button.isEnabled else { continue }
-            let buttonPoint = button.convert(windowPoint, from: nil)
+            let buttonPoint = button.convert(point, from: self)
             if button.bounds.contains(buttonPoint) {
                 return button
             }
         }
 
         for tab in tabViews.reversed() {
-            let tabPoint = tab.convert(windowPoint, from: nil)
+            let tabPoint = tab.convert(point, from: self)
             if tab.bounds.contains(tabPoint) {
-                return tab.chromeMouseTarget(at: tabPoint)
+                let target = tab.chromeMouseTarget(at: tabPoint)
+                return target is NSButton ? target : self
             }
         }
 
-        return self
+        return nil
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        let point = convert(event.locationInWindow, from: nil)
+        guard let tab = tabView(at: point) else {
+            super.mouseDown(with: event)
+            return
+        }
+
+        if event.clickCount == 2 {
+            tab.onEdit?()
+            return
+        }
+
+        pressedTabID = tab.workspaceID
+        pressedTabStartPoint = point
+        pressedTabTranslationX = 0
+        isDraggingPressedTab = false
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        guard let id = pressedTabID,
+              let start = pressedTabStartPoint,
+              let tab = tabViews.first(where: { $0.workspaceID == id }) else {
+            super.mouseDragged(with: event)
+            return
+        }
+
+        let point = convert(event.locationInWindow, from: nil)
+        let dx = point.x - start.x
+        pressedTabTranslationX = dx
+
+        if !isDraggingPressedTab, abs(dx) > 4 {
+            isDraggingPressedTab = true
+        }
+        if isDraggingPressedTab {
+            tab.setDragTranslation(dx)
+        }
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        guard let id = pressedTabID,
+              let tab = tabViews.first(where: { $0.workspaceID == id }) else {
+            resetPressedTab()
+            super.mouseUp(with: event)
+            return
+        }
+
+        if isDraggingPressedTab {
+            handleDragEnd(for: id, translationX: pressedTabTranslationX)
+        } else {
+            let point = convert(event.locationInWindow, from: nil)
+            if tabView(at: point)?.workspaceID == id {
+                tab.onSelect?()
+            }
+        }
+
+        resetPressedTab()
+    }
+
+    private func tabView(at point: NSPoint) -> WorkspaceTabView? {
+        tabViews.reversed().first { tab in
+            let tabPoint = tab.convert(point, from: self)
+            return tab.bounds.contains(tabPoint)
+        }
+    }
+
+    private func resetPressedTab() {
+        pressedTabID = nil
+        pressedTabStartPoint = nil
+        pressedTabTranslationX = 0
+        isDraggingPressedTab = false
     }
 
     private func handleDragEnd(for id: Workspace.ID, translationX: CGFloat) {
