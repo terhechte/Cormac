@@ -383,10 +383,12 @@ final class EditorContent: NSObject, WorkspaceEntryContent {
             } else if cell.clickCount == 2 {
                 try selectWord(at: cell)
             } else if cell.modifierFlags.contains(.shift) {
-                _ = try editor.extendSelectionToViewCell(row: cell.row, column: cell.column)
+                let position = try position(for: cell)
+                _ = try editor.extendSelection(row: position.row, column: position.column)
             } else {
                 try editor.clearSelection()
-                _ = try editor.setCursorForViewCell(row: cell.row, column: cell.column)
+                let position = try position(for: cell)
+                _ = try editor.setCursor(row: position.row, column: position.column)
                 mouseSelectionAnchor = cell
                 mouseSelectionMode = cell.modifierFlags.contains(.option) ? .block : .character
             }
@@ -402,15 +404,13 @@ final class EditorContent: NSObject, WorkspaceEntryContent {
         do {
             statusOverride = nil
             if let anchor = mouseSelectionAnchor, !isExtendingMouseSelection {
-                _ = try editor.beginSelectionForViewCell(
-                    row: anchor.row,
-                    column: anchor.column,
-                    mode: mouseSelectionMode
-                )
+                let position = try position(for: anchor)
+                _ = try editor.beginSelection(row: position.row, column: position.column, mode: mouseSelectionMode)
                 isExtendingMouseSelection = true
             }
 
-            _ = try editor.extendSelectionToViewCell(row: cell.row, column: cell.column)
+            let position = try position(for: cell)
+            _ = try editor.extendSelection(row: position.row, column: position.column)
             clearEditorError(source: .operation)
             refreshSnapshot()
         } catch {
@@ -424,19 +424,50 @@ final class EditorContent: NSObject, WorkspaceEntryContent {
     }
 
     private func selectWord(at cell: EditorMouseCell) throws {
-        let position = try editor.positionForViewCell(row: cell.row, column: cell.column)
+        let position = try position(for: cell)
         if try !editor.selectWordAt(row: position.row, column: position.column) {
             try editor.clearSelection()
-            _ = try editor.setCursorForViewCell(row: cell.row, column: cell.column)
+            _ = try editor.setCursor(row: position.row, column: position.column)
         }
     }
 
     private func selectLine(at cell: EditorMouseCell) throws {
-        let position = try editor.positionForViewCell(row: cell.row, column: cell.column)
+        let position = try position(for: cell)
         if try !editor.selectLineAt(row: position.row) {
             try editor.clearSelection()
-            _ = try editor.setCursorForViewCell(row: cell.row, column: cell.column)
+            _ = try editor.setCursor(row: position.row, column: position.column)
         }
+    }
+
+    private func position(for cell: EditorMouseCell) throws -> RighterPosition {
+        RighterPosition(row: cell.row, column: try bufferColumn(row: cell.row, displayColumn: cell.column))
+    }
+
+    // Righter's ViewCell APIs are viewport-relative. This AppKit canvas renders a
+    // full scroll view document, so mouse cells are absolute document rows.
+    private func bufferColumn(row: UInt64, displayColumn: UInt64) throws -> UInt64 {
+        var lineEnd: UInt64 = 0
+
+        for cell in try editor.displayCells(row: row) {
+            let cellStart = cell.cellStart
+            let cellWidth = max(cell.cellWidth, 1)
+            let cellEnd = cellStart + cellWidth
+            lineEnd = max(lineEnd, cell.charEnd)
+
+            if displayColumn <= cellStart {
+                return cell.charStart
+            }
+
+            if displayColumn < cellEnd {
+                return cellWidth > 1 && displayColumn > cellStart ? cell.charEnd : cell.charStart
+            }
+
+            if displayColumn == cellEnd {
+                return cell.charEnd
+            }
+        }
+
+        return lineEnd
     }
 
     @objc private func saveDocument() {
@@ -1212,13 +1243,13 @@ final class EditorContent: NSObject, WorkspaceEntryContent {
             }
         }
 
-        let cursorViewCell = try editor.cursorViewCell()
-            ?? RighterViewCell(row: snapshot.cursor.row, column: try editor.cursorDisplayColumn())
-        let visualAnchorViewCell: RighterViewCell?
-        if let visualAnchor = snapshot.visualAnchor {
-            visualAnchorViewCell = try editor.viewCellForPosition(row: visualAnchor.row, column: visualAnchor.column)
-        } else {
-            visualAnchorViewCell = nil
+        let cursorViewCell = Self.viewCell(
+            for: snapshot.cursor,
+            displayRows: displayRows,
+            lineDisplayWidths: lineDisplayWidths
+        )
+        let visualAnchorViewCell = snapshot.visualAnchor.map {
+            Self.viewCell(for: $0, displayRows: displayRows, lineDisplayWidths: lineDisplayWidths)
         }
 
         return EditorRenderState(
@@ -1239,6 +1270,36 @@ final class EditorContent: NSObject, WorkspaceEntryContent {
 
     private static func clamped(_ value: Int, lowerBound: Int, upperBound: Int) -> Int {
         min(max(value, lowerBound), upperBound)
+    }
+
+    private static func viewCell(
+        for position: RighterPosition,
+        displayRows: [[RighterDisplayCell]],
+        lineDisplayWidths: [Int]
+    ) -> RighterViewCell {
+        guard !displayRows.isEmpty else {
+            return RighterViewCell(row: position.row, column: 0)
+        }
+
+        let rowIndex = clamped(intClamped(position.row), lowerBound: 0, upperBound: displayRows.count - 1)
+        let lineEnd = lineDisplayWidths.indices.contains(rowIndex) ? UInt64(lineDisplayWidths[rowIndex]) : 0
+
+        for cell in displayRows[rowIndex] {
+            let cellWidth = max(cell.cellWidth, 1)
+            if position.column <= cell.charStart {
+                return RighterViewCell(row: position.row, column: cell.cellStart)
+            }
+
+            if position.column < cell.charEnd {
+                return RighterViewCell(row: position.row, column: cell.cellStart)
+            }
+
+            if position.column == cell.charEnd {
+                return RighterViewCell(row: position.row, column: cell.cellStart + cellWidth)
+            }
+        }
+
+        return RighterViewCell(row: position.row, column: lineEnd)
     }
 
     private static func righterKeyEvent(from event: NSEvent) -> RighterKeyEvent? {
@@ -1754,18 +1815,40 @@ private final class RighterEditorCanvasView: NSView {
     }
 
     private func documentPoint(for event: NSEvent) -> NSPoint {
-        let converted = convert(event.locationInWindow, from: nil)
-        let visible = visibleRect
-        guard !visible.isEmpty else { return converted }
+        guard let scrollView = enclosingScrollView else {
+            return convert(event.locationInWindow, from: nil)
+        }
 
-        var point = converted
-        if visible.minY > 0, converted.y < visible.minY {
-            point.y += visible.minY
+        let clipView = scrollView.contentView
+        let visible = clipView.documentVisibleRect
+        guard !visible.isEmpty else {
+            return convert(event.locationInWindow, from: nil)
         }
-        if visible.minX > 0, converted.x < visible.minX {
-            point.x += visible.minX
+
+        let pointInScrollView = scrollView.convert(event.locationInWindow, from: nil)
+        let clipFrame = clipView.frame
+        let localX = Self.clamped(
+            pointInScrollView.x - clipFrame.minX,
+            lowerBound: 0,
+            upperBound: clipView.bounds.width
+        )
+        let localY = Self.clamped(
+            pointInScrollView.y - clipFrame.minY,
+            lowerBound: 0,
+            upperBound: clipView.bounds.height
+        )
+
+        let documentY: CGFloat
+        if clipView.isFlipped == isFlipped {
+            documentY = visible.minY + localY
+        } else {
+            documentY = visible.maxY - localY
         }
-        return point
+
+        return NSPoint(
+            x: visible.minX + localX,
+            y: documentY
+        )
     }
 
     private func fullLineSelectionRect(row: Int, y: CGFloat) -> NSRect {
@@ -2020,6 +2103,10 @@ private final class RighterEditorCanvasView: NSView {
     }
 
     private static func clamped(_ value: Int, lowerBound: Int, upperBound: Int) -> Int {
+        min(max(value, lowerBound), upperBound)
+    }
+
+    private static func clamped(_ value: CGFloat, lowerBound: CGFloat, upperBound: CGFloat) -> CGFloat {
         min(max(value, lowerBound), upperBound)
     }
 }
