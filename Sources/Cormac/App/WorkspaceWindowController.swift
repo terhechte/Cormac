@@ -2322,6 +2322,34 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NST
         activateEntry(activeEntryID, paneID: nil, in: workspace.id, scroll: true)
     }
 
+    private func moveEntry(
+        _ entryID: WorkspaceEntry.ID,
+        in workspaceID: Workspace.ID,
+        to targetIndexAfterRemoving: Int,
+        animated: Bool = false
+    ) {
+        guard let workspace = store.workspace(with: workspaceID),
+              workspace.entries.count > 1,
+              let currentIndex = workspace.entries.firstIndex(where: { $0.id == entryID }) else {
+            return
+        }
+
+        let targetIndex = min(max(0, targetIndexAfterRemoving), workspace.entries.count - 1)
+        guard targetIndex != currentIndex else {
+            activateEntry(entryID, paneID: nil, in: workspaceID, scroll: false)
+            return
+        }
+
+        store.update(workspaceID) { workspace in
+            let movedEntry = workspace.entries.remove(at: currentIndex)
+            workspace.entries.insert(movedEntry, at: targetIndex)
+        }
+
+        stripViews[workspaceID]?.stripContent.moveContainer(from: currentIndex, to: targetIndex, animated: animated)
+        refreshIndices(in: workspaceID)
+        activateEntry(entryID, paneID: nil, in: workspaceID, scroll: true)
+    }
+
     // MARK: - Activation
 
     private func activateEntry(_ entryID: WorkspaceEntry.ID, paneID desiredPaneID: PaneID?, in workspaceID: Workspace.ID, scroll: Bool) {
@@ -3944,6 +3972,50 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NST
         container.onActivate = { [weak self] in
             self?.activateWorkspace(workspaceID)
             self?.activateEntry(entry.id, paneID: nil, in: workspaceID, scroll: false)
+        }
+        container.onCardDragStart = { [weak self, weak container] in
+            guard let self,
+                  let stripContent = self.stripViews[workspaceID]?.stripContent else {
+                return
+            }
+
+            self.activateWorkspace(workspaceID)
+            self.activateEntry(entry.id, paneID: nil, in: workspaceID, scroll: false)
+            container?.setCardDragTranslation(0)
+
+            let targetIndex = stripContent.reorderTargetIndex(for: entry.id, translationX: 0)
+            stripContent.updateInsertionPreview(draggedEntryID: entry.id, targetIndex: targetIndex)
+        }
+        container.onCardDragChange = { [weak self, weak container] translationX in
+            guard let stripContent = self?.stripViews[workspaceID]?.stripContent else {
+                return
+            }
+
+            container?.setCardDragTranslation(translationX)
+            let targetIndex = stripContent.reorderTargetIndex(for: entry.id, translationX: translationX)
+            stripContent.updateInsertionPreview(draggedEntryID: entry.id, targetIndex: targetIndex)
+        }
+        container.onCardDragEnd = { [weak self, weak container] translationX in
+            guard let self else {
+                container?.resetCardDragTranslation(animated: true)
+                return
+            }
+
+            guard let stripContent = self.stripViews[workspaceID]?.stripContent else {
+                container?.resetCardDragTranslation(animated: true)
+                return
+            }
+
+            let targetIndex = stripContent.reorderTargetIndex(for: entry.id, translationX: translationX)
+            let visualOriginX = (container?.frame.origin.x ?? 0) + translationX
+            if let targetIndex {
+                self.moveEntry(entry.id, in: workspaceID, to: targetIndex, animated: true)
+            }
+            stripContent.clearInsertionPreview(animated: true)
+            if let container {
+                container.setCardDragTranslation(visualOriginX - container.frame.origin.x)
+                container.resetCardDragTranslation(animated: true)
+            }
         }
         container.onSplitRequest = { [weak self] in
             self?.splitActivePane(axis: .vertical, in: workspaceID, entryID: entry.id)

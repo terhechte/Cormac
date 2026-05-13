@@ -404,8 +404,10 @@ private final class WorkspaceTabView: NSView {
         } else {
             let backgroundAlpha: CGFloat = item.isActive ? 0.38 : 0.14
             layer?.backgroundColor = item.accentColor.withAlphaComponent(backgroundAlpha).cgColor
-            layer?.borderColor = NSColor.clear.cgColor
-            layer?.borderWidth = 0
+            layer?.borderColor = item.isActive
+                ? NSColor.white.withAlphaComponent(0.8).cgColor
+                : NSColor.clear.cgColor
+            layer?.borderWidth = item.isActive ? 1 : 0
         }
     }
 

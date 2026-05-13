@@ -1,6 +1,7 @@
 import AppKit
 import CormacDesignSystem
 import CormacVimBindings
+import QuartzCore
 import SwiftUI
 
 struct CodingAgentPickerItem: Equatable, Identifiable {
@@ -16,7 +17,7 @@ enum CodingAgentPickerSelection: Equatable {
 /// One card in the scrollable strip: header bar + content region + right-edge
 /// resize handle. Owns the WorkspaceEntryContent for one entry.
 @MainActor
-final class EntryContainerView: NSView {
+final class EntryContainerView: NSView, NSGestureRecognizerDelegate {
     static var headerHeight: CGFloat { CormacDesign.Size.entryHeaderHeight }
     static var cardInset: CGFloat { CormacDesign.Margin.EntryCard.cardInset }
 
@@ -33,9 +34,14 @@ final class EntryContainerView: NSView {
     private var hasCardAgentAttention = false
     private var attentionPaneIDs: Set<PaneID> = []
     private var isVimHelpVisible = false
+    private var isCardDragActive = false
+    private weak var cardPanGestureRecognizer: NSPanGestureRecognizer?
 
     var onResizeCommit: ((CGFloat) -> Void)?
     var onActivate: (() -> Void)?
+    var onCardDragStart: (() -> Void)?
+    var onCardDragChange: ((CGFloat) -> Void)?
+    var onCardDragEnd: ((CGFloat) -> Void)?
     var onSplitRequest: (() -> Void)? {
         didSet { headerModel.onSplit = onSplitRequest }
     }
@@ -69,6 +75,7 @@ final class EntryContainerView: NSView {
         )
         super.init(frame: .zero)
 
+        wantsLayer = true
         setupCardDecoration()
         setupHeader()
         setupContent()
@@ -147,6 +154,28 @@ final class EntryContainerView: NSView {
     func viewportDidChange() {
         contentContainer.needsDisplay = true
         splitTreeView.needsLayout = true
+    }
+
+    func setCardDragTranslation(_ translationX: CGFloat) {
+        wantsLayer = true
+        layer?.zPosition = 100
+        layer?.transform = CATransform3DMakeTranslation(translationX, 0, 0)
+        alphaValue = 0.97
+    }
+
+    func resetCardDragTranslation(animated: Bool) {
+        if animated {
+            NSAnimationContext.runAnimationGroup { context in
+                context.duration = 0.14
+                context.allowsImplicitAnimation = true
+                layer?.transform = CATransform3DIdentity
+                animator().alphaValue = 1
+            }
+        } else {
+            layer?.transform = CATransform3DIdentity
+            alphaValue = 1
+        }
+        layer?.zPosition = 0
     }
 
     func applyTheme() {
@@ -231,6 +260,11 @@ final class EntryContainerView: NSView {
         let view = headerHostingController.view
         view.translatesAutoresizingMaskIntoConstraints = true
         view.autoresizingMask = []
+        let panGestureRecognizer = NSPanGestureRecognizer(target: self, action: #selector(handleCardPan(_:)))
+        panGestureRecognizer.buttonMask = 0x1
+        panGestureRecognizer.delegate = self
+        view.addGestureRecognizer(panGestureRecognizer)
+        cardPanGestureRecognizer = panGestureRecognizer
         addSubview(view)
     }
 
@@ -261,6 +295,45 @@ final class EntryContainerView: NSView {
             self?.onResizeCommit?(delta)
         }
         addSubview(resizeHandle)
+    }
+
+    private func canStartCardDrag(at point: NSPoint) -> Bool {
+        let headerFrame = headerHostingController.view.frame
+        guard headerFrame.contains(point) else { return false }
+
+        let trailingControlReserve: CGFloat = headerModel.hasHistory ? 116 : 88
+        return point.x < headerFrame.maxX - trailingControlReserve
+    }
+
+    func gestureRecognizerShouldBegin(_ gestureRecognizer: NSGestureRecognizer) -> Bool {
+        guard gestureRecognizer === cardPanGestureRecognizer else { return true }
+        return canStartCardDrag(at: gestureRecognizer.location(in: self))
+    }
+
+    @objc private func handleCardPan(_ recognizer: NSPanGestureRecognizer) {
+        let translationX = recognizer.translation(in: self).x
+
+        switch recognizer.state {
+        case .began:
+            isCardDragActive = true
+            onCardDragStart?()
+            onCardDragChange?(translationX)
+        case .changed:
+            guard isCardDragActive else { return }
+            onCardDragChange?(translationX)
+        case .ended:
+            if isCardDragActive {
+                onCardDragEnd?(translationX)
+            }
+            isCardDragActive = false
+        case .cancelled, .failed:
+            if isCardDragActive {
+                onCardDragEnd?(translationX)
+            }
+            isCardDragActive = false
+        default:
+            break
+        }
     }
 
     private func vimHelpFrame() -> NSRect {
