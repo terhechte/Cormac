@@ -15,7 +15,7 @@ enum GitDiffPatchBuilder {
         case .removed:
             guard let oldLine = line.oldLineNumber else { return nil }
             header = "@@ -\(oldLine),1 +\(line.precedingNewLineNumber),0 @@"
-        case .context:
+        case .context, .other:
             return nil
         }
         return normalizedPatch(lines: file.patchHeaderLines + [header, line.raw])

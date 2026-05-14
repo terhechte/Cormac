@@ -625,6 +625,8 @@ final class EditorContent: NSObject, WorkspaceEntryContent {
                 statusOverride = effect.payload ?? "Format requested"
             case .playMacro:
                 statusOverride = effect.payload ?? "Macro requested"
+            case .git:
+                statusOverride = effect.payload ?? "Git operation requested"
             }
         }
     }

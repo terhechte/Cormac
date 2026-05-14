@@ -1,4 +1,5 @@
 import Foundation
+import RighterKit
 
 public struct GitCommandError: Error, LocalizedError, Sendable {
     public let command: String
@@ -22,12 +23,23 @@ public final class GitRepository: @unchecked Sendable {
         return URL(fileURLWithPath: output.trimmingCharacters(in: .whitespacesAndNewlines))
     }
 
-    public func diffText() async throws -> String {
-        try await Self.runGit(["diff", "--no-ext-diff", "--src-prefix=a/", "--dst-prefix=b/"], in: rootURL)
+    public func diff() async throws -> RighterGitDiff {
+        let path = rootURL.path
+        return try await Task.detached(priority: .userInitiated) {
+            try righterGitDiff(path: path, mode: .worktree, contextLines: 3, pathspecs: [])
+        }.value
     }
 
     public func stageFile(_ path: String) async throws {
-        _ = try await Self.runGit(["add", "--", path], in: rootURL)
+        try await runRighterOperation {
+            try righterGitStageFiles(path: self.rootURL.path, paths: [path])
+        }
+    }
+
+    public func stageHunk(filePath: String, hunkID: String) async throws {
+        try await runRighterOperation {
+            try righterGitStageHunk(path: self.rootURL.path, filePath: filePath, hunkId: hunkID)
+        }
     }
 
     public func resetFile(_ path: String) async throws {
@@ -84,6 +96,12 @@ public final class GitRepository: @unchecked Sendable {
 
     private func applyPatch(_ patch: String, arguments: [String]) async throws {
         _ = try await Self.runGit(arguments, in: rootURL, standardInput: patch)
+    }
+
+    private func runRighterOperation(_ operation: @escaping @Sendable () throws -> RighterGitOperationReport) async throws {
+        _ = try await Task.detached(priority: .userInitiated) {
+            try operation()
+        }.value
     }
 
     @discardableResult

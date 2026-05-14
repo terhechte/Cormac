@@ -2,6 +2,7 @@ import AppKit
 import CormacDesignSystem
 import CormacVimBindings
 import Foundation
+import RighterKit
 
 @MainActor
 public protocol GitDiffViewDelegate: AnyObject {
@@ -26,6 +27,8 @@ public final class GitDiffView: NSView {
     private var displayedFiles: [DiffFile] = []
     private var comments: [DiffLocation: String] = [:]
     private var isLoading = false
+    private var branchName: String?
+    private var headRevision: String?
     private var selectionItems: [DiffSelectionItem] = []
     private var selectionViews: [String: NSView] = [:]
     private var selectedItemIndex = 0
@@ -47,10 +50,13 @@ public final class GitDiffView: NSView {
         setStatus("Loading diff...")
         Task {
             do {
-                let text = try await repository.diffText()
-                let files = DiffParser.parse(text)
+                let diff = try await repository.diff()
+                let files = DiffFile.files(from: diff)
                 await MainActor.run {
                     self.isLoading = false
+                    self.branchName = diff.branch
+                    self.headRevision = diff.head
+                    self.updateRepositoryLabel()
                     self.allFiles = files
                     self.applyFilters()
                 }
@@ -80,7 +86,7 @@ public final class GitDiffView: NSView {
 
         addSubview(toolbar)
 
-        repositoryLabel.stringValue = repository.rootURL.path
+        updateRepositoryLabel()
         repositoryLabel.applyCormacLabelStyle(.captionMedium)
         repositoryLabel.textColor = .secondaryLabelColor
         repositoryLabel.lineBreakMode = .byTruncatingMiddle
@@ -126,8 +132,8 @@ public final class GitDiffView: NSView {
         stackView.orientation = .vertical
         stackView.alignment = .leading
         stackView.distribution = .fill
-        stackView.spacing = 12
-        stackView.edgeInsets = NSEdgeInsets(top: 12, left: 12, bottom: 18, right: 12)
+        stackView.spacing = 10
+        stackView.edgeInsets = NSEdgeInsets(top: 14, left: 14, bottom: 18, right: 14)
         stackView.translatesAutoresizingMaskIntoConstraints = false
 
         let document = NSView()
@@ -221,8 +227,11 @@ public final class GitDiffView: NSView {
     private var statusSummary: String {
         let fileCount = displayedFiles.count
         let hunkCount = displayedFiles.reduce(0) { $0 + $1.hunks.count }
+        let additions = displayedFiles.reduce(0) { $0 + $1.addedLineCount }
+        let deletions = displayedFiles.reduce(0) { $0 + $1.removedLineCount }
         let commentCount = comments.count
-        return "\(fileCount) file\(fileCount == 1 ? "" : "s"), \(hunkCount) hunk\(hunkCount == 1 ? "" : "s"), \(commentCount) comment\(commentCount == 1 ? "" : "s")"
+        let changeSummary = "+\(additions) -\(deletions)"
+        return "\(fileCount) file\(fileCount == 1 ? "" : "s"), \(hunkCount) hunk\(hunkCount == 1 ? "" : "s"), \(changeSummary), \(commentCount) comment\(commentCount == 1 ? "" : "s")"
     }
 
     private func makeFileView(_ file: DiffFile, fileIndex: Int) -> NSView {
@@ -240,6 +249,9 @@ public final class GitDiffView: NSView {
         title.applyCormacLabelStyle(.captionMedium, color: .labelColor)
         title.lineBreakMode = .byTruncatingMiddle
 
+        let changeBadge = badgeLabel(file.change.displayName, color: changeColor(for: file.change))
+        let statsBadge = badgeLabel("+\(file.addedLineCount) -\(file.removedLineCount)", color: .secondaryLabelColor)
+
         let stage = smallButton("Stage File", action: #selector(stageFilePressed(_:)))
         let stash = smallButton("Stash File", action: #selector(stashFilePressed(_:)))
         let reset = smallButton("Reset File", action: #selector(resetFilePressed(_:)))
@@ -247,16 +259,16 @@ public final class GitDiffView: NSView {
             button.payload = file.pathForGit
         }
 
-        let headerStack = NSStackView(views: [title, stage, stash, reset])
+        let headerStack = NSStackView(views: [title, changeBadge, statsBadge, stage, stash, reset])
         headerStack.orientation = .horizontal
         headerStack.alignment = .centerY
-        headerStack.spacing = 8
+        headerStack.spacing = 7
         headerStack.translatesAutoresizingMaskIntoConstraints = false
         header.addSubview(headerStack)
         NSLayoutConstraint.activate([
-            header.heightAnchor.constraint(equalToConstant: CormacDesign.Size.diffFileHeaderHeight),
-            headerStack.leadingAnchor.constraint(equalTo: header.leadingAnchor, constant: 10),
-            headerStack.trailingAnchor.constraint(equalTo: header.trailingAnchor, constant: -8),
+            header.heightAnchor.constraint(equalToConstant: max(38, CormacDesign.Size.diffFileHeaderHeight)),
+            headerStack.leadingAnchor.constraint(equalTo: header.leadingAnchor, constant: 12),
+            headerStack.trailingAnchor.constraint(equalTo: header.trailingAnchor, constant: -10),
             headerStack.centerYAnchor.constraint(equalTo: header.centerYAnchor),
         ])
         title.setContentHuggingPriority(.defaultLow, for: .horizontal)
@@ -288,6 +300,7 @@ public final class GitDiffView: NSView {
 
         let title = NSTextField(labelWithString: hunk.header)
         title.applyCormacLabelStyle(.monospaceCaptionMedium, color: .secondaryLabelColor)
+        title.lineBreakMode = .byTruncatingMiddle
 
         let comment = smallButton("Comment", action: #selector(commentHunkPressed(_:)))
         let stage = smallButton("Stage", action: #selector(stageHunkPressed(_:)))
@@ -306,8 +319,8 @@ public final class GitDiffView: NSView {
         hunkHeader.addSubview(headerStack)
         NSLayoutConstraint.activate([
             hunkHeader.heightAnchor.constraint(equalToConstant: CormacDesign.Size.diffHunkHeaderHeight),
-            headerStack.leadingAnchor.constraint(equalTo: hunkHeader.leadingAnchor, constant: 10),
-            headerStack.trailingAnchor.constraint(equalTo: hunkHeader.trailingAnchor, constant: -8),
+            headerStack.leadingAnchor.constraint(equalTo: hunkHeader.leadingAnchor, constant: 12),
+            headerStack.trailingAnchor.constraint(equalTo: hunkHeader.trailingAnchor, constant: -10),
             headerStack.centerYAnchor.constraint(equalTo: hunkHeader.centerYAnchor),
         ])
         title.setContentHuggingPriority(.defaultLow, for: .horizontal)
@@ -321,63 +334,23 @@ public final class GitDiffView: NSView {
     }
 
     private func makeLineView(file: DiffFile, fileIndex: Int, hunk: DiffHunk, hunkIndex: Int, line: DiffLine, lineIndex: Int) -> NSView {
-        let row = NSView()
-        row.translatesAutoresizingMaskIntoConstraints = false
-        row.wantsLayer = true
-        let kind = diffLineKind(for: line.type)
-        row.layer?.backgroundColor = CormacDiffStyling.backgroundColor(for: kind).cgColor
-
-        let oldNumber = numberLabel(line.oldLineNumber)
-        let newNumber = numberLabel(line.newLineNumber)
-        let prefix = NSTextField(labelWithString: prefix(for: line.type))
-        prefix.applyCormacLabelStyle(.monospaceBody, color: CormacDiffStyling.textColor(for: kind))
-        prefix.alignment = .center
-
-        let content = NSTextField(labelWithString: line.content)
-        content.applyCormacLabelStyle(.monospaceBody, color: CormacDiffStyling.textColor(for: kind))
-        content.lineBreakMode = .byClipping
-        content.maximumNumberOfLines = 1
-
-        let comment = iconButton("Comment", title: "C", action: #selector(commentLinePressed(_:)))
-        let stage = iconButton("Stage line", title: "+", action: #selector(stageLinePressed(_:)))
-        let stash = iconButton("Stash line", title: "S", action: #selector(stashLinePressed(_:)))
-        let drop = iconButton("Drop line", title: "D", action: #selector(dropLinePressed(_:)))
-        let payload = LinePayload(file: file, hunk: hunk, line: line)
-        for button in [comment, stage, stash, drop] {
-            button.payload = payload
+        let row = DiffLineRowView(
+            line: line,
+            kind: diffLineKind(for: line.type),
+            hasComment: comments[location(file: file, hunk: hunk, line: line)] != nil
+        )
+        row.onMouseDown = { [weak self] in
+            guard let self else { return }
+            self.delegate?.gitDiffViewDidRequestFocus(self)
+            if let index = self.selectionItems.firstIndex(of: .line(fileIndex, hunkIndex, lineIndex)) {
+                self.jumpSelection(to: index)
+            }
         }
-        stage.isEnabled = line.isChange
-        stash.isEnabled = line.isChange
-        drop.isEnabled = line.isChange
-
-        let actions = NSStackView(views: [comment, stage, stash, drop])
-        actions.orientation = .horizontal
-        actions.spacing = 4
-        actions.alignment = .centerY
-
-        let stack = NSStackView(views: [oldNumber, newNumber, prefix, content, actions])
-        stack.orientation = .horizontal
-        stack.spacing = 0
-        stack.alignment = .centerY
-        stack.translatesAutoresizingMaskIntoConstraints = false
-        row.addSubview(stack)
+        row.translatesAutoresizingMaskIntoConstraints = false
 
         NSLayoutConstraint.activate([
             row.heightAnchor.constraint(equalToConstant: CormacDesign.Size.diffLineHeight),
-            stack.leadingAnchor.constraint(equalTo: row.leadingAnchor),
-            stack.trailingAnchor.constraint(equalTo: row.trailingAnchor, constant: -8),
-            stack.centerYAnchor.constraint(equalTo: row.centerYAnchor),
-            oldNumber.widthAnchor.constraint(equalToConstant: 44),
-            newNumber.widthAnchor.constraint(equalToConstant: 44),
-            prefix.widthAnchor.constraint(equalToConstant: 22),
-            actions.widthAnchor.constraint(equalToConstant: 92),
         ])
-        content.setContentHuggingPriority(.defaultLow, for: .horizontal)
-        content.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-
-        if comments[location(file: file, hunk: hunk, line: line)] != nil {
-            CormacDiffStyling.applyCommentIndicator(row)
-        }
 
         selectionViews[DiffSelectionItem.line(fileIndex, hunkIndex, lineIndex).id] = row
         return row
@@ -439,8 +412,9 @@ public final class GitDiffView: NSView {
 
     @objc private func stageHunkPressed(_ sender: PayloadButton) {
         guard let payload = sender.payload as? HunkPayload else { return }
-        let patch = GitDiffPatchBuilder.patch(for: payload.file, hunk: payload.hunk)
-        runPatchOperation("Staging hunk", patch: patch) { try await self.repository.stagePatch($0) }
+        runOperation("Staging hunk") {
+            try await self.repository.stageHunk(filePath: payload.file.pathForGit, hunkID: payload.hunk.sourceID)
+        }
     }
 
     @objc private func stashHunkPressed(_ sender: PayloadButton) {
@@ -456,36 +430,6 @@ public final class GitDiffView: NSView {
         confirm("Drop hunk?", detail: "This discards the selected hunk from the working tree.") {
             let patch = GitDiffPatchBuilder.patch(for: payload.file, hunk: payload.hunk)
             self.runPatchOperation("Dropping hunk", patch: patch) { try await self.repository.dropPatch($0) }
-        }
-    }
-
-    @objc private func commentLinePressed(_ sender: PayloadButton) {
-        guard let payload = sender.payload as? LinePayload else { return }
-        editComment(
-            location: location(file: payload.file, hunk: payload.hunk, line: payload.line),
-            code: payload.line.raw
-        )
-    }
-
-    @objc private func stageLinePressed(_ sender: PayloadButton) {
-        guard let payload = sender.payload as? LinePayload,
-              let patch = GitDiffPatchBuilder.patch(for: payload.file, hunk: payload.hunk, line: payload.line) else { return }
-        runPatchOperation("Staging line", patch: patch) { try await self.repository.stagePatch($0) }
-    }
-
-    @objc private func stashLinePressed(_ sender: PayloadButton) {
-        guard let payload = sender.payload as? LinePayload,
-              let patch = GitDiffPatchBuilder.patch(for: payload.file, hunk: payload.hunk, line: payload.line) else { return }
-        runPatchOperation("Stashing line", patch: patch) {
-            try await self.repository.stashPatch($0, message: "Cormac diff card: \(payload.file.pathForGit) \(payload.line.raw.prefix(60))")
-        }
-    }
-
-    @objc private func dropLinePressed(_ sender: PayloadButton) {
-        guard let payload = sender.payload as? LinePayload,
-              let patch = GitDiffPatchBuilder.patch(for: payload.file, hunk: payload.hunk, line: payload.line) else { return }
-        confirm("Drop line?", detail: "This discards the selected line from the working tree.") {
-            self.runPatchOperation("Dropping line", patch: patch) { try await self.repository.dropPatch($0) }
         }
     }
 
@@ -617,6 +561,10 @@ public final class GitDiffView: NSView {
         let selectedID = selectionItems.indices.contains(selectedItemIndex) ? selectionItems[selectedItemIndex].id : nil
         for (id, view) in selectionViews {
             let selected = id == selectedID
+            if let row = view as? DiffLineRowView {
+                row.isSelected = selected
+                continue
+            }
             view.layer?.shadowColor = selected ? NSColor.controlAccentColor.cgColor : nil
             view.layer?.shadowOpacity = selected ? 0.95 : 0
             view.layer?.shadowRadius = selected ? 4 : 0
@@ -656,8 +604,9 @@ public final class GitDiffView: NSView {
             return true
         case .hunk(let fileIndex, let hunkIndex):
             guard let pair = selectedHunk(fileIndex: fileIndex, hunkIndex: hunkIndex) else { return false }
-            let patch = GitDiffPatchBuilder.patch(for: pair.file, hunk: pair.hunk)
-            runPatchOperation("Staging hunk", patch: patch) { try await self.repository.stagePatch($0) }
+            runOperation("Staging hunk") {
+                try await self.repository.stageHunk(filePath: pair.file.pathForGit, hunkID: pair.hunk.sourceID)
+            }
             return true
         case .line(let fileIndex, let hunkIndex, let lineIndex):
             guard let item = selectedLine(fileIndex: fileIndex, hunkIndex: hunkIndex, lineIndex: lineIndex),
@@ -749,12 +698,23 @@ public final class GitDiffView: NSView {
             hunkHeader: hunk.header,
             oldLine: line?.oldLineNumber,
             newLine: line?.newLineNumber,
-            kind: line.map { prefix(for: $0.type) } ?? "hunk"
+            kind: line?.prefix ?? "hunk"
         )
     }
 
     private func setStatus(_ text: String) {
         statusLabel.stringValue = text
+    }
+
+    private func updateRepositoryLabel() {
+        var parts = [repository.rootURL.lastPathComponent.isEmpty ? repository.rootURL.path : repository.rootURL.lastPathComponent]
+        if let branchName, !branchName.isEmpty {
+            parts.append(branchName)
+        } else if let headRevision, !headRevision.isEmpty {
+            parts.append(String(headRevision.prefix(10)))
+        }
+        parts.append(repository.rootURL.path)
+        repositoryLabel.stringValue = parts.joined(separator: "  •  ")
     }
 
     private func smallButton(_ title: String, action: Selector) -> PayloadButton {
@@ -763,23 +723,32 @@ public final class GitDiffView: NSView {
         return button
     }
 
-    private func iconButton(_ tooltip: String, title: String, action: Selector) -> PayloadButton {
-        let button = PayloadButton(title: title, target: self, action: action)
-        button.applyCormacButtonStyle(.toolbarCompact)
-        button.font = .systemFont(ofSize: 10, weight: .semibold)
-        button.toolTip = tooltip
-        return button
+    private func badgeLabel(_ title: String, color: NSColor) -> NSTextField {
+        let label = NSTextField(labelWithString: " \(title) ")
+        label.applyCormacLabelStyle(.caption, color: color)
+        label.alignment = .center
+        label.applyCormacLayer(
+            backgroundColor: color.withAlphaComponent(0.12),
+            cornerRadius: 5,
+            borderColor: color.withAlphaComponent(0.28),
+            borderWidth: 1
+        )
+        label.setContentHuggingPriority(.required, for: .horizontal)
+        return label
     }
 
-    private func numberLabel(_ value: Int?) -> NSTextField {
-        CormacDiffStyling.lineNumberLabel(value)
-    }
-
-    private func prefix(for type: DiffLine.LineType) -> String {
-        switch type {
-        case .added: return "+"
-        case .removed: return "-"
-        case .context: return " "
+    private func changeColor(for change: DiffChangeKind) -> NSColor {
+        switch change {
+        case .added, .untracked:
+            return CormacDesign.Color.diffAddedLineForeground
+        case .deleted:
+            return CormacDesign.Color.diffRemovedLineForeground
+        case .renamed, .copied:
+            return .systemBlue
+        case .conflicted:
+            return .systemOrange
+        case .modified, .typechange, .unknown:
+            return .secondaryLabelColor
         }
     }
 
@@ -787,7 +756,7 @@ public final class GitDiffView: NSView {
         switch type {
         case .added: return .added
         case .removed: return .removed
-        case .context: return .context
+        case .context, .other: return .context
         }
     }
 }
@@ -870,7 +839,7 @@ extension GitDiffView: VimCommandHandling {
     }
 }
 
-private enum DiffSelectionItem {
+private enum DiffSelectionItem: Equatable {
     case file(Int)
     case hunk(Int, Int)
     case line(Int, Int, Int)
@@ -901,14 +870,176 @@ private final class PayloadButton: NSButton {
     var payload: Any?
 }
 
-private final class LinePayload: NSObject {
-    let file: DiffFile
-    let hunk: DiffHunk
-    let line: DiffLine
+@MainActor
+private final class DiffLineRowView: NSView {
+    var onMouseDown: (() -> Void)?
+    var isSelected = false {
+        didSet {
+            needsDisplay = true
+        }
+    }
 
-    init(file: DiffFile, hunk: DiffHunk, line: DiffLine) {
-        self.file = file
-        self.hunk = hunk
+    private let line: DiffLine
+    private let kind: CormacDiffStyling.LineKind
+    private let hasComment: Bool
+    private let content: NSAttributedString
+    private let contentWidth: CGFloat
+    private let lineFont: NSFont
+    private let lineItalicFont: NSFont
+    private let numberFont: NSFont
+
+    override var isFlipped: Bool { true }
+
+    init(line: DiffLine, kind: CormacDiffStyling.LineKind, hasComment: Bool) {
         self.line = line
+        self.kind = kind
+        self.hasComment = hasComment
+        self.lineFont = CormacLabelStyle.monospaceBody.font
+        self.lineItalicFont = NSFontManager.shared.convert(lineFont, toHaveTrait: .italicFontMask)
+        self.numberFont = CormacLabelStyle.monospaceDigitSmall.font
+        self.content = Self.makeContent(line: line, kind: kind, font: lineFont, italicFont: lineItalicFont)
+        self.contentWidth = ceil(content.size().width)
+        super.init(frame: .zero)
+        wantsLayer = true
+        layer?.masksToBounds = false
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    override var intrinsicContentSize: NSSize {
+        NSSize(width: max(760, Metrics.contentX + contentWidth + Metrics.trailingPadding), height: CormacDesign.Size.diffLineHeight)
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        let rowBounds = self.bounds
+        CormacDiffStyling.backgroundColor(for: kind).setFill()
+        rowBounds.fill()
+
+        CormacDesign.Color.diffLineNumberBackground.setFill()
+        NSRect(x: 0, y: 0, width: Metrics.gutterWidth, height: rowBounds.height).fill()
+
+        NSColor.separatorColor.withAlphaComponent(0.22).setFill()
+        NSRect(x: Metrics.gutterWidth, y: 0, width: 1, height: rowBounds.height).fill()
+
+        accentColor.setFill()
+        NSRect(x: 0, y: 0, width: Metrics.changeStripeWidth, height: rowBounds.height).fill()
+
+        let textY = floor((rowBounds.height - lineFont.ascender + lineFont.descender) / 2)
+        drawNumber(line.oldLineNumber, in: NSRect(x: 8, y: textY, width: 36, height: rowBounds.height))
+        drawNumber(line.newLineNumber, in: NSRect(x: 50, y: textY, width: 36, height: rowBounds.height))
+        drawPrefix(in: NSRect(x: Metrics.prefixX, y: textY, width: Metrics.prefixWidth, height: rowBounds.height))
+        content.draw(at: NSPoint(x: Metrics.contentX, y: textY))
+
+        if hasComment {
+            CormacDesign.Color.diffCommentIndicator.setFill()
+            NSRect(x: rowBounds.maxX - 3, y: 0, width: 3, height: rowBounds.height).fill()
+        }
+
+        if isSelected {
+            NSColor.controlAccentColor.withAlphaComponent(0.75).setStroke()
+            let selectionRect = rowBounds.insetBy(dx: 1.5, dy: 1.5)
+            NSBezierPath(roundedRect: selectionRect, xRadius: 4, yRadius: 4).stroke()
+        }
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        onMouseDown?()
+        super.mouseDown(with: event)
+    }
+
+    private var accentColor: NSColor {
+        switch kind {
+        case .added:
+            return CormacDesign.Color.diffAddedLineForeground.withAlphaComponent(0.72)
+        case .removed:
+            return CormacDesign.Color.diffRemovedLineForeground.withAlphaComponent(0.72)
+        case .context:
+            return NSColor.clear
+        }
+    }
+
+    private func drawNumber(_ value: Int?, in rect: NSRect) {
+        guard let value else { return }
+        let style = NSMutableParagraphStyle()
+        style.alignment = .right
+        let string = NSString(string: String(value))
+        string.draw(
+            in: rect,
+            withAttributes: [
+                .font: numberFont,
+                .foregroundColor: NSColor.tertiaryLabelColor,
+                .paragraphStyle: style,
+            ]
+        )
+    }
+
+    private func drawPrefix(in rect: NSRect) {
+        let style = NSMutableParagraphStyle()
+        style.alignment = .center
+        NSString(string: line.prefix).draw(
+            in: rect,
+            withAttributes: [
+                .font: lineFont,
+                .foregroundColor: CormacDiffStyling.textColor(for: kind),
+                .paragraphStyle: style,
+            ]
+        )
+    }
+
+    private static func makeContent(
+        line: DiffLine,
+        kind: CormacDiffStyling.LineKind,
+        font: NSFont,
+        italicFont: NSFont
+    ) -> NSAttributedString {
+        let baseColor = CormacDiffStyling.textColor(for: kind)
+        let result = NSMutableAttributedString(
+            string: line.content,
+            attributes: [
+                .font: font,
+                .foregroundColor: baseColor,
+            ]
+        )
+        let length = (line.content as NSString).length
+        guard length > 0 else { return result }
+
+        for highlight in line.highlights {
+            let start = min(max(Int(highlight.startColumn), 0), length)
+            let end = min(max(Int(highlight.endColumn), start), length)
+            guard end > start else { continue }
+            var attributes: [NSAttributedString.Key: Any] = [:]
+            if let foreground = highlight.style.foreground {
+                attributes[.foregroundColor] = foreground.nsColor
+            }
+            if highlight.style.italic {
+                attributes[.font] = italicFont
+            }
+            if !attributes.isEmpty {
+                result.addAttributes(attributes, range: NSRange(location: start, length: end - start))
+            }
+        }
+        return result
+    }
+
+    private enum Metrics {
+        static let gutterWidth: CGFloat = 94
+        static let changeStripeWidth: CGFloat = 3
+        static let prefixX: CGFloat = 100
+        static let prefixWidth: CGFloat = 18
+        static let contentX: CGFloat = 126
+        static let trailingPadding: CGFloat = 24
+    }
+}
+
+private extension RighterColor {
+    var nsColor: NSColor {
+        NSColor(
+            calibratedRed: CGFloat(red) / 255,
+            green: CGFloat(green) / 255,
+            blue: CGFloat(blue) / 255,
+            alpha: 1
+        )
     }
 }

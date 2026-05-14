@@ -55,7 +55,9 @@ let package = Package(
                 .linkedFramework("ApplicationServices"),
                 .linkedFramework("Carbon"),
                 .linkedFramework("UserNotifications"),
+                .linkedLibrary("git2"),
                 .linkedLibrary("c++"),
+                .unsafeFlags(["-L/opt/homebrew/opt/libgit2/lib"]),
             ]
         ),
         .executableTarget(
@@ -84,7 +86,11 @@ let package = Package(
         ),
         .target(
             name: "CormacGitDiff",
-            dependencies: ["CormacDesignSystem", "CormacVimBindings"],
+            dependencies: [
+                "CormacDesignSystem",
+                "CormacVimBindings",
+                .product(name: "RighterKit", package: "RighterKit"),
+            ],
             exclude: ["LICENSE.gitdiff"]
         ),
         .target(

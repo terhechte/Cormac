@@ -810,6 +810,10 @@
 					"$(inherited)",
 					"@executable_path/../Frameworks",
 				);
+				LIBRARY_SEARCH_PATHS = (
+					"$(inherited)",
+					"/opt/homebrew/opt/libgit2/lib",
+				);
 				MACOSX_DEPLOYMENT_TARGET = 14.0;
 				MARKETING_VERSION = 0.1.0;
 				OTHER_CODE_SIGN_FLAGS = (
@@ -820,6 +824,7 @@
 					"$(inherited)",
 					"$(SRCROOT)/Vendor/ghostty/macos/GhosttyKit.xcframework/macos-arm64/libghostty-fat.a",
 					"-lc++",
+					"-lgit2",
 				);
 				OTHER_SWIFT_FLAGS = (
 					"$(inherited)",
@@ -853,6 +858,10 @@
 					"$(inherited)",
 					"@executable_path/../Frameworks",
 				);
+				LIBRARY_SEARCH_PATHS = (
+					"$(inherited)",
+					"/opt/homebrew/opt/libgit2/lib",
+				);
 				MACOSX_DEPLOYMENT_TARGET = 14.0;
 				MARKETING_VERSION = 0.1.0;
 				OTHER_CODE_SIGN_FLAGS = (
@@ -863,6 +872,7 @@
 					"$(inherited)",
 					"$(SRCROOT)/Vendor/ghostty/macos/GhosttyKit.xcframework/macos-arm64/libghostty-fat.a",
 					"-lc++",
+					"-lgit2",
 				);
 				OTHER_SWIFT_FLAGS = (
 					"$(inherited)",
