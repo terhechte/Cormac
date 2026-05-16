@@ -805,3 +805,143 @@ private struct WorkspaceSearchResultRow: View {
         return relativeFormatter.localizedString(for: date, relativeTo: Date())
     }
 }
+
+struct FileSearchView: View {
+    @Bindable var model: FileSearchViewModel
+    @FocusState private var searchFocused: Bool
+
+    var body: some View {
+        VStack(spacing: 0) {
+            searchRow
+            Divider()
+            resultsList
+            footer
+        }
+        .background(Color.clear)
+        .task(id: model.sessionToken) {
+            searchFocused = true
+        }
+    }
+
+    private var searchRow: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "magnifyingglass")
+                .font(.system(size: 14, weight: .regular))
+                .foregroundStyle(.secondary)
+
+            TextField("Search files...", text: $model.query)
+                .textFieldStyle(.plain)
+                .font(.system(size: 15))
+                .focused($searchFocused)
+                .onSubmit { model.openSelected() }
+                .onChange(of: model.query) { _, _ in model.refresh() }
+                .onKeyPress(.upArrow) {
+                    model.moveSelection(by: -1)
+                    return .handled
+                }
+                .onKeyPress(.downArrow) {
+                    model.moveSelection(by: 1)
+                    return .handled
+                }
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 14)
+    }
+
+    private var resultsList: some View {
+        ScrollViewReader { proxy in
+            ScrollView(.vertical, showsIndicators: true) {
+                LazyVStack(spacing: 2) {
+                    ForEach(Array(model.results.enumerated()), id: \.element.id) { index, item in
+                        FileSearchResultRow(item: item, isSelected: index == model.selection)
+                            .id(index)
+                            .contentShape(Rectangle())
+                            .onTapGesture(count: 2) {
+                                model.selection = index
+                                model.openSelected()
+                            }
+                            .onTapGesture {
+                                model.selection = index
+                            }
+                    }
+                }
+                .padding(.vertical, 4)
+            }
+            .overlay {
+                if model.results.isEmpty {
+                    Text(model.statusText)
+                        .font(.system(size: 13))
+                        .foregroundStyle(Color(nsColor: .secondaryLabelColor))
+                        .multilineTextAlignment(.center)
+                        .padding(.horizontal, 24)
+                }
+            }
+            .onChange(of: model.selection) { _, new in
+                withAnimation(.linear(duration: 0.05)) {
+                    proxy.scrollTo(new, anchor: .center)
+                }
+            }
+        }
+    }
+
+    private var footer: some View {
+        HStack(spacing: 8) {
+            Text(model.rootPathText)
+                .lineLimit(1)
+                .truncationMode(.middle)
+            Spacer(minLength: 8)
+            if !model.statusText.isEmpty && !model.results.isEmpty {
+                Text(model.statusText)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+            }
+            Text("↵ open  ·  ⎋ close")
+                .lineLimit(1)
+        }
+        .font(.system(size: 11))
+        .foregroundStyle(Color(nsColor: .secondaryLabelColor))
+        .padding(.horizontal, 16)
+        .padding(.vertical, 8)
+    }
+}
+
+private struct FileSearchResultRow: View {
+    let item: FileSearchItem
+    let isSelected: Bool
+
+    var body: some View {
+        HStack(alignment: .center, spacing: 10) {
+            Image(systemName: "doc")
+                .font(.system(size: 13, weight: .regular))
+                .foregroundStyle(isSelected ? Color.white.opacity(0.9) : Color(nsColor: .secondaryLabelColor))
+                .frame(width: 18)
+
+            VStack(alignment: .leading, spacing: 2) {
+                Text(String.sanitizedForAppKit(item.name))
+                    .font(.system(size: 13))
+                    .foregroundStyle(isSelected ? Color.white : Color(nsColor: .labelColor))
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                Text(subtitle)
+                    .font(.system(size: 12))
+                    .foregroundStyle(isSelected ? Color.white.opacity(0.85) : Color(nsColor: .secondaryLabelColor))
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+            }
+
+            Spacer(minLength: 8)
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 6)
+        .frame(maxWidth: .infinity, minHeight: 40, alignment: .leading)
+        .background(
+            RoundedRectangle(cornerRadius: 6)
+                .fill(Color(nsColor: .selectedContentBackgroundColor).opacity(isSelected ? 0.85 : 0))
+                .padding(.horizontal, 8)
+        )
+    }
+
+    private var subtitle: String {
+        item.directory.isEmpty ? item.relativePath : item.directory
+    }
+}

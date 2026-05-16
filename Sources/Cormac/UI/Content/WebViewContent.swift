@@ -419,17 +419,57 @@ final class WebViewContent: NSObject, WorkspaceEntryContent, WKNavigationDelegat
     }
 
     static func resolveURL(from text: String) -> URL? {
-        if let url = URL(string: text), url.scheme != nil {
-            return url
+        let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return nil }
+
+        if let url = URL(string: text), let scheme = url.scheme {
+            let lowercasedScheme = scheme.lowercased()
+            if lowercasedScheme != "localhost" || text.contains("://") {
+                return url
+            }
         }
         if text.hasPrefix("/") || text.hasPrefix("~") {
             let expanded = (text as NSString).expandingTildeInPath
             return URL(fileURLWithPath: expanded)
         }
-        if text.contains(".") && !text.contains(" ") {
+        if Self.looksLikeLocalHost(text) {
+            return URL(string: "http://\(text)")
+        }
+        if Self.looksLikeHost(text) {
             return URL(string: "https://\(text)")
         }
-        return nil
+        return Self.searchURL(for: text)
+    }
+
+    private static func looksLikeHost(_ text: String) -> Bool {
+        guard !text.contains(where: { $0.isWhitespace }) else { return false }
+        if looksLikeLocalHost(text) { return true }
+        return text.contains(".")
+    }
+
+    private static func looksLikeLocalHost(_ text: String) -> Bool {
+        guard !text.contains(where: { $0.isWhitespace }) else { return false }
+        let lowercased = text.lowercased()
+        if lowercased == "localhost"
+            || lowercased.hasPrefix("localhost:")
+            || lowercased.hasPrefix("localhost/") {
+            return true
+        }
+        if lowercased.range(
+            of: #"^\d{1,3}(\.\d{1,3}){3}(:\d+)?(/.*)?$"#,
+            options: .regularExpression
+        ) != nil {
+            return true
+        }
+        return false
+    }
+
+    private static func searchURL(for query: String) -> URL? {
+        var components = URLComponents()
+        components.scheme = "https"
+        components.host = "duckduckgo.com"
+        components.queryItems = [URLQueryItem(name: "q", value: query)]
+        return components.url
     }
 
     // MARK: - Title observation

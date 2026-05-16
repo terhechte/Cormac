@@ -16,6 +16,11 @@ enum ImageZoomDirection {
     case reset
 }
 
+enum EditorLspAttachmentMode {
+    case createIfNeeded
+    case existingOnly
+}
+
 enum CardMenuAction: String {
     case copy
     case paste
@@ -420,6 +425,15 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NST
         web.scrollToMatch(query)
     }
 
+    func fileSearchRootURL() -> URL? {
+        guard let workspaceID = workspace?.id else { return nil }
+        return workspaceWorkingDirectory(for: workspaceID)
+    }
+
+    func openFileSearchResult(_ url: URL) {
+        _ = openEditorEntry(url: url, lspMode: .existingOnly)
+    }
+
     func handleBrowserControlRequest(_ request: CormacControlRequest) async -> CormacControlResponse {
         let command = request.command
             .trimmingCharacters(in: .whitespacesAndNewlines)
@@ -448,6 +462,86 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NST
         } catch {
             return .failure(error.localizedDescription)
         }
+    }
+
+    func handleEditorControlRequest(_ request: CormacControlRequest) async -> CormacControlResponse {
+        let command = request.command
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .lowercased()
+            .replacingOccurrences(of: "-", with: "_")
+
+        switch command {
+        case "open", "edit":
+            return openEditorCard(for: request)
+        default:
+            return .failure("Unsupported editor command: \(command).")
+        }
+    }
+
+    private func openEditorCard(for request: CormacControlRequest) -> CormacControlResponse {
+        if let workspaceID = workspaceID(for: request) {
+            activateWorkspace(workspaceID)
+        }
+
+        guard let rawPath = request.arguments["path"] ?? request.arguments["file"],
+              !rawPath.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            return .failure("cedit requires a file path.")
+        }
+
+        let url = editorURL(from: rawPath, cwd: request.cwd)
+        var isDirectory = ObjCBool(false)
+        if FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirectory), isDirectory.boolValue {
+            return .failure("cedit opens files, not folders: \(url.path)")
+        }
+
+        guard let entryID = openEditorEntry(url: url, lspMode: .existingOnly),
+              let workspaceID = workspace?.id else {
+            return .failure("Could not open \(url.path) in the editor.")
+        }
+
+        let paneID = store.workspace(with: workspaceID)?
+            .entry(with: entryID)?
+            .splitTree
+            .firstPaneID
+
+        if let paneID,
+           let editor = paneContentsByWorkspace[workspaceID]?[paneID] as? EditorContent,
+           let line = intArgument("line", "row", in: request.arguments) {
+            let column = intArgument("column", "col", in: request.arguments) ?? 1
+            editor.jumpTo(
+                row: UInt64(max(0, line - 1)),
+                column: UInt64(max(0, column - 1))
+            )
+        }
+
+        return .success(CormacBrowserToolResult(
+            message: "Opened editor",
+            workspaceID: workspaceID.uuidString,
+            entryID: entryID.uuidString,
+            paneID: paneID?.uuidString,
+            title: url.lastPathComponent.isEmpty ? url.path : url.lastPathComponent,
+            value: url.path
+        ))
+    }
+
+    private func editorURL(from rawPath: String, cwd: String?) -> URL {
+        let expanded = (rawPath as NSString).expandingTildeInPath
+        if expanded.hasPrefix("/") {
+            return URL(fileURLWithPath: expanded).standardizedFileURL
+        }
+
+        let baseURL: URL
+        if let cwd, !cwd.isEmpty {
+            baseURL = URL(
+                fileURLWithPath: (cwd as NSString).expandingTildeInPath,
+                isDirectory: true
+            )
+        } else if let workspaceID = workspace?.id {
+            baseURL = workspaceWorkingDirectory(for: workspaceID)
+        } else {
+            baseURL = URL(fileURLWithPath: FileManager.default.currentDirectoryPath, isDirectory: true)
+        }
+        return baseURL.appendingPathComponent(expanded).standardizedFileURL
     }
 
     /// Toggle "maximize card" mode (⌃Space): the active entry takes over
@@ -2180,7 +2274,11 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NST
     }
 
     @discardableResult
-    func insertNewEditorEntry(url: URL, position: InsertPosition = .afterActive) -> WorkspaceEntry.ID? {
+    func insertNewEditorEntry(
+        url: URL,
+        position: InsertPosition = .afterActive,
+        lspMode: EditorLspAttachmentMode = .createIfNeeded
+    ) -> WorkspaceEntry.ID? {
         guard let workspace else { return nil }
 
         let standardizedURL = url.standardizedFileURL
@@ -2195,7 +2293,12 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NST
 
         let content: EditorContent
         do {
-            content = try makeEditorContent(url: standardizedURL, workspaceID: workspaceID, entryID: newEntry.id)
+            content = try makeEditorContent(
+                url: standardizedURL,
+                workspaceID: workspaceID,
+                entryID: newEntry.id,
+                lspMode: lspMode
+            )
         } catch {
             presentEditorOpenError(error, url: standardizedURL)
             return nil
@@ -2240,6 +2343,21 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NST
         }
 
         return newEntry.id
+    }
+
+    @discardableResult
+    private func openEditorEntry(
+        url: URL,
+        position: InsertPosition = .afterActive,
+        lspMode: EditorLspAttachmentMode = .createIfNeeded
+    ) -> WorkspaceEntry.ID? {
+        guard let workspace else { return nil }
+        let standardizedURL = url.standardizedFileURL
+        if let existing = existingEditorContent(for: standardizedURL, in: workspace.id) {
+            activateEntry(existing.entryID, paneID: existing.paneID, in: workspace.id, scroll: true)
+            return existing.entryID
+        }
+        return insertNewEditorEntry(url: standardizedURL, position: position, lspMode: lspMode)
     }
 
     func insertNewGitDiffEntry(repositoryURL: URL, position: InsertPosition = .afterActive) {
@@ -2706,21 +2824,13 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NST
     }
 
     private func interceptShortcutOverviewModifier(_ event: NSEvent) -> Bool {
-        let modifiers = event.modifierFlags.intersection([.command, .control, .option, .shift])
-        let commandOnly = modifiers == [.command]
-
-        if commandOnly {
-            shortcutOverviewCommandHoldActive = true
-            scheduleShortcutOverviewHoldIfNeeded()
-        } else {
-            shortcutOverviewCommandHoldActive = false
-            shortcutOverviewHoldSuppressedUntilRelease = false
-            shortcutOverviewHoldWorkItem?.cancel()
-            shortcutOverviewHoldWorkItem = nil
-            if shortcutOverview.isPresentingHeld {
-                shortcutOverview.dismissIfHeld()
-                return true
-            }
+        shortcutOverviewCommandHoldActive = false
+        shortcutOverviewHoldSuppressedUntilRelease = false
+        shortcutOverviewHoldWorkItem?.cancel()
+        shortcutOverviewHoldWorkItem = nil
+        if shortcutOverview.isPresentingHeld {
+            shortcutOverview.dismissIfHeld()
+            return true
         }
         return false
     }
@@ -4155,7 +4265,8 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NST
     private func makeEditorContent(
         url: URL,
         workspaceID: Workspace.ID,
-        entryID: WorkspaceEntry.ID
+        entryID: WorkspaceEntry.ID,
+        lspMode: EditorLspAttachmentMode = .createIfNeeded
     ) throws -> EditorContent {
         let content = try EditorContent(url: url)
         content.onTitleChange = { [weak self] newTitle in
@@ -4171,9 +4282,9 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NST
             self?.openEditorLocation(location, in: workspaceID)
         }
         content.onFileURLChange = { [weak self] url in
-            self?.handleEditorDocumentURLChange(url, entryID: entryID, in: workspaceID)
+            self?.handleEditorDocumentURLChange(url, entryID: entryID, in: workspaceID, lspMode: lspMode)
         }
-        configureEditorLsp(content, workspaceID: workspaceID, documentURL: url)
+        configureEditorLsp(content, workspaceID: workspaceID, documentURL: url, mode: lspMode)
         return content
     }
 
@@ -4203,14 +4314,29 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NST
     private func configureEditorLsp(
         _ content: EditorContent,
         workspaceID: Workspace.ID,
-        documentURL: URL
+        documentURL: URL,
+        mode: EditorLspAttachmentMode = .createIfNeeded
     ) {
+        let rootURL = righterLspRootURL(for: workspaceID, documentURL: documentURL)
+        content.setWorkspaceRoot(rootURL)
+
+        if mode == .existingOnly {
+            guard let session = righterLspSessionsByWorkspace[workspaceID],
+                  session.rootURL == rootURL else {
+                return
+            }
+            do {
+                try content.attachLspSession(session)
+            } catch {
+                content.presentLspUnavailable(error)
+            }
+            return
+        }
+
         do {
             let session = try righterLspSession(for: workspaceID, documentURL: documentURL)
-            content.setWorkspaceRoot(session.rootURL)
             try content.attachLspSession(session)
         } catch {
-            content.setWorkspaceRoot(righterLspRootURL(for: workspaceID, documentURL: documentURL))
             content.presentLspUnavailable(error)
         }
     }
@@ -4411,7 +4537,12 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NST
         }
     }
 
-    private func handleEditorDocumentURLChange(_ url: URL, entryID: WorkspaceEntry.ID, in workspaceID: Workspace.ID) {
+    private func handleEditorDocumentURLChange(
+        _ url: URL,
+        entryID: WorkspaceEntry.ID,
+        in workspaceID: Workspace.ID,
+        lspMode: EditorLspAttachmentMode = .createIfNeeded
+    ) {
         let standardizedURL = url.standardizedFileURL
         store.update(workspaceID) { workspace in
             guard let index = workspace.entries.firstIndex(where: { $0.id == entryID }) else { return }
@@ -4430,7 +4561,7 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NST
             .splitTree
             .firstPaneID,
            let content = paneContentsByWorkspace[workspaceID]?[paneID] as? EditorContent {
-            configureEditorLsp(content, workspaceID: workspaceID, documentURL: standardizedURL)
+            configureEditorLsp(content, workspaceID: workspaceID, documentURL: standardizedURL, mode: lspMode)
         }
         updateWindowTitleForActiveEntry()
         if !minimapOverlay.isHidden {

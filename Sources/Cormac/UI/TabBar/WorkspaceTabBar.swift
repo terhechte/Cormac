@@ -22,6 +22,7 @@ final class WorkspaceTabBarView: NSView {
         didSet { applyTheme() }
     }
 
+    private let dragRegionView = WorkspaceToolbarDragRegionView()
     private let stackView = NSStackView()
     private let addButton = NSButton(title: "+", target: nil, action: nil)
     private var tabViews: [WorkspaceTabView] = []
@@ -45,6 +46,8 @@ final class WorkspaceTabBarView: NSView {
     }
 
     private func setupViews() {
+        dragRegionView.translatesAutoresizingMaskIntoConstraints = false
+
         stackView.orientation = .horizontal
         stackView.alignment = .centerY
         stackView.spacing = CormacDesign.Spacing.small
@@ -59,10 +62,16 @@ final class WorkspaceTabBarView: NSView {
         addButton.setAccessibilityLabel("New Workspace")
         addButton.translatesAutoresizingMaskIntoConstraints = false
 
+        addSubview(dragRegionView)
         addSubview(stackView)
         addSubview(addButton)
 
         NSLayoutConstraint.activate([
+            dragRegionView.leadingAnchor.constraint(equalTo: leadingAnchor),
+            dragRegionView.trailingAnchor.constraint(equalTo: trailingAnchor),
+            dragRegionView.topAnchor.constraint(equalTo: topAnchor),
+            dragRegionView.bottomAnchor.constraint(equalTo: bottomAnchor),
+
             stackView.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 10),
             stackView.topAnchor.constraint(equalTo: topAnchor, constant: 4),
             stackView.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -4),
@@ -133,7 +142,7 @@ final class WorkspaceTabBarView: NSView {
             }
         }
 
-        return nil
+        return dragRegionView
     }
 
     override func mouseDown(with event: NSEvent) {
@@ -236,6 +245,15 @@ final class WorkspaceTabBarView: NSView {
 
     @objc private func handleCreateWorkspace() {
         onCreateWorkspace?()
+    }
+}
+
+@MainActor
+private final class WorkspaceToolbarDragRegionView: NSView {
+    override var mouseDownCanMoveWindow: Bool { true }
+
+    override func mouseDown(with event: NSEvent) {
+        window?.performDrag(with: event)
     }
 }
 

@@ -15,6 +15,10 @@ struct CormacAgentHook {
             runControl(kind: "browser", args: args)
             return
         }
+        if URL(fileURLWithPath: CommandLine.arguments.first ?? "").lastPathComponent == "cedit" {
+            runControl(kind: "editor", args: args)
+            return
+        }
         if let installIndex = args.firstIndex(of: "--install") {
             let agent = args.indices.contains(installIndex + 1) ? args[installIndex + 1] : ""
             installHooks(for: agent)
@@ -35,6 +39,11 @@ struct CormacAgentHook {
     }
 
     private static func runControl(kind: String, args: [String]) {
+        if kind == "editor" {
+            runEditorControl(args: args)
+            return
+        }
+
         guard kind == "browser" else {
             printControlFailure("Unsupported Cormac control kind: \(kind)")
             exit(2)
@@ -58,7 +67,56 @@ struct CormacAgentHook {
             return
         }
 
-        var arguments = browserArguments(command: command, parsed: parsed)
+        sendControlRequest(
+            kind: "browser",
+            command: command,
+            arguments: browserArguments(command: command, parsed: parsed),
+            parsed: parsed,
+            timeout: timeout
+        )
+    }
+
+    private static func runEditorControl(args: [String]) {
+        guard let rawFirst = args.first else {
+            print(editorControlHelp)
+            return
+        }
+        if ["help", "--help", "-h"].contains(rawFirst) {
+            print(editorControlHelp)
+            return
+        }
+
+        let firstCommand = normalizedControlCommand(rawFirst)
+        let command: String
+        let controlArgs: [String]
+        if ["open", "edit"].contains(firstCommand) {
+            command = firstCommand
+            controlArgs = Array(args.dropFirst())
+        } else {
+            command = "open"
+            controlArgs = args
+        }
+
+        let parsed = parseControlArgs(controlArgs)
+        let timeout = parsed.options["timeout"].flatMap(Double.init) ?? 30
+        let arguments = editorArguments(command: command, parsed: parsed)
+        sendControlRequest(
+            kind: "editor",
+            command: command,
+            arguments: arguments,
+            parsed: parsed,
+            timeout: timeout
+        )
+    }
+
+    private static func sendControlRequest(
+        kind: String,
+        command: String,
+        arguments: [String: String],
+        parsed: ParsedControlArgs,
+        timeout: Double
+    ) {
+        var arguments = arguments
         for key in ["workspace-id", "workspace_id", "entry-id", "entry_id", "pane-id", "pane_id"] {
             if let value = parsed.options[key] {
                 arguments[key] = value
@@ -69,7 +127,7 @@ struct CormacAgentHook {
         let responseURL = controlResponseURL(for: eventID)
         let request = compactDictionary([
             "id": eventID,
-            "kind": "browser",
+            "kind": kind,
             "command": command,
             "arguments": arguments,
             "workspaceID": parsed.options["workspace-id"] ?? parsed.options["workspace_id"] ?? ProcessInfo.processInfo.environment["CORMAC_WORKSPACE_ID"],
@@ -255,6 +313,28 @@ struct CormacAgentHook {
         return out
     }
 
+    private static func editorArguments(command: String, parsed: ParsedControlArgs) -> [String: String] {
+        var out = parsed.options
+        switch command {
+        case "open", "edit":
+            var positionals = parsed.positionals
+            if out["line"] == nil,
+               let first = positionals.first,
+               first.hasPrefix("+"),
+               let line = Int(first.dropFirst()) {
+                out["line"] = String(line)
+                positionals.removeFirst()
+            }
+            if out["path"] == nil, let first = positionals.first {
+                out["path"] = first
+            }
+        default:
+            break
+        }
+        out.removeValue(forKey: "timeout")
+        return out
+    }
+
     private static func parseControlArgs(_ args: [String]) -> ParsedControlArgs {
         var parsed = ParsedControlArgs()
         var index = 0
@@ -305,6 +385,22 @@ struct CormacAgentHook {
           cormac-browser click 3
           cormac-browser input 5 "hello"
           cormac-browser evaluate "document.title"
+        """
+    }
+
+    private static var editorControlHelp: String {
+        """
+        cedit: open files in Cormac's internal editor.
+
+        Usage:
+          cedit <path>
+          cedit +<line> <path>
+          cedit open <path>
+
+        Options:
+          --line <n>       Move the editor cursor to line n
+          --column <n>     Move the editor cursor to column n
+          --timeout <sec>  Wait time for Cormac to respond
         """
     }
 

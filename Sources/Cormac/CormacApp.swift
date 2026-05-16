@@ -20,6 +20,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate
     private let shortcutManager = ShortcutManager()
     private let commandPalette = CommandPaletteController()
     private let workspaceSearch = WorkspaceSearchController()
+    private let fileSearch = FileSearchController()
     private let agentControlCenter = AgentControlCenterController()
     private let clipboardRing = ClipboardRingController()
     private let statePersistence: WorkspaceStatePersistence
@@ -81,13 +82,17 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate
     }
 
     private func handleControlRequest(_ request: CormacControlRequest) async -> CormacControlResponse {
-        guard request.kind == "browser" else {
-            return .failure("Unsupported Cormac control kind: \(request.kind).")
-        }
         guard let controller = controller(for: request) else {
             return .failure("No Cormac window is available.")
         }
-        return await controller.handleBrowserControlRequest(request)
+        switch request.kind {
+        case "browser":
+            return await controller.handleBrowserControlRequest(request)
+        case "editor":
+            return await controller.handleEditorControlRequest(request)
+        default:
+            return .failure("Unsupported Cormac control kind: \(request.kind).")
+        }
     }
 
     private func controller(for request: CormacControlRequest) -> WorkspaceWindowController? {
@@ -734,6 +739,17 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate
         )
     }
 
+    private func showFileSearch() {
+        guard let controller = activeController() else { return }
+        fileSearch.show(
+            rootURL: controller.fileSearchRootURL(),
+            in: controller.overlayHost,
+            onOpen: { [weak controller] url in
+                controller?.openFileSearchResult(url)
+            }
+        )
+    }
+
     private func performShortcut(_ command: ShortcutCommand) {
         switch command {
         case .newWorkspace:
@@ -804,6 +820,8 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate
             activeController()?.showShortcutOverview()
         case .toggleWorkspaceSearch:
             showWorkspaceSearch()
+        case .showFileSearch:
+            showFileSearch()
         case .toggleFileNavigatorSidebar:
             activeController()?.toggleFileNavigatorSidebar(nil)
         case .showFileNavigatorFiles:

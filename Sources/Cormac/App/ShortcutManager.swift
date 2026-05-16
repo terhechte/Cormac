@@ -65,6 +65,7 @@ enum ShortcutCommand: String, CaseIterable {
     case toggleCommandPalette
     case showShortcutOverview
     case toggleWorkspaceSearch
+    case showFileSearch
     case toggleFileNavigatorSidebar
     case showFileNavigatorFiles
     case showFileNavigatorInteractions
@@ -155,6 +156,8 @@ enum ShortcutCommand: String, CaseIterable {
             return "Shortcut Overview"
         case .toggleWorkspaceSearch:
             return "Search Workspace…"
+        case .showFileSearch:
+            return "File Search…"
         case .toggleFileNavigatorSidebar:
             return "Toggle File Navigator"
         case .showFileNavigatorFiles:
@@ -222,7 +225,7 @@ enum ShortcutCommand: String, CaseIterable {
              .splitPaneHorizontal,
              .closeActivePane:
             return .split
-        case .toggleQuickTerminal, .toggleCommandPalette, .showShortcutOverview, .toggleWorkspaceSearch, .toggleFileNavigatorSidebar, .showFileNavigatorFiles, .showFileNavigatorInteractions, .toggleWorkNotesSidebar, .composeTerminalCommand, .toggleMinimap, .toggleWorkspaceMinimap, .toggleMaximizeActiveEntry, .openAgentControlCenter, .openClipboardRing, .markScrollbackPosition, .nextScrollbackBookmark, .previousScrollbackBookmark, .zoomImageIn, .zoomImageOut, .zoomImageReset:
+        case .toggleQuickTerminal, .toggleCommandPalette, .showShortcutOverview, .toggleWorkspaceSearch, .showFileSearch, .toggleFileNavigatorSidebar, .showFileNavigatorFiles, .showFileNavigatorInteractions, .toggleWorkNotesSidebar, .composeTerminalCommand, .toggleMinimap, .toggleWorkspaceMinimap, .toggleMaximizeActiveEntry, .openAgentControlCenter, .openClipboardRing, .markScrollbackPosition, .nextScrollbackBookmark, .previousScrollbackBookmark, .zoomImageIn, .zoomImageOut, .zoomImageReset:
             return .view
         case .openSettings:
             return .app
@@ -270,22 +273,24 @@ enum ShortcutCommand: String, CaseIterable {
             return .init(menu: .view, order: 2, group: 0)
         case .toggleWorkspaceSearch:
             return .init(menu: .view, order: 3, group: 0)
-        case .toggleFileNavigatorSidebar:
+        case .showFileSearch:
             return .init(menu: .view, order: 4, group: 0)
-        case .showFileNavigatorFiles:
+        case .toggleFileNavigatorSidebar:
             return .init(menu: .view, order: 5, group: 0)
-        case .showFileNavigatorInteractions:
+        case .showFileNavigatorFiles:
             return .init(menu: .view, order: 6, group: 0)
-        case .toggleWorkNotesSidebar:
+        case .showFileNavigatorInteractions:
             return .init(menu: .view, order: 7, group: 0)
-        case .composeTerminalCommand:
+        case .toggleWorkNotesSidebar:
             return .init(menu: .view, order: 8, group: 0)
-        case .toggleMinimap:
+        case .composeTerminalCommand:
             return .init(menu: .view, order: 9, group: 0)
-        case .toggleWorkspaceMinimap:
+        case .toggleMinimap:
             return .init(menu: .view, order: 10, group: 0)
-        case .toggleMaximizeActiveEntry:
+        case .toggleWorkspaceMinimap:
             return .init(menu: .view, order: 11, group: 0)
+        case .toggleMaximizeActiveEntry:
+            return .init(menu: .view, order: 12, group: 0)
         case .openAgentControlCenter:
             return .init(menu: .view, order: 20, group: 1)
         case .openClipboardRing:
@@ -578,13 +583,13 @@ final class ShortcutManager {
             return ShortcutBinding(keyEquivalent: "w", modifiers: [.command])
         case .activateNextWorkspace:
             return ShortcutBinding(
-                keyEquivalent: String(NSEvent.SpecialKey.rightArrow.unicodeScalar),
-                modifiers: [.command, .option]
+                keyEquivalent: "]",
+                modifiers: [.command, .shift]
             )
         case .activatePreviousWorkspace:
             return ShortcutBinding(
-                keyEquivalent: String(NSEvent.SpecialKey.leftArrow.unicodeScalar),
-                modifiers: [.command, .option]
+                keyEquivalent: "[",
+                modifiers: [.command, .shift]
             )
         case .activateWorkspace1:
             return ShortcutBinding(keyEquivalent: "1", modifiers: [.command])
@@ -605,9 +610,9 @@ final class ShortcutManager {
         case .activateWorkspace9:
             return ShortcutBinding(keyEquivalent: "9", modifiers: [.command])
         case .focusNextEntry:
-            return ShortcutBinding(keyEquivalent: "\t", modifiers: [.control])
+            return ShortcutBinding(keyEquivalent: "]", modifiers: [.command])
         case .focusPreviousEntry:
-            return ShortcutBinding(keyEquivalent: "\t", modifiers: [.control, .shift])
+            return ShortcutBinding(keyEquivalent: "[", modifiers: [.command])
         case .moveActiveEntryRight:
             return ShortcutBinding(
                 keyEquivalent: String(NSEvent.SpecialKey.rightArrow.unicodeScalar),
@@ -646,6 +651,8 @@ final class ShortcutManager {
             return ShortcutBinding(keyEquivalent: "?", modifiers: [.command])
         case .toggleWorkspaceSearch:
             return ShortcutBinding(keyEquivalent: "f", modifiers: [.command])
+        case .showFileSearch:
+            return ShortcutBinding(keyEquivalent: "p", modifiers: [.command])
         case .toggleFileNavigatorSidebar:
             return ShortcutBinding(keyEquivalent: "0", modifiers: [.command, .shift])
         case .showFileNavigatorFiles:
