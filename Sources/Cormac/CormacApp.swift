@@ -35,6 +35,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate
     /// Navigate menu can hide the ones that point past the current
     /// workspace count when it's about to open.
     private var workspaceMenuItems: [NSMenuItem] = []
+    private var cardMenu: NSMenu?
 
     init(options: CormacLaunchOptions) {
         self.options = options
@@ -413,9 +414,17 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate
         editMenu.addItem(withTitle: "Copy", action: #selector(GhosttySurfaceView.copy(_:)), keyEquivalent: "c")
         editMenu.addItem(withTitle: "Paste", action: #selector(GhosttySurfaceView.paste(_:)), keyEquivalent: "v")
         // mainMenu order so far: [App, File, View, Navigate].
-        // Insert Edit at index 2 (between File and View) so the rendered
-        // bar reads App | File | Edit | View | Navigate.
+        // Insert Edit at index 2 (between File and View); Card is inserted
+        // below so the bar reads App | File | Edit | View | Card | Navigate.
         mainMenu.insertItem(editMenuItem, at: 2)
+
+        let cardMenuItem = NSMenuItem()
+        let cardMenu = NSMenu(title: "Card")
+        cardMenuItem.submenu = cardMenu
+        // After inserting Edit, index 4 places Card between View and Navigate.
+        mainMenu.insertItem(cardMenuItem, at: 4)
+        cardMenu.delegate = self
+        self.cardMenu = cardMenu
 
         navigateMenuRef?.delegate = self
     }
@@ -451,10 +460,100 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate
     /// `NSMenuItem`s registered so their `⌘1..⌘9` key equivalents stay
     /// bound (validation in `validateMenuItem` below grey-disables them).
     func menuNeedsUpdate(_ menu: NSMenu) {
+        if menu === cardMenu {
+            populateCardMenu(menu)
+            return
+        }
+
         let count = activeController()?.workspaceCount ?? 0
         for (index, item) in workspaceMenuItems.enumerated() {
             item.isHidden = index >= count
         }
+    }
+
+    private func populateCardMenu(_ menu: NSMenu) {
+        menu.removeAllItems()
+        let actions = activeController()?.cardMenuItems() ?? CardMenuActionItem.terminalActions(enabled: false)
+        var lastGroup: Int?
+
+        for action in actions {
+            if let lastGroup, lastGroup != action.group {
+                menu.addItem(.separator())
+            }
+
+            let binding = cardMenuShortcutBinding(for: action.action)
+            let item = NSMenuItem(
+                title: action.action.title,
+                action: #selector(handleCardMenuItem(_:)),
+                keyEquivalent: binding?.keyEquivalent ?? ""
+            )
+            item.target = self
+            item.keyEquivalentModifierMask = binding?.modifiers ?? []
+            item.representedObject = action
+            item.isEnabled = action.isEnabled
+            menu.addItem(item)
+            lastGroup = action.group
+        }
+
+        if menu.items.isEmpty {
+            let item = NSMenuItem(title: "No Card Actions", action: nil, keyEquivalent: "")
+            item.isEnabled = false
+            menu.addItem(item)
+        }
+    }
+
+    func menuDidClose(_ menu: NSMenu) {
+        guard menu === cardMenu else { return }
+        // The Card menu is active-card specific and can display content-scoped
+        // chords, so clear items after tracking to avoid stale key equivalents
+        // intercepting events after the active card changes.
+        menu.removeAllItems()
+    }
+
+    private func cardMenuShortcutBinding(for action: CardMenuAction) -> ShortcutBinding? {
+        let binding: ShortcutBinding?
+        switch action {
+        case .copy:
+            binding = ShortcutBinding(keyEquivalent: "c", modifiers: [.command])
+        case .paste:
+            binding = ShortcutBinding(keyEquivalent: "v", modifiers: [.command])
+        case .editorSave:
+            binding = ShortcutBinding(keyEquivalent: "s", modifiers: [.command])
+        case .terminalCommandComposer:
+            binding = shortcutManager.binding(for: .composeTerminalCommand)
+        case .markScrollbackPosition:
+            binding = shortcutManager.binding(for: .markScrollbackPosition)
+        case .previousScrollbackBookmark:
+            binding = shortcutManager.binding(for: .previousScrollbackBookmark)
+        case .nextScrollbackBookmark:
+            binding = shortcutManager.binding(for: .nextScrollbackBookmark)
+        case .imageZoomIn:
+            binding = shortcutManager.binding(for: .zoomImageIn)
+        case .imageZoomOut:
+            binding = shortcutManager.binding(for: .zoomImageOut)
+        case .imageActualSize:
+            binding = shortcutManager.binding(for: .zoomImageReset)
+        case .webBack,
+             .webForward,
+             .webReload,
+             .webFocusAddressBar,
+             .fileListGoUp,
+             .fileListOpenSelected,
+             .fileListCopySelectedPaths,
+             .fileListOpenTerminalHere,
+             .fileListReload,
+             .gitDiffRefresh,
+             .gitDiffCopyPromptSummary,
+             .gitDiffStageSelection,
+             .gitDiffStashSelection,
+             .gitDiffDiscardSelection,
+             .gitDiffCommentSelection,
+             .codingAgentFocusComposer:
+            binding = nil
+        }
+
+        guard let binding, !binding.isUnbound else { return nil }
+        return binding.menuBinding
     }
 
     private func installShortcutMonitor() {
@@ -465,6 +564,9 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate
             // the bridge.
             var consumed = false
             MainActor.assumeIsolated {
+                if event.modifierFlags.intersection([.command]).contains(.command) {
+                    self.activeController()?.cancelShortcutOverviewHold(suppressUntilRelease: true)
+                }
                 guard let command = self.shortcutManager.command(for: event) else { return }
                 // Some commands are scoped to a specific content type —
                 // e.g. image-zoom only applies when the active pane is an
@@ -501,6 +603,13 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate
         performShortcut(command)
     }
 
+    @objc private func handleCardMenuItem(_ sender: NSMenuItem) {
+        guard let action = sender.representedObject as? CardMenuActionItem else {
+            return
+        }
+        activeController()?.performCardMenuAction(action.action)
+    }
+
     /// Validates menu items registered against `ShortcutCommand`s.
     /// Two reasons we say "false" here:
     ///   1. `Go to Workspace N` items are always present so their `⌘N`
@@ -510,6 +619,10 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate
     ///      out — and the matching key equivalent should fall through —
     ///      when the active pane isn't of the right kind.
     func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
+        if let action = menuItem.representedObject as? CardMenuActionItem {
+            return action.isEnabled && activeController()?.canPerformCardMenuAction(action.action) == true
+        }
+
         guard let rawValue = menuItem.representedObject as? String,
               let command = ShortcutCommand(rawValue: rawValue) else {
             return true
@@ -687,6 +800,8 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate
             activeController()?.toggleQuickTerminal(nil)
         case .toggleCommandPalette:
             showCommandPalette()
+        case .showShortcutOverview:
+            activeController()?.showShortcutOverview()
         case .toggleWorkspaceSearch:
             showWorkspaceSearch()
         case .toggleFileNavigatorSidebar:

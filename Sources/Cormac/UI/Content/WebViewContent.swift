@@ -125,6 +125,8 @@ final class WebViewContent: NSObject, WorkspaceEntryContent, WKNavigationDelegat
     }
 
     var currentPageURL: URL? { currentURL }
+    var canGoBack: Bool { webView.canGoBack }
+    var canGoForward: Bool { webView.canGoForward }
 
     /// Scroll the first occurrence of `query` into view using WebKit's
     /// built-in find. Best-effort: if the query isn't on the page (or the
@@ -391,15 +393,15 @@ final class WebViewContent: NSObject, WorkspaceEntryContent, WKNavigationDelegat
 
     // MARK: - Navigation
 
-    @objc private func goBack() {
+    @objc func goBack() {
         if webView.canGoBack { webView.goBack() }
     }
 
-    @objc private func goForward() {
+    @objc func goForward() {
         if webView.canGoForward { webView.goForward() }
     }
 
-    @objc private func reload() {
+    @objc func reload() {
         webView.reload()
     }
 

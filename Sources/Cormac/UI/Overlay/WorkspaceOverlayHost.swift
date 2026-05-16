@@ -16,6 +16,8 @@ final class WorkspaceOverlayHost: NSView {
     private weak var presentedView: NSView?
     private var contentWidthConstraint: NSLayoutConstraint?
     private var contentHeightConstraint: NSLayoutConstraint?
+    private var contentTopConstraint: NSLayoutConstraint?
+    private var windowFillingConstraints: [NSLayoutConstraint] = []
 
     /// Called when the user dismisses (scrim click, Esc, ⌘W). Receiver
     /// should clear any owning state — the host will already have removed
@@ -38,6 +40,9 @@ final class WorkspaceOverlayHost: NSView {
         )
         addSubview(contentContainer)
 
+        let topConstraint = contentContainer.topAnchor.constraint(equalTo: topAnchor, constant: 80)
+        contentTopConstraint = topConstraint
+
         NSLayoutConstraint.activate([
             scrim.leadingAnchor.constraint(equalTo: leadingAnchor),
             scrim.trailingAnchor.constraint(equalTo: trailingAnchor),
@@ -45,7 +50,7 @@ final class WorkspaceOverlayHost: NSView {
             scrim.bottomAnchor.constraint(equalTo: bottomAnchor),
 
             contentContainer.centerXAnchor.constraint(equalTo: centerXAnchor),
-            contentContainer.topAnchor.constraint(equalTo: topAnchor, constant: 80),
+            topConstraint,
         ])
     }
 
@@ -61,9 +66,26 @@ final class WorkspaceOverlayHost: NSView {
 
     var isPresenting: Bool { presentedView != nil }
 
+    func isPresenting(_ view: NSView) -> Bool {
+        presentedView === view
+    }
+
     /// Embed `view` as the visible content card. `width`/`height` sized
     /// exactly — the caller knows the intrinsic dimensions of its layout.
     func present(_ view: NSView, width: CGFloat, height: CGFloat) {
+        configureFloatingLayout(width: width, height: height)
+        presentContentView(view)
+    }
+
+    /// Embed `view` as an inset panel that fills the available window
+    /// area. Used by modal surfaces whose value is in comparing many
+    /// items at once instead of focused text entry.
+    func presentWindowFilling(_ view: NSView, inset: CGFloat = 22) {
+        configureWindowFillingLayout(inset: inset)
+        presentContentView(view)
+    }
+
+    private func presentContentView(_ view: NSView) {
         if let current = presentedView, current !== view {
             current.removeFromSuperview()
         }
@@ -72,19 +94,6 @@ final class WorkspaceOverlayHost: NSView {
         view.translatesAutoresizingMaskIntoConstraints = false
         if view.superview !== contentContainer {
             contentContainer.addSubview(view)
-        }
-
-        if let widthConstraint = contentWidthConstraint {
-            widthConstraint.constant = width
-        } else {
-            contentWidthConstraint = contentContainer.widthAnchor.constraint(equalToConstant: width)
-            contentWidthConstraint?.isActive = true
-        }
-        if let heightConstraint = contentHeightConstraint {
-            heightConstraint.constant = height
-        } else {
-            contentHeightConstraint = contentContainer.heightAnchor.constraint(equalToConstant: height)
-            contentHeightConstraint?.isActive = true
         }
 
         NSLayoutConstraint.activate([
@@ -96,6 +105,41 @@ final class WorkspaceOverlayHost: NSView {
 
         presentedView = view
         window?.makeFirstResponder(view)
+    }
+
+    private func configureFloatingLayout(width: CGFloat, height: CGFloat) {
+        NSLayoutConstraint.deactivate(windowFillingConstraints)
+        windowFillingConstraints.removeAll(keepingCapacity: true)
+        contentTopConstraint?.constant = 80
+
+        if let widthConstraint = contentWidthConstraint {
+            widthConstraint.constant = width
+            widthConstraint.isActive = true
+        } else {
+            contentWidthConstraint = contentContainer.widthAnchor.constraint(equalToConstant: width)
+            contentWidthConstraint?.isActive = true
+        }
+        if let heightConstraint = contentHeightConstraint {
+            heightConstraint.constant = height
+            heightConstraint.isActive = true
+        } else {
+            contentHeightConstraint = contentContainer.heightAnchor.constraint(equalToConstant: height)
+            contentHeightConstraint?.isActive = true
+        }
+    }
+
+    private func configureWindowFillingLayout(inset: CGFloat) {
+        contentWidthConstraint?.isActive = false
+        contentHeightConstraint?.isActive = false
+        contentTopConstraint?.constant = inset
+
+        NSLayoutConstraint.deactivate(windowFillingConstraints)
+        windowFillingConstraints = [
+            contentContainer.leadingAnchor.constraint(equalTo: leadingAnchor, constant: inset),
+            contentContainer.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -inset),
+            contentContainer.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -inset),
+        ]
+        NSLayoutConstraint.activate(windowFillingConstraints)
     }
 
     func dismiss() {

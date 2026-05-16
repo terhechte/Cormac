@@ -63,6 +63,7 @@ enum ShortcutCommand: String, CaseIterable {
     case openCodingAgentEntry
     case toggleQuickTerminal
     case toggleCommandPalette
+    case showShortcutOverview
     case toggleWorkspaceSearch
     case toggleFileNavigatorSidebar
     case showFileNavigatorFiles
@@ -150,6 +151,8 @@ enum ShortcutCommand: String, CaseIterable {
             return "Toggle Quick Terminal"
         case .toggleCommandPalette:
             return "Command Palette"
+        case .showShortcutOverview:
+            return "Shortcut Overview"
         case .toggleWorkspaceSearch:
             return "Search Workspace…"
         case .toggleFileNavigatorSidebar:
@@ -219,7 +222,7 @@ enum ShortcutCommand: String, CaseIterable {
              .splitPaneHorizontal,
              .closeActivePane:
             return .split
-        case .toggleQuickTerminal, .toggleCommandPalette, .toggleWorkspaceSearch, .toggleFileNavigatorSidebar, .showFileNavigatorFiles, .showFileNavigatorInteractions, .toggleWorkNotesSidebar, .composeTerminalCommand, .toggleMinimap, .toggleWorkspaceMinimap, .toggleMaximizeActiveEntry, .openAgentControlCenter, .openClipboardRing, .markScrollbackPosition, .nextScrollbackBookmark, .previousScrollbackBookmark, .zoomImageIn, .zoomImageOut, .zoomImageReset:
+        case .toggleQuickTerminal, .toggleCommandPalette, .showShortcutOverview, .toggleWorkspaceSearch, .toggleFileNavigatorSidebar, .showFileNavigatorFiles, .showFileNavigatorInteractions, .toggleWorkNotesSidebar, .composeTerminalCommand, .toggleMinimap, .toggleWorkspaceMinimap, .toggleMaximizeActiveEntry, .openAgentControlCenter, .openClipboardRing, .markScrollbackPosition, .nextScrollbackBookmark, .previousScrollbackBookmark, .zoomImageIn, .zoomImageOut, .zoomImageReset:
             return .view
         case .openSettings:
             return .app
@@ -263,24 +266,26 @@ enum ShortcutCommand: String, CaseIterable {
             return .init(menu: .view, order: 0, group: 0)
         case .toggleCommandPalette:
             return .init(menu: .view, order: 1, group: 0)
-        case .toggleWorkspaceSearch:
+        case .showShortcutOverview:
             return .init(menu: .view, order: 2, group: 0)
-        case .toggleFileNavigatorSidebar:
+        case .toggleWorkspaceSearch:
             return .init(menu: .view, order: 3, group: 0)
-        case .showFileNavigatorFiles:
+        case .toggleFileNavigatorSidebar:
             return .init(menu: .view, order: 4, group: 0)
-        case .showFileNavigatorInteractions:
+        case .showFileNavigatorFiles:
             return .init(menu: .view, order: 5, group: 0)
-        case .toggleWorkNotesSidebar:
+        case .showFileNavigatorInteractions:
             return .init(menu: .view, order: 6, group: 0)
-        case .composeTerminalCommand:
+        case .toggleWorkNotesSidebar:
             return .init(menu: .view, order: 7, group: 0)
-        case .toggleMinimap:
+        case .composeTerminalCommand:
             return .init(menu: .view, order: 8, group: 0)
-        case .toggleWorkspaceMinimap:
+        case .toggleMinimap:
             return .init(menu: .view, order: 9, group: 0)
-        case .toggleMaximizeActiveEntry:
+        case .toggleWorkspaceMinimap:
             return .init(menu: .view, order: 10, group: 0)
+        case .toggleMaximizeActiveEntry:
+            return .init(menu: .view, order: 11, group: 0)
         case .openAgentControlCenter:
             return .init(menu: .view, order: 20, group: 1)
         case .openClipboardRing:
@@ -389,8 +394,31 @@ struct ShortcutBinding {
         // key-down would otherwise look like it triggers every unbound
         // command.
         guard !isUnbound else { return false }
-        return normalized(modifiers: event.modifierFlags) == normalized(modifiers: modifiers)
-            && normalized(keyEquivalent: event.charactersIgnoringModifiers ?? "") == normalized(keyEquivalent: keyEquivalent)
+        let eventModifiers = normalized(modifiers: event.modifierFlags)
+        let eventKeyIgnoringModifiers = normalized(keyEquivalent: event.charactersIgnoringModifiers ?? "")
+        if eventModifiers == normalized(modifiers: modifiers)
+            && eventKeyIgnoringModifiers == normalized(keyEquivalent: keyEquivalent) {
+            return true
+        }
+
+        if isCommandQuestionMarkBinding {
+            let eventCharacters = normalized(keyEquivalent: event.characters ?? "")
+            return eventModifiers == [.command, .shift]
+                && (eventKeyIgnoringModifiers == "/" || eventCharacters == "?")
+        }
+        return false
+    }
+
+    var menuBinding: ShortcutBinding {
+        isCommandShiftSlashBinding
+            ? ShortcutBinding(keyEquivalent: "?", modifiers: [.command])
+            : self
+    }
+
+    var displayBinding: ShortcutBinding {
+        isCommandShiftSlashBinding
+            ? ShortcutBinding(keyEquivalent: "?", modifiers: [.command])
+            : self
     }
 
     private func normalized(modifiers: NSEvent.ModifierFlags) -> NSEvent.ModifierFlags {
@@ -399,6 +427,25 @@ struct ShortcutBinding {
 
     private func normalized(keyEquivalent: String) -> String {
         keyEquivalent.lowercased()
+    }
+
+    private var isCommandQuestionMarkBinding: Bool {
+        normalized(modifiers: modifiers) == [.command]
+            && normalized(keyEquivalent: keyEquivalent) == "?"
+    }
+
+    private var isCommandShiftSlashBinding: Bool {
+        normalized(modifiers: modifiers) == [.command, .shift]
+            && normalized(keyEquivalent: keyEquivalent) == "/"
+    }
+
+    func matchesEquivalent(keyEquivalent candidateKeyEquivalent: String, modifiers candidateModifiers: NSEvent.ModifierFlags) -> Bool {
+        let candidate = ShortcutBinding(
+            keyEquivalent: candidateKeyEquivalent,
+            modifiers: candidateModifiers
+        )
+        return (isCommandQuestionMarkBinding && candidate.isCommandShiftSlashBinding)
+            || (isCommandShiftSlashBinding && candidate.isCommandQuestionMarkBinding)
     }
 }
 
@@ -451,6 +498,9 @@ final class ShortcutManager {
             if bm == normalizedModifiers && binding.keyEquivalent.lowercased() == normalizedKey {
                 return command
             }
+            if binding.matchesEquivalent(keyEquivalent: normalizedKey, modifiers: normalizedModifiers) {
+                return command
+            }
         }
         return nil
     }
@@ -493,13 +543,14 @@ final class ShortcutManager {
         // content type matches; settings UI still shows / edits the
         // binding.
         let installEquivalent = !binding.isUnbound && !command.isContentScoped
+        let menuBinding = binding.menuBinding
         let item = NSMenuItem(
             title: command.title,
             action: action,
-            keyEquivalent: installEquivalent ? binding.keyEquivalent : ""
+            keyEquivalent: installEquivalent ? menuBinding.keyEquivalent : ""
         )
         item.target = target
-        item.keyEquivalentModifierMask = installEquivalent ? binding.modifiers : []
+        item.keyEquivalentModifierMask = installEquivalent ? menuBinding.modifiers : []
         item.representedObject = command.rawValue
         return item
     }
@@ -591,6 +642,8 @@ final class ShortcutManager {
             return ShortcutBinding(keyEquivalent: "`", modifiers: [.command])
         case .toggleCommandPalette:
             return ShortcutBinding(keyEquivalent: "k", modifiers: [.command])
+        case .showShortcutOverview:
+            return ShortcutBinding(keyEquivalent: "?", modifiers: [.command])
         case .toggleWorkspaceSearch:
             return ShortcutBinding(keyEquivalent: "f", modifiers: [.command])
         case .toggleFileNavigatorSidebar:

@@ -69,6 +69,30 @@ public final class GitDiffView: NSView {
         }
     }
 
+    public var canActOnSelection: Bool {
+        selectedItem != nil
+    }
+
+    public func copyPromptSummary() {
+        copyPromptPressed(nil)
+    }
+
+    public func stageSelection() {
+        _ = stageSelectedItem()
+    }
+
+    public func stashSelection() {
+        _ = stashSelectedItem()
+    }
+
+    public func discardSelection() {
+        _ = deleteSelectedItem()
+    }
+
+    public func commentSelection() {
+        _ = commentSelectedItem()
+    }
+
     public override func mouseDown(with event: NSEvent) {
         delegate?.gitDiffViewDidRequestFocus(self)
         super.mouseDown(with: event)

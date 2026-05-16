@@ -497,6 +497,10 @@ final class EditorContent: NSObject, WorkspaceEntryContent {
         }
     }
 
+    func save() {
+        saveDocument()
+    }
+
     private func finishSavingDocument() {
         do {
             let effects = try editor.save()

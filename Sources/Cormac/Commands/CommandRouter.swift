@@ -122,6 +122,7 @@ final class CommandRouter {
     }
 
     static func formatKeybind(_ binding: ShortcutBinding) -> String {
+        let binding = binding.displayBinding
         var result = ""
         if binding.modifiers.contains(.control) { result += "⌃" }
         if binding.modifiers.contains(.option) { result += "⌥" }
@@ -137,6 +138,7 @@ final class CommandRouter {
             case NSEvent.SpecialKey.downArrow.unicodeScalar: result += "↓"
             case "\t": result += "⇥"
             case "\r", "\n": result += "⏎"
+            case " ": result += "Space"
             default: result += key.uppercased()
             }
         }

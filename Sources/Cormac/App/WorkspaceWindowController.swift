@@ -16,6 +16,83 @@ enum ImageZoomDirection {
     case reset
 }
 
+enum CardMenuAction: String {
+    case copy
+    case paste
+    case terminalCommandComposer
+    case markScrollbackPosition
+    case previousScrollbackBookmark
+    case nextScrollbackBookmark
+    case webBack
+    case webForward
+    case webReload
+    case webFocusAddressBar
+    case editorSave
+    case fileListGoUp
+    case fileListOpenSelected
+    case fileListCopySelectedPaths
+    case fileListOpenTerminalHere
+    case fileListReload
+    case gitDiffRefresh
+    case gitDiffCopyPromptSummary
+    case gitDiffStageSelection
+    case gitDiffStashSelection
+    case gitDiffDiscardSelection
+    case gitDiffCommentSelection
+    case imageZoomIn
+    case imageZoomOut
+    case imageActualSize
+    case codingAgentFocusComposer
+
+    var title: String {
+        switch self {
+        case .copy: return "Copy"
+        case .paste: return "Paste"
+        case .terminalCommandComposer: return "Command Composer..."
+        case .markScrollbackPosition: return "Mark Scrollback Position"
+        case .previousScrollbackBookmark: return "Previous Scrollback Bookmark"
+        case .nextScrollbackBookmark: return "Next Scrollback Bookmark"
+        case .webBack: return "Back"
+        case .webForward: return "Forward"
+        case .webReload: return "Reload"
+        case .webFocusAddressBar: return "Focus Address Bar"
+        case .editorSave: return "Save"
+        case .fileListGoUp: return "Go Up"
+        case .fileListOpenSelected: return "Open Selected Item"
+        case .fileListCopySelectedPaths: return "Copy Selected Paths"
+        case .fileListOpenTerminalHere: return "Terminal Here"
+        case .fileListReload: return "Refresh"
+        case .gitDiffRefresh: return "Refresh Diff"
+        case .gitDiffCopyPromptSummary: return "Copy Prompt Summary"
+        case .gitDiffStageSelection: return "Stage Selection"
+        case .gitDiffStashSelection: return "Stash Selection"
+        case .gitDiffDiscardSelection: return "Discard Selection"
+        case .gitDiffCommentSelection: return "Comment Selection"
+        case .imageZoomIn: return "Zoom In"
+        case .imageZoomOut: return "Zoom Out"
+        case .imageActualSize: return "Actual Size"
+        case .codingAgentFocusComposer: return "Focus Composer"
+        }
+    }
+}
+
+struct CardMenuActionItem {
+    let action: CardMenuAction
+    let group: Int
+    let isEnabled: Bool
+
+    static func terminalActions(enabled: Bool) -> [CardMenuActionItem] {
+        [
+            CardMenuActionItem(action: .copy, group: 0, isEnabled: enabled),
+            CardMenuActionItem(action: .paste, group: 0, isEnabled: enabled),
+            CardMenuActionItem(action: .terminalCommandComposer, group: 1, isEnabled: enabled),
+            CardMenuActionItem(action: .markScrollbackPosition, group: 2, isEnabled: enabled),
+            CardMenuActionItem(action: .previousScrollbackBookmark, group: 2, isEnabled: enabled),
+            CardMenuActionItem(action: .nextScrollbackBookmark, group: 2, isEnabled: enabled),
+        ]
+    }
+}
+
 private extension NSToolbar.Identifier {
     static let cormacWorkspaceToolbar = NSToolbar.Identifier("Cormac.WorkspaceToolbar")
 }
@@ -23,6 +100,8 @@ private extension NSToolbar.Identifier {
 private extension NSToolbarItem.Identifier {
     static let cormacFileNavigatorToggle = NSToolbarItem.Identifier("Cormac.FileNavigatorToggle")
     static let cormacWorkspaceTabs = NSToolbarItem.Identifier("Cormac.WorkspaceTabs")
+    static let cormacNewCard = NSToolbarItem.Identifier("Cormac.NewCard")
+    static let cormacShortcutOverview = NSToolbarItem.Identifier("Cormac.ShortcutOverview")
     static let cormacWorkNotesToggle = NSToolbarItem.Identifier("Cormac.WorkNotesToggle")
 }
 
@@ -42,6 +121,8 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NST
     private let fileNavigatorResizeHandle = CormacSidebarResizeHandle(edge: .right)
     private let workNotesResizeHandle = CormacSidebarResizeHandle(edge: .left)
     private let fileNavigatorToggleButton = NSButton()
+    private let newCardToolbarButton = NSButton()
+    private let shortcutOverviewToolbarButton = NSButton()
     private let workNotesToggleButton = NSButton()
     private var fileNavigatorWidthConstraint: NSLayoutConstraint?
     private var workNotesWidthConstraint: NSLayoutConstraint?
@@ -79,9 +160,13 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NST
     private var quickTerminalPanels: [Workspace.ID: QuickTerminalPanel] = [:]
     private var historyWindows: [WorkspaceEntry.ID: PaneHistoryWindowController] = [:]
     private let commandComposer = TerminalCommandComposerController()
+    private let shortcutOverview = ShortcutOverviewController()
     private let vimEngine = VimEngine()
     private var activeVimTargetID: ObjectIdentifier?
     private var visibleVimHelpEntryID: WorkspaceEntry.ID?
+    private var shortcutOverviewHoldWorkItem: DispatchWorkItem?
+    private var shortcutOverviewCommandHoldActive = false
+    private var shortcutOverviewHoldSuppressedUntilRelease = false
     private var preferencesObserverToken: NSObjectProtocol?
     private var acpClientsObserverToken: NSObjectProtocol?
     private var agentAttentionObserverToken: NSObjectProtocol?
@@ -135,6 +220,7 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NST
     private static let workspaceMinimapBottomOffset: CGFloat = 14
     private static let minimapRefreshInterval: TimeInterval = 0.333
     private static let minimapAutoHideDelay: TimeInterval = 0.4
+    private static let shortcutOverviewHoldDelay: TimeInterval = 0.55
     private static let defaultFileNavigatorSidebarWidth: CGFloat = 272
     private static let minimumFileNavigatorSidebarWidth: CGFloat = 190
     private static let maximumFileNavigatorSidebarWidth: CGFloat = 520
@@ -144,7 +230,7 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NST
     private static let statusBarHeight: CGFloat = 24
     private static let toolbarTabBarMinimumWidth: CGFloat = 280
     private static let toolbarTabBarMaximumWidth: CGFloat = 1_200
-    private static let toolbarSideChromeAllowance: CGFloat = 190
+    private static let toolbarSideChromeAllowance: CGFloat = 224
 
     init(runtime: GhosttyRuntime, store: WorkspaceStore) {
         self.runtime = runtime
@@ -172,6 +258,11 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NST
             accessibilityLabel: "Toggle File Navigator",
             action: #selector(toggleFileNavigatorSidebar(_:))
         )
+        configureNewCardToolbarButton()
+        configureShortcutOverviewToolbarButton()
+        shortcutOverview.onDismiss = { [weak self] in
+            self?.setToolbarShortcutOverviewButton(active: false)
+        }
         configureSidebarToggleButton(
             workNotesToggleButton,
             symbolName: "sidebar.right",
@@ -238,9 +329,6 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NST
         }
         tabBarView.onCreateWorkspace = { [weak self] in
             self?.newWorkspace(nil)
-        }
-        tabBarView.onCreateCardMenu = { [weak self] anchor in
-            self?.showNewCardMenu(anchor: anchor)
         }
         tabBarView.onEditWorkspace = { [weak self] workspaceID, anchor in
             self?.presentWorkspaceEditor(for: workspaceID, anchor: anchor)
@@ -690,6 +778,186 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NST
         let paneID = workspace.activePaneID.flatMap { entry.splitTree.contains($0) ? $0 : nil }
             ?? entry.splitTree.firstPaneID
         return paneContentsByWorkspace[workspace.id]?[paneID]
+    }
+
+    func cardMenuItems() -> [CardMenuActionItem] {
+        guard let content = activePaneContent() else {
+            return CardMenuActionItem.terminalActions(enabled: false)
+        }
+
+        switch content {
+        case is TerminalContent:
+            return CardMenuActionItem.terminalActions(enabled: true)
+        case let web as WebViewContent:
+            return [
+                CardMenuActionItem(action: .copy, group: 0, isEnabled: true),
+                CardMenuActionItem(action: .paste, group: 0, isEnabled: true),
+                CardMenuActionItem(action: .webBack, group: 1, isEnabled: web.canGoBack),
+                CardMenuActionItem(action: .webForward, group: 1, isEnabled: web.canGoForward),
+                CardMenuActionItem(action: .webReload, group: 1, isEnabled: true),
+                CardMenuActionItem(action: .webFocusAddressBar, group: 2, isEnabled: true),
+            ]
+        case is EditorContent:
+            return [
+                CardMenuActionItem(action: .editorSave, group: 0, isEnabled: true),
+                CardMenuActionItem(action: .paste, group: 0, isEnabled: true),
+            ]
+        case let fileList as FileListContent:
+            return [
+                CardMenuActionItem(action: .fileListGoUp, group: 0, isEnabled: fileList.canGoUp),
+                CardMenuActionItem(action: .fileListOpenSelected, group: 0, isEnabled: fileList.hasRows),
+                CardMenuActionItem(action: .fileListCopySelectedPaths, group: 0, isEnabled: fileList.hasSelection),
+                CardMenuActionItem(action: .fileListOpenTerminalHere, group: 1, isEnabled: true),
+                CardMenuActionItem(action: .fileListReload, group: 2, isEnabled: true),
+            ]
+        case let gitDiff as GitDiffContent:
+            return [
+                CardMenuActionItem(action: .gitDiffRefresh, group: 0, isEnabled: true),
+                CardMenuActionItem(action: .gitDiffCopyPromptSummary, group: 0, isEnabled: true),
+                CardMenuActionItem(action: .gitDiffStageSelection, group: 1, isEnabled: gitDiff.hasSelection),
+                CardMenuActionItem(action: .gitDiffStashSelection, group: 1, isEnabled: gitDiff.hasSelection),
+                CardMenuActionItem(action: .gitDiffDiscardSelection, group: 1, isEnabled: gitDiff.hasSelection),
+                CardMenuActionItem(action: .gitDiffCommentSelection, group: 1, isEnabled: gitDiff.hasSelection),
+            ]
+        case is ImageContent:
+            return [
+                CardMenuActionItem(action: .imageZoomIn, group: 0, isEnabled: true),
+                CardMenuActionItem(action: .imageZoomOut, group: 0, isEnabled: true),
+                CardMenuActionItem(action: .imageActualSize, group: 0, isEnabled: true),
+            ]
+        case is ACPAgentContent:
+            return [
+                CardMenuActionItem(action: .codingAgentFocusComposer, group: 0, isEnabled: true),
+            ]
+        default:
+            return []
+        }
+    }
+
+    func canPerformCardMenuAction(_ action: CardMenuAction) -> Bool {
+        guard !overlayHost.isPresenting else { return false }
+
+        switch action {
+        case .copy:
+            return activePaneContent() is TerminalContent || activePaneContent() is WebViewContent
+        case .paste:
+            return activePaneContent() is TerminalContent || activePaneContent() is WebViewContent || activePaneContent() is EditorContent
+        case .terminalCommandComposer, .markScrollbackPosition, .previousScrollbackBookmark, .nextScrollbackBookmark:
+            return activeTerminalContent() != nil
+        case .webBack:
+            return (activePaneContent() as? WebViewContent)?.canGoBack == true
+        case .webForward:
+            return (activePaneContent() as? WebViewContent)?.canGoForward == true
+        case .webReload, .webFocusAddressBar:
+            return activePaneContent() is WebViewContent
+        case .editorSave:
+            return activePaneContent() is EditorContent
+        case .fileListGoUp:
+            return (activePaneContent() as? FileListContent)?.canGoUp == true
+        case .fileListOpenSelected:
+            return (activePaneContent() as? FileListContent)?.hasRows == true
+        case .fileListCopySelectedPaths:
+            return (activePaneContent() as? FileListContent)?.hasSelection == true
+        case .fileListOpenTerminalHere, .fileListReload:
+            return activePaneContent() is FileListContent
+        case .gitDiffRefresh, .gitDiffCopyPromptSummary:
+            return activePaneContent() is GitDiffContent
+        case .gitDiffStageSelection, .gitDiffStashSelection, .gitDiffDiscardSelection, .gitDiffCommentSelection:
+            return (activePaneContent() as? GitDiffContent)?.hasSelection == true
+        case .imageZoomIn, .imageZoomOut, .imageActualSize:
+            return activePaneContent() is ImageContent
+        case .codingAgentFocusComposer:
+            return activePaneContent() is ACPAgentContent
+        }
+    }
+
+    func performCardMenuAction(_ action: CardMenuAction) {
+        guard canPerformCardMenuAction(action) else {
+            NSSound.beep()
+            return
+        }
+
+        switch action {
+        case .copy:
+            sendResponderAction("copy:")
+        case .paste:
+            sendResponderAction("paste:")
+        case .terminalCommandComposer:
+            showTerminalCommandComposer()
+        case .markScrollbackPosition:
+            markScrollbackPosition()
+        case .previousScrollbackBookmark:
+            stepScrollbackBookmark(by: -1)
+        case .nextScrollbackBookmark:
+            stepScrollbackBookmark(by: 1)
+        case .webBack:
+            (activePaneContent() as? WebViewContent)?.goBack()
+        case .webForward:
+            (activePaneContent() as? WebViewContent)?.goForward()
+        case .webReload:
+            (activePaneContent() as? WebViewContent)?.reload()
+        case .webFocusAddressBar:
+            (activePaneContent() as? WebViewContent)?.focusAddressBar()
+        case .editorSave:
+            (activePaneContent() as? EditorContent)?.save()
+        case .fileListGoUp:
+            (activePaneContent() as? FileListContent)?.goUp()
+        case .fileListOpenSelected:
+            (activePaneContent() as? FileListContent)?.openSelectedRow()
+        case .fileListCopySelectedPaths:
+            (activePaneContent() as? FileListContent)?.copySelectedPaths()
+        case .fileListOpenTerminalHere:
+            (activePaneContent() as? FileListContent)?.openTerminalHere()
+        case .fileListReload:
+            (activePaneContent() as? FileListContent)?.reload()
+        case .gitDiffRefresh:
+            (activePaneContent() as? GitDiffContent)?.reload()
+        case .gitDiffCopyPromptSummary:
+            (activePaneContent() as? GitDiffContent)?.copyPromptSummary()
+        case .gitDiffStageSelection:
+            (activePaneContent() as? GitDiffContent)?.stageSelection()
+        case .gitDiffStashSelection:
+            (activePaneContent() as? GitDiffContent)?.stashSelection()
+        case .gitDiffDiscardSelection:
+            (activePaneContent() as? GitDiffContent)?.discardSelection()
+        case .gitDiffCommentSelection:
+            (activePaneContent() as? GitDiffContent)?.commentSelection()
+        case .imageZoomIn:
+            zoomActiveImage(.zoomIn)
+        case .imageZoomOut:
+            zoomActiveImage(.zoomOut)
+        case .imageActualSize:
+            zoomActiveImage(.reset)
+        case .codingAgentFocusComposer:
+            activePaneContent()?.makeFirstResponder()
+        }
+    }
+
+    private func sendResponderAction(_ selectorName: String) {
+        activePaneContent()?.makeFirstResponder()
+        NSApp.sendAction(Selector(selectorName), to: nil, from: self)
+    }
+
+    func showShortcutOverview() {
+        cancelShortcutOverviewHold(suppressUntilRelease: false)
+        showShortcutOverview(presentation: .pinned)
+    }
+
+    func toggleShortcutOverview() {
+        cancelShortcutOverviewHold(suppressUntilRelease: false)
+        if shortcutOverview.isPresenting {
+            shortcutOverview.dismiss()
+            return
+        }
+        showShortcutOverview(presentation: .pinned)
+    }
+
+    func cancelShortcutOverviewHold(suppressUntilRelease: Bool) {
+        shortcutOverviewHoldWorkItem?.cancel()
+        shortcutOverviewHoldWorkItem = nil
+        if suppressUntilRelease {
+            shortcutOverviewHoldSuppressedUntilRelease = true
+        }
     }
 
     /// Forward an image-zoom command to the active pane if it's an
@@ -2408,14 +2676,26 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NST
         return false
     }
 
-    /// Called from `WorkspaceWindow.sendEvent` for every keyDown while the
-    /// window is up. Returns true when the event has been handled (dismiss
-    /// the overlay) so the window suppresses normal dispatch — covers
-    /// Escape. ⌘W leaks straight through to the main menu's
-    /// `Close Entry` item and bypasses `sendEvent`, so `validateMenuItem`
-    /// below handles that case by disabling the action while an overlay
-    /// is presented.
+    /// Called from `WorkspaceWindow.sendEvent` for key and modifier events.
+    /// Returns true when the event has been handled so the window suppresses
+    /// normal dispatch.
     private func interceptWindowKey(_ event: NSEvent) -> Bool {
+        if event.type == .flagsChanged {
+            return interceptShortcutOverviewModifier(event)
+        }
+        if event.type == .keyUp {
+            return false
+        }
+
+        guard event.type == .keyDown else { return false }
+        if shortcutOverview.isPresentingHeld {
+            shortcutOverview.dismissIfHeld()
+            return false
+        }
+        if event.modifierFlags.intersection([.command]).contains(.command) {
+            cancelShortcutOverviewHold(suppressUntilRelease: true)
+        }
+
         if commandComposer.interceptKeyDown(event) {
             return true
         }
@@ -2423,6 +2703,51 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NST
             return interceptOverlayKey(event)
         }
         return interceptVimKey(event)
+    }
+
+    private func interceptShortcutOverviewModifier(_ event: NSEvent) -> Bool {
+        let modifiers = event.modifierFlags.intersection([.command, .control, .option, .shift])
+        let commandOnly = modifiers == [.command]
+
+        if commandOnly {
+            shortcutOverviewCommandHoldActive = true
+            scheduleShortcutOverviewHoldIfNeeded()
+        } else {
+            shortcutOverviewCommandHoldActive = false
+            shortcutOverviewHoldSuppressedUntilRelease = false
+            shortcutOverviewHoldWorkItem?.cancel()
+            shortcutOverviewHoldWorkItem = nil
+            if shortcutOverview.isPresentingHeld {
+                shortcutOverview.dismissIfHeld()
+                return true
+            }
+        }
+        return false
+    }
+
+    private func scheduleShortcutOverviewHoldIfNeeded() {
+        guard !shortcutOverviewHoldSuppressedUntilRelease,
+              shortcutOverviewHoldWorkItem == nil,
+              !overlayHost.isPresenting else {
+            return
+        }
+        let work = DispatchWorkItem { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self,
+                      self.shortcutOverviewCommandHoldActive,
+                      !self.shortcutOverviewHoldSuppressedUntilRelease,
+                      !self.overlayHost.isPresenting else {
+                    return
+                }
+                self.shortcutOverviewHoldWorkItem = nil
+                self.showShortcutOverview(presentation: .held)
+            }
+        }
+        shortcutOverviewHoldWorkItem = work
+        DispatchQueue.main.asyncAfter(
+            deadline: .now() + Self.shortcutOverviewHoldDelay,
+            execute: work
+        )
     }
 
     private func interceptOverlayKey(_ event: NSEvent) -> Bool {
@@ -2473,7 +2798,7 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NST
         }
 
         if vimEngine.mode != .insert, key == .character("?") {
-            toggleVimShortcutHelp()
+            showShortcutOverview(presentation: .pinned)
             return true
         }
 
@@ -2602,10 +2927,178 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NST
         updateVimModeIndicators()
     }
 
+    private func toggleVimMode(for entryID: WorkspaceEntry.ID, in workspaceID: Workspace.ID) {
+        guard AppPreferences.shared.vimBindingsEnabled else { return }
+
+        activateEntry(entryID, paneID: nil, in: workspaceID, scroll: false)
+        guard let target = activeVimTarget() else {
+            updateVimModeIndicators()
+            return
+        }
+
+        _ = vimEngine.handle(.modeToggle, target: target)
+        updateVimModeIndicators()
+    }
+
+    private func showShortcutOverview(presentation: ShortcutOverviewPresentation) {
+        visibleVimHelpEntryID = nil
+        updateVimModeIndicators()
+        shortcutOverview.show(
+            snapshot: shortcutOverviewSnapshot(),
+            in: overlayHost,
+            presentation: presentation
+        )
+        setToolbarShortcutOverviewButton(active: true)
+    }
+
+    private func shortcutOverviewSnapshot() -> ShortcutOverviewSnapshot {
+        let activeContext = activeShortcutOverviewContext()
+        let activeTitle: String
+        let activeSubtitle: String?
+
+        if let activeContext {
+            let entryTitle = String.sanitizedForAppKit(activeContext.entry.title, maxScalars: 80)
+            activeTitle = "\(activeContext.entry.kind.shortcutOverviewTitle): \(entryTitle)"
+            activeSubtitle = activeContext.subtitle
+        } else {
+            activeTitle = "No Active Card"
+            activeSubtitle = nil
+        }
+
+        return ShortcutOverviewSnapshot(
+            title: "Shortcuts",
+            activeCardTitle: activeTitle,
+            activeCardSubtitle: activeSubtitle,
+            globalSections: shortcutOverviewGlobalSections(),
+            activeCardSections: shortcutOverviewActiveCardSections(context: activeContext)
+        )
+    }
+
+    private func activeShortcutOverviewContext() -> (entry: WorkspaceEntry, content: (any WorkspaceEntryContent)?, subtitle: String?)? {
+        guard let workspace else { return nil }
+        let entryID = workspace.activeEntryID ?? workspace.entries.first?.id
+        guard let entryID, let entry = workspace.entry(with: entryID) else { return nil }
+        let paneID = workspace.activePaneID.flatMap { entry.splitTree.contains($0) ? $0 : nil }
+            ?? entry.splitTree.firstPaneID
+        let content = paneContentsByWorkspace[workspace.id]?[paneID]
+
+        let subtitle: String?
+        if let content,
+           AppPreferences.shared.vimBindingsEnabled,
+           content is any VimCommandHandling,
+           !(content is TerminalContent) {
+            subtitle = "\(vimModeLabel(vimEngine.mode)) Mode"
+        } else {
+            subtitle = nil
+        }
+        return (entry, content, subtitle)
+    }
+
+    private func shortcutOverviewGlobalSections() -> [ShortcutOverviewSection] {
+        let manager = SharedShortcutManagerAccessor.shared
+        let sectionOrder: [ShortcutMenuSection] = [.file, .navigate, .split, .view, .app]
+
+        return sectionOrder.compactMap { section in
+            let rows = ShortcutCommand.allCases
+                .filter { $0.menuSection == section }
+                .filter { !$0.isContentScoped }
+                .filter { command in
+                    guard let requiredIndex = command.workspaceShortcutIndex else { return true }
+                    return requiredIndex < workspaceCount
+                }
+                .sorted { lhs, rhs in
+                    let lhsOrder = lhs.menuPlacement?.order ?? Int.max
+                    let rhsOrder = rhs.menuPlacement?.order ?? Int.max
+                    if lhsOrder != rhsOrder { return lhsOrder < rhsOrder }
+                    return lhs.title < rhs.title
+                }
+                .compactMap { shortcutOverviewRow(for: $0, using: manager) }
+            guard !rows.isEmpty else { return nil }
+            return ShortcutOverviewSection(title: section.shortcutOverviewTitle, rows: rows)
+        }
+    }
+
+    private func shortcutOverviewActiveCardSections(
+        context: (entry: WorkspaceEntry, content: (any WorkspaceEntryContent)?, subtitle: String?)?
+    ) -> [ShortcutOverviewSection] {
+        guard let context else {
+            return [ShortcutOverviewSection(title: "Active Card", rows: [])]
+        }
+
+        if let content = context.content,
+           AppPreferences.shared.vimBindingsEnabled,
+           content is any VimCommandHandling,
+           !(content is TerminalContent) {
+            let help = vimShortcutHelp(for: content)
+            return [
+                ShortcutOverviewSection(
+                    title: help.title,
+                    rows: help.rows.map { ShortcutOverviewRow(key: $0.0, action: $0.1) }
+                )
+            ]
+        }
+
+        return [
+            ShortcutOverviewSection(
+                title: "\(context.entry.kind.shortcutOverviewTitle) Shortcuts",
+                rows: appKitShortcutRows(for: context.content)
+            )
+        ]
+    }
+
+    private func appKitShortcutRows(for content: (any WorkspaceEntryContent)?) -> [ShortcutOverviewRow] {
+        guard let content else { return [] }
+        let manager = SharedShortcutManagerAccessor.shared
+        switch content {
+        case is TerminalContent:
+            return [
+                ShortcutOverviewRow(key: "⌘C", action: "Copy"),
+                ShortcutOverviewRow(key: "⌘V", action: "Paste"),
+            ]
+        case is WebViewContent:
+            return [
+                ShortcutOverviewRow(key: "⌘C", action: "Copy from page or field"),
+                ShortcutOverviewRow(key: "⌘V", action: "Paste into focused field"),
+            ]
+        case is EditorContent:
+            return [
+                ShortcutOverviewRow(key: "⌘S", action: "Save document"),
+                ShortcutOverviewRow(key: "⌘V", action: "Paste"),
+            ]
+        case is ImageContent:
+            return [
+                .zoomImageIn,
+                .zoomImageOut,
+                .zoomImageReset,
+            ].compactMap { shortcutOverviewRow(for: $0, using: manager) }
+        default:
+            return []
+        }
+    }
+
+    private func shortcutOverviewRow(
+        for command: ShortcutCommand,
+        using manager: ShortcutManager
+    ) -> ShortcutOverviewRow? {
+        let binding = manager.binding(for: command)
+        guard !binding.isUnbound else { return nil }
+        let key = CommandRouter.formatKeybind(binding)
+        guard !key.isEmpty else { return nil }
+        return ShortcutOverviewRow(key: key, action: command.title)
+    }
+
+    private func vimModeLabel(_ mode: VimMode) -> String {
+        switch mode {
+        case .insert: return "Insert"
+        case .normal: return "Normal"
+        case .visual: return "Visual"
+        }
+    }
+
     private func vimShortcutHelp(for content: (any WorkspaceEntryContent)?) -> (title: String, rows: [(String, String)]) {
         let common: [(String, String)] = [
             ("Ctrl+;", "Toggle Insert / Normal mode"),
-            ("?", "Toggle this shortcut layer"),
+            ("?", "Show shortcut overview"),
             ("i", "Return to Insert mode"),
             ("j / k", "Move or scroll down / up"),
             ("h / l", "Move or scroll left / right"),
@@ -2631,7 +3124,7 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NST
                 "Git Diff Vim Shortcuts",
                 [
                     ("Ctrl+;", "Toggle Insert / Normal mode"),
-                    ("?", "Toggle this shortcut layer"),
+                    ("?", "Show shortcut overview"),
                     ("j / k", "Move selected file, hunk, or line"),
                     ("h / l", "Scroll horizontally"),
                     ("gg / G", "Jump to first / last diff item"),
@@ -2736,6 +3229,8 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NST
         toolbarSizingConstraintsInstalled = true
 
         fileNavigatorToggleButton.translatesAutoresizingMaskIntoConstraints = false
+        newCardToolbarButton.translatesAutoresizingMaskIntoConstraints = false
+        shortcutOverviewToolbarButton.translatesAutoresizingMaskIntoConstraints = false
         workNotesToggleButton.translatesAutoresizingMaskIntoConstraints = false
         tabBarView.translatesAutoresizingMaskIntoConstraints = false
 
@@ -2748,6 +3243,10 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NST
         NSLayoutConstraint.activate([
             fileNavigatorToggleButton.widthAnchor.constraint(equalToConstant: buttonSize.width),
             fileNavigatorToggleButton.heightAnchor.constraint(equalToConstant: buttonSize.height),
+            newCardToolbarButton.widthAnchor.constraint(equalToConstant: buttonSize.width),
+            newCardToolbarButton.heightAnchor.constraint(equalToConstant: buttonSize.height),
+            shortcutOverviewToolbarButton.widthAnchor.constraint(equalToConstant: buttonSize.width),
+            shortcutOverviewToolbarButton.heightAnchor.constraint(equalToConstant: buttonSize.height),
             workNotesToggleButton.widthAnchor.constraint(equalToConstant: buttonSize.width),
             workNotesToggleButton.heightAnchor.constraint(equalToConstant: buttonSize.height),
             tabBarView.widthAnchor.constraint(greaterThanOrEqualToConstant: Self.toolbarTabBarMinimumWidth),
@@ -2769,6 +3268,8 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NST
         [
             .cormacFileNavigatorToggle,
             .cormacWorkspaceTabs,
+            .cormacNewCard,
+            .cormacShortcutOverview,
             .cormacWorkNotesToggle,
             .flexibleSpace,
             .space,
@@ -2780,6 +3281,8 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NST
             .cormacFileNavigatorToggle,
             .cormacWorkspaceTabs,
             .flexibleSpace,
+            .cormacNewCard,
+            .cormacShortcutOverview,
             .cormacWorkNotesToggle,
         ]
     }
@@ -2803,6 +3306,18 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NST
             item.view = tabBarView
             item.visibilityPriority = .high
             return item
+        case .cormacNewCard:
+            return makeToolbarButtonItem(
+                identifier: itemIdentifier,
+                label: "New Card",
+                button: newCardToolbarButton
+            )
+        case .cormacShortcutOverview:
+            return makeToolbarButtonItem(
+                identifier: itemIdentifier,
+                label: "Shortcut Overview",
+                button: shortcutOverviewToolbarButton
+            )
         case .cormacWorkNotesToggle:
             return makeToolbarButtonItem(
                 identifier: itemIdentifier,
@@ -2934,6 +3449,7 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NST
         rootContentView.layer?.backgroundColor = CormacDesign.Color.appBackground.cgColor
         workspaceViewport.layer?.backgroundColor = CormacDesign.Color.appBackground.cgColor
         setToolbarSidebarButton(fileNavigatorToggleButton, active: isFileNavigatorVisible)
+        newCardToolbarButton.contentTintColor = CormacDesign.Color.sidebarControlInactive
         setToolbarSidebarButton(workNotesToggleButton, active: isWorkNotesVisible)
         tabBarView.applyTheme()
         fileNavigatorSidebar.applyTheme()
@@ -3101,8 +3617,45 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NST
         )
     }
 
+    private func configureNewCardToolbarButton() {
+        newCardToolbarButton.applyCormacIconButtonStyle(
+            symbolName: "rectangle.portrait.badge.plus",
+            accessibilityLabel: "New Card",
+            target: self,
+            action: #selector(showNewCardMenuFromToolbar(_:)),
+            style: .toolbarToggle
+        )
+        newCardToolbarButton.isEnabled = store.activeWorkspace != nil
+    }
+
+    private func configureShortcutOverviewToolbarButton() {
+        shortcutOverviewToolbarButton.applyCormacIconButtonStyle(
+            symbolName: "questionmark.circle",
+            accessibilityLabel: "Shortcut Overview",
+            target: self,
+            action: #selector(toggleShortcutOverviewFromToolbar(_:)),
+            style: .toolbarToggle
+        )
+        setToolbarShortcutOverviewButton(active: false)
+    }
+
+    @objc private func showNewCardMenuFromToolbar(_ sender: Any?) {
+        guard let anchor = sender as? NSView else { return }
+        showNewCardMenu(anchor: anchor)
+    }
+
+    @objc private func toggleShortcutOverviewFromToolbar(_ sender: Any?) {
+        toggleShortcutOverview()
+    }
+
     private func setToolbarSidebarButton(_ button: NSButton, active: Bool) {
         button.contentTintColor = active
+            ? toolbarSidebarActiveTintColor()
+            : CormacDesign.Color.sidebarControlInactive
+    }
+
+    private func setToolbarShortcutOverviewButton(active: Bool) {
+        shortcutOverviewToolbarButton.contentTintColor = active
             ? toolbarSidebarActiveTintColor()
             : CormacDesign.Color.sidebarControlInactive
     }
@@ -4026,6 +4579,9 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NST
         container.onHistoryRequest = { [weak self] in
             self?.showHistory(for: entry.id, in: workspaceID)
         }
+        container.onVimModeToggleRequest = { [weak self] in
+            self?.toggleVimMode(for: entry.id, in: workspaceID)
+        }
         container.onCodingAgentPickerSelection = { [weak self] selection in
             switch selection {
             case .client(let clientID):
@@ -4585,6 +5141,7 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NST
             )
         }
         tabBarView.updateTabs(items)
+        newCardToolbarButton.isEnabled = store.activeWorkspace != nil
     }
 
     private func updateWindowTitleForActiveEntry() {
@@ -7357,6 +7914,32 @@ private enum NewCardKind: CaseIterable {
         case .fileList: return "folder"
         case .gitDiff: return "arrow.triangle.branch"
         case .codingAgent: return "sparkles"
+        }
+    }
+}
+
+private extension EntryKind {
+    var shortcutOverviewTitle: String {
+        switch self {
+        case .terminal: return "Terminal Card"
+        case .webView: return "Browser Card"
+        case .image: return "Image / PDF Card"
+        case .fileList: return "File List Card"
+        case .editor: return "Editor Card"
+        case .gitDiff: return "Git Diff Card"
+        case .codingAgent: return "Coding Agent Card"
+        }
+    }
+}
+
+private extension ShortcutMenuSection {
+    var shortcutOverviewTitle: String {
+        switch self {
+        case .app: return "App"
+        case .file: return "File"
+        case .navigate: return "Navigation"
+        case .split: return "Splits"
+        case .view: return "View"
         }
     }
 }

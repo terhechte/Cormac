@@ -51,6 +51,9 @@ final class EntryContainerView: NSView, NSGestureRecognizerDelegate {
     var onHistoryRequest: (() -> Void)? {
         didSet { headerModel.onHistory = onHistoryRequest }
     }
+    var onVimModeToggleRequest: (() -> Void)? {
+        didSet { headerModel.onVimModeToggle = onVimModeToggleRequest }
+    }
     var onCodingAgentPickerSelection: ((CodingAgentPickerSelection) -> Void)? {
         didSet { headerModel.onCodingAgentSelection = onCodingAgentPickerSelection }
     }

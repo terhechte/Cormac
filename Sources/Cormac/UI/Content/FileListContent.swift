@@ -171,6 +171,18 @@ final class FileListContent: NSObject, WorkspaceEntryContent {
         }
     }
 
+    var canGoUp: Bool {
+        currentURL.deletingLastPathComponent().path != currentURL.path
+    }
+
+    var hasRows: Bool {
+        !rows.isEmpty
+    }
+
+    var hasSelection: Bool {
+        !tableView.selectedRowIndexes.isEmpty
+    }
+
     private func showContextMenu(row: Int, event: NSEvent) {
         guard rows.indices.contains(row) else { return }
         let point = tableView.convert(event.locationInWindow, from: nil)
@@ -212,14 +224,14 @@ final class FileListContent: NSObject, WorkspaceEntryContent {
         }
     }
 
-    @objc private func goUp() {
+    @objc func goUp() {
         let parent = currentURL.deletingLastPathComponent()
         guard parent.path != currentURL.path else { return }
         currentURL = parent
         reload()
     }
 
-    @objc private func openTerminalHere() {
+    @objc func openTerminalHere() {
         onOpenTerminalHere?(currentURL)
     }
 
@@ -229,7 +241,7 @@ final class FileListContent: NSObject, WorkspaceEntryContent {
         open(row: row)
     }
 
-    private func openSelectedRow() {
+    func openSelectedRow() {
         open(row: selectedRowOrDefault)
     }
 
@@ -279,7 +291,7 @@ final class FileListContent: NSObject, WorkspaceEntryContent {
         tableView.scrollRowToVisible(row)
     }
 
-    private func copySelectedPaths() {
+    func copySelectedPaths() {
         let selected = tableView.selectedRowIndexes
             .compactMap { rows.indices.contains($0) ? rows[$0].url.path : nil }
         guard !selected.isEmpty else { return }

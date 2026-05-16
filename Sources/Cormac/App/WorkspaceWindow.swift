@@ -2,16 +2,15 @@ import AppKit
 
 /// NSWindow subclass that notifies on first-responder changes so that the
 /// controller can keep `Workspace.activeEntryID` in sync when the user clicks
-/// into a pane. Also intercepts Escape and ⌘W while the overlay host is
-/// presenting, so those keys dismiss the overlay instead of reaching the
-/// underlying entry's close-entry menu item.
+/// into a pane. Also gives the controller a chance to handle window-level
+/// key and modifier events before they reach the normal responder path.
 @MainActor
 final class WorkspaceWindow: NSWindow {
     var firstResponderDidChange: ((NSResponder?) -> Void)?
 
-    /// Controller sets this so the window can route key events to the host
-    /// before they bubble up to the main menu. Returning nil from the
-    /// closure means "let the event flow normally."
+    /// Controller sets this so the window can route key and modifier events
+    /// to transient overlays before they bubble up to the main menu. Returning
+    /// false from the closure means "let the event flow normally."
     var overlayKeyInterceptor: ((NSEvent) -> Bool)?
 
     override func makeFirstResponder(_ responder: NSResponder?) -> Bool {
@@ -25,9 +24,17 @@ final class WorkspaceWindow: NSWindow {
     }
 
     override func sendEvent(_ event: NSEvent) {
-        if event.type == .keyDown, let interceptor = overlayKeyInterceptor, interceptor(event) {
+        if Self.interceptableEventTypes.contains(event.type),
+           let interceptor = overlayKeyInterceptor,
+           interceptor(event) {
             return
         }
         super.sendEvent(event)
     }
+
+    private static let interceptableEventTypes: Set<NSEvent.EventType> = [
+        .keyDown,
+        .keyUp,
+        .flagsChanged,
+    ]
 }

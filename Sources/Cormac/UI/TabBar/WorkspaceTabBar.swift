@@ -16,7 +16,6 @@ final class WorkspaceTabBarView: NSView {
     var onSelectWorkspace: ((Workspace.ID) -> Void)?
     var onCloseWorkspace: ((Workspace.ID) -> Void)?
     var onCreateWorkspace: (() -> Void)?
-    var onCreateCardMenu: ((NSView) -> Void)?
     var onEditWorkspace: ((Workspace.ID, NSView) -> Void)?
     var onReorderWorkspace: ((Workspace.ID, Int) -> Void)?
     var showsChromeBackground = true {
@@ -25,7 +24,6 @@ final class WorkspaceTabBarView: NSView {
 
     private let stackView = NSStackView()
     private let addButton = NSButton(title: "+", target: nil, action: nil)
-    private let newCardButton = NSButton(title: "", target: nil, action: nil)
     private var tabViews: [WorkspaceTabView] = []
     private var currentItems: [WorkspaceTabItem] = []
     private var pressedTabID: Workspace.ID?
@@ -61,24 +59,8 @@ final class WorkspaceTabBarView: NSView {
         addButton.setAccessibilityLabel("New Workspace")
         addButton.translatesAutoresizingMaskIntoConstraints = false
 
-        newCardButton.bezelStyle = .texturedRounded
-        newCardButton.image = NSImage(
-            systemSymbolName: "rectangle.portrait.badge.plus",
-            accessibilityDescription: "New Card"
-        )
-        newCardButton.imagePosition = .imageOnly
-        newCardButton.imageScaling = .scaleProportionallyDown
-        newCardButton.contentTintColor = .secondaryLabelColor
-        newCardButton.focusRingType = .none
-        newCardButton.target = self
-        newCardButton.action = #selector(handleCreateCard)
-        newCardButton.toolTip = "New Card"
-        newCardButton.setAccessibilityLabel("New Card")
-        newCardButton.translatesAutoresizingMaskIntoConstraints = false
-
         addSubview(stackView)
         addSubview(addButton)
-        addSubview(newCardButton)
 
         NSLayoutConstraint.activate([
             stackView.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 10),
@@ -86,21 +68,13 @@ final class WorkspaceTabBarView: NSView {
             stackView.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -4),
 
             addButton.leadingAnchor.constraint(equalTo: stackView.trailingAnchor, constant: CormacDesign.Spacing.medium),
+            addButton.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -10),
             addButton.centerYAnchor.constraint(equalTo: centerYAnchor),
-
-            newCardButton.leadingAnchor.constraint(greaterThanOrEqualTo: addButton.trailingAnchor, constant: CormacDesign.Spacing.medium),
-            newCardButton.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -10),
-            newCardButton.centerYAnchor.constraint(equalTo: centerYAnchor),
-            newCardButton.widthAnchor.constraint(equalToConstant: 28),
-            newCardButton.heightAnchor.constraint(equalToConstant: 24),
         ])
     }
 
     func updateTabs(_ items: [WorkspaceTabItem]) {
-        guard items != currentItems else {
-            newCardButton.isEnabled = !items.isEmpty
-            return
-        }
+        guard items != currentItems else { return }
         currentItems = items
 
         for arrangedSubview in stackView.arrangedSubviews {
@@ -130,8 +104,6 @@ final class WorkspaceTabBarView: NSView {
             stackView.addArrangedSubview(tabView)
             tabViews.append(tabView)
         }
-
-        newCardButton.isEnabled = !items.isEmpty
     }
 
     func applyTheme() {
@@ -140,7 +112,6 @@ final class WorkspaceTabBarView: NSView {
             : NSColor.clear.cgColor
         layer?.cornerRadius = showsChromeBackground ? CormacDesign.Radius.medium : 0
         stackView.spacing = CormacDesign.Spacing.small
-        newCardButton.contentTintColor = CormacDesign.Color.sidebarControlInactive
         tabViews.forEach { $0.applyTheme() }
     }
 
@@ -149,12 +120,9 @@ final class WorkspaceTabBarView: NSView {
     override func hitTest(_ point: NSPoint) -> NSView? {
         guard bounds.contains(point) else { return nil }
 
-        for button in [addButton, newCardButton] {
-            guard !button.isHidden, button.isEnabled else { continue }
-            let buttonPoint = button.convert(point, from: self)
-            if button.bounds.contains(buttonPoint) {
-                return button
-            }
+        if !addButton.isHidden, addButton.isEnabled {
+            let buttonPoint = addButton.convert(point, from: self)
+            if addButton.bounds.contains(buttonPoint) { return addButton }
         }
 
         for tab in tabViews.reversed() {
@@ -268,10 +236,6 @@ final class WorkspaceTabBarView: NSView {
 
     @objc private func handleCreateWorkspace() {
         onCreateWorkspace?()
-    }
-
-    @objc private func handleCreateCard() {
-        onCreateCardMenu?(newCardButton)
     }
 }
 

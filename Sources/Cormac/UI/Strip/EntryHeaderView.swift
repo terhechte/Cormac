@@ -23,6 +23,7 @@ final class EntryHeaderModel {
     @ObservationIgnored var onSplit: (() -> Void)?
     @ObservationIgnored var onClose: (() -> Void)?
     @ObservationIgnored var onHistory: (() -> Void)?
+    @ObservationIgnored var onVimModeToggle: (() -> Void)?
     @ObservationIgnored var onCodingAgentSelection: ((CodingAgentPickerSelection) -> Void)?
     @ObservationIgnored var onCodingAgentPastConversations: (() -> Void)?
 }
@@ -143,14 +144,21 @@ struct EntryHeaderView: View {
             ? .blue
             : Color(nsColor: CormacDesign.Color.vimModeAccent)
         let tooltip = model.vimMode == .normal
-            ? "Vim Normal mode is active for this card. Press Ctrl+; to return to Insert mode."
-            : "Vim Insert mode is active for this card. Press Ctrl+; to enter Normal mode."
-        return CormacCardHeaderBadge(
-            label: label,
-            color: color,
-            opacity: isHighlighted ? 1.0 : 0.78,
-            tooltip: tooltip
-        )
+            ? "Vim Normal mode is active for this card. Click or press Ctrl+; to return to Insert mode."
+            : "Vim Insert mode is active for this card. Click or press Ctrl+; to enter Normal mode."
+        return Button {
+            model.onVimModeToggle?()
+        } label: {
+            CormacCardHeaderBadge(
+                label: label,
+                color: color,
+                opacity: isHighlighted ? 1.0 : 0.78,
+                tooltip: tooltip
+            )
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help(tooltip)
     }
 
     private func headerSymbolButton(

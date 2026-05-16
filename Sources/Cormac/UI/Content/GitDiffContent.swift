@@ -29,6 +29,34 @@ final class GitDiffContent: NSObject, WorkspaceEntryContent, GitDiffViewDelegate
 
     func willClose() {}
 
+    var hasSelection: Bool {
+        diffView.canActOnSelection
+    }
+
+    func reload() {
+        diffView.reload()
+    }
+
+    func copyPromptSummary() {
+        diffView.copyPromptSummary()
+    }
+
+    func stageSelection() {
+        diffView.stageSelection()
+    }
+
+    func stashSelection() {
+        diffView.stashSelection()
+    }
+
+    func discardSelection() {
+        diffView.discardSelection()
+    }
+
+    func commentSelection() {
+        diffView.commentSelection()
+    }
+
     func gitDiffViewDidRequestFocus(_ view: GitDiffView) {
         onBecomeActive?()
     }
