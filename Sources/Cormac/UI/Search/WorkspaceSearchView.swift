@@ -3,6 +3,47 @@ import CormacDesignSystem
 import GridLinked
 import SwiftUI
 
+extension KeyPress {
+    var cormacEmacsSelectionDelta: Int? {
+        let relevantModifiers = modifiers.intersection([.command, .control, .option, .shift])
+        guard relevantModifiers == .control else { return nil }
+
+        switch String(key.character).lowercased() {
+        case "n":
+            return 1
+        case "p":
+            return -1
+        default:
+            break
+        }
+
+        switch characters.lowercased() {
+        case "n", "\u{0e}":
+            return 1
+        case "p", "\u{10}":
+            return -1
+        default:
+            return nil
+        }
+    }
+}
+
+extension NSEvent {
+    var cormacEmacsSelectionDelta: Int? {
+        let relevantModifiers = modifierFlags.intersection([.command, .control, .option, .shift])
+        guard relevantModifiers == .control else { return nil }
+
+        switch keyCode {
+        case 45: // N
+            return 1
+        case 35: // P
+            return -1
+        default:
+            return nil
+        }
+    }
+}
+
 // MARK: - View model
 
 /// Backing model for the SwiftUI search panel. Holds every piece of
@@ -592,6 +633,11 @@ struct WorkspaceSearchView: View {
     }
 
     private func handleKeyPress(_ press: KeyPress) -> KeyPress.Result {
+        if let delta = press.cormacEmacsSelectionDelta {
+            model.moveSelection(by: delta)
+            return .handled
+        }
+
         switch press.key {
         case .upArrow:
             model.moveSelection(by: -1)
@@ -814,7 +860,7 @@ struct FileSearchView: View {
         VStack(spacing: 0) {
             searchRow
             Divider()
-            resultsList
+            resultsArea
             footer
         }
         .background(Color.clear)
@@ -829,7 +875,7 @@ struct FileSearchView: View {
                 .font(.system(size: 14, weight: .regular))
                 .foregroundStyle(.secondary)
 
-            TextField("Search files...", text: $model.query)
+            TextField(model.mode.placeholder, text: $model.query)
                 .textFieldStyle(.plain)
                 .font(.system(size: 15))
                 .focused($searchFocused)
@@ -843,9 +889,39 @@ struct FileSearchView: View {
                     model.moveSelection(by: 1)
                     return .handled
                 }
+                .onKeyPress { press in
+                    guard let delta = press.cormacEmacsSelectionDelta else { return .ignored }
+                    model.moveSelection(by: delta)
+                    return .handled
+                }
+
+            Picker("", selection: Binding(
+                get: { model.mode },
+                set: { model.setMode($0) }
+            )) {
+                ForEach(FileSearchMode.allCases) { mode in
+                    Text(mode.title).tag(mode)
+                }
+            }
+            .pickerStyle(.segmented)
+            .frame(width: 230)
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 14)
+    }
+
+    @ViewBuilder
+    private var resultsArea: some View {
+        if model.mode == .contents {
+            HStack(spacing: 0) {
+                resultsList
+                    .frame(width: 360)
+                Divider()
+                FileSearchPreviewPane(item: model.selectedItem)
+            }
+        } else {
+            resultsList
+        }
     }
 
     private var resultsList: some View {
@@ -917,11 +993,19 @@ private struct FileSearchResultRow: View {
                 .frame(width: 18)
 
             VStack(alignment: .leading, spacing: 2) {
-                Text(String.sanitizedForAppKit(item.name))
-                    .font(.system(size: 13))
-                    .foregroundStyle(isSelected ? Color.white : Color(nsColor: .labelColor))
-                    .lineLimit(1)
-                    .truncationMode(.tail)
+                HStack(spacing: 6) {
+                    Text(String.sanitizedForAppKit(item.name))
+                        .font(.system(size: 13))
+                        .foregroundStyle(isSelected ? Color.white : Color(nsColor: .labelColor))
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                    if let lineNumberText = item.lineNumberText {
+                        Text(lineNumberText)
+                            .font(.system(size: 11, weight: .medium, design: .monospaced))
+                            .foregroundStyle(isSelected ? Color.white.opacity(0.78) : Color(nsColor: .secondaryLabelColor))
+                            .lineLimit(1)
+                    }
+                }
                 Text(subtitle)
                     .font(.system(size: 12))
                     .foregroundStyle(isSelected ? Color.white.opacity(0.85) : Color(nsColor: .secondaryLabelColor))
@@ -942,6 +1026,180 @@ private struct FileSearchResultRow: View {
     }
 
     private var subtitle: String {
-        item.directory.isEmpty ? item.relativePath : item.directory
+        if let previewText = item.previewText, !previewText.isEmpty {
+            return previewText
+        }
+        return item.directory.isEmpty ? item.relativePath : item.directory
+    }
+}
+
+private struct FileSearchPreviewPane: View {
+    let item: FileSearchItem?
+    @State private var preview = FileSearchFilePreview.empty
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if let item {
+                header(for: item)
+                Divider()
+                previewBody
+            } else {
+                Text("No content match selected.")
+                    .font(.system(size: 13))
+                    .foregroundStyle(Color(nsColor: .secondaryLabelColor))
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(Color(nsColor: .textBackgroundColor).opacity(0.18))
+        .task(id: item?.id) {
+            guard let item else {
+                preview = .empty
+                return
+            }
+            preview = .loading
+            let loadedPreview = await FileSearchFilePreview.load(for: item)
+            guard !Task.isCancelled else { return }
+            preview = loadedPreview
+        }
+    }
+
+    @ViewBuilder
+    private var previewBody: some View {
+        if preview.isLoading {
+            ProgressView()
+                .controlSize(.small)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else if let message = preview.message {
+            Text(message)
+                .font(.system(size: 13))
+                .foregroundStyle(Color(nsColor: .secondaryLabelColor))
+                .multilineTextAlignment(.center)
+                .padding(24)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else {
+            ScrollView(.vertical, showsIndicators: true) {
+                LazyVStack(alignment: .leading, spacing: 0) {
+                    ForEach(preview.lines) { line in
+                        FileSearchPreviewLineView(line: line)
+                    }
+                }
+                .padding(.vertical, 8)
+            }
+            .textSelection(.enabled)
+        }
+    }
+
+    private func header(for item: FileSearchItem) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(String.sanitizedForAppKit(item.relativePath))
+                .font(.system(size: 12, weight: .medium))
+                .foregroundStyle(Color(nsColor: .labelColor))
+                .lineLimit(1)
+                .truncationMode(.middle)
+            if let lineNumberText = item.lineNumberText {
+                let columnText = item.column.map { ", column \($0 + 1)" } ?? ""
+                Text("Line \(lineNumberText)\(columnText)")
+                    .font(.system(size: 11))
+                    .foregroundStyle(Color(nsColor: .secondaryLabelColor))
+            }
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+    }
+}
+
+private struct FileSearchPreviewLineView: View {
+    let line: FileSearchFilePreview.Line
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 10) {
+            Text("\(line.number)")
+                .font(.system(size: 11, design: .monospaced))
+                .foregroundStyle(Color(nsColor: .tertiaryLabelColor))
+                .frame(width: 44, alignment: .trailing)
+
+            Text(String.sanitizedForAppKit(line.text.isEmpty ? " " : line.text))
+                .font(.system(size: 12, design: .monospaced))
+                .foregroundStyle(Color(nsColor: .labelColor))
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 2)
+        .background(line.isMatch ? Color(nsColor: .selectedContentBackgroundColor).opacity(0.22) : Color.clear)
+    }
+}
+
+private struct FileSearchFilePreview: Sendable {
+    struct Line: Identifiable, Hashable, Sendable {
+        let number: Int
+        let text: String
+        let isMatch: Bool
+
+        var id: Int { number }
+    }
+
+    var lines: [Line]
+    var message: String?
+    var isLoading: Bool
+
+    static let empty = FileSearchFilePreview(lines: [], message: nil, isLoading: false)
+    static let loading = FileSearchFilePreview(lines: [], message: nil, isLoading: true)
+
+    static func load(for item: FileSearchItem) async -> FileSearchFilePreview {
+        await Task.detached(priority: .utility) {
+            loadSynchronously(for: item)
+        }.value
+    }
+
+    private static func loadSynchronously(for item: FileSearchItem) -> FileSearchFilePreview {
+        do {
+            let data = try Data(contentsOf: item.url, options: [.mappedIfSafe])
+            let maxPreviewBytes = 2 * 1024 * 1024
+            let previewData = data.count > maxPreviewBytes ? data.prefix(maxPreviewBytes) : data[...]
+            guard let text = String(data: previewData, encoding: .utf8) else {
+                return fallbackPreview(for: item, message: "Preview unavailable for this file encoding.")
+            }
+
+            let fileLines = text.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline).map(String.init)
+            guard !fileLines.isEmpty else {
+                return FileSearchFilePreview(lines: [], message: "This file is empty.", isLoading: false)
+            }
+
+            let matchRow = item.row.flatMap(Int.init(exactly:))
+            let context = 8
+            let start: Int
+            let end: Int
+            if let matchRow, fileLines.indices.contains(matchRow) {
+                start = max(0, matchRow - context)
+                end = min(fileLines.count - 1, matchRow + context)
+            } else {
+                start = 0
+                end = min(fileLines.count - 1, 24)
+            }
+
+            let lines = (start...end).map { index in
+                Line(number: index + 1, text: fileLines[index], isMatch: index == matchRow)
+            }
+
+            if lines.isEmpty {
+                return fallbackPreview(for: item, message: nil)
+            }
+            return FileSearchFilePreview(lines: lines, message: nil, isLoading: false)
+        } catch {
+            return fallbackPreview(for: item, message: "Preview unavailable: \(error.localizedDescription)")
+        }
+    }
+
+    private static func fallbackPreview(for item: FileSearchItem, message: String?) -> FileSearchFilePreview {
+        if let previewText = item.previewText, !previewText.isEmpty {
+            let number = item.row.flatMap(Int.init(exactly:)).map { $0 + 1 } ?? 1
+            return FileSearchFilePreview(
+                lines: [Line(number: number, text: previewText, isMatch: true)],
+                message: nil,
+                isLoading: false
+            )
+        }
+        return FileSearchFilePreview(lines: [], message: message ?? "No preview available.", isLoading: false)
     }
 }

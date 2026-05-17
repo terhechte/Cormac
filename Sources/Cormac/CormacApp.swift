@@ -744,8 +744,8 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate
         fileSearch.show(
             rootURL: controller.fileSearchRootURL(),
             in: controller.overlayHost,
-            onOpen: { [weak controller] url in
-                controller?.openFileSearchResult(url)
+            onOpen: { [weak controller] request in
+                controller?.openFileSearchResult(request)
             }
         )
     }

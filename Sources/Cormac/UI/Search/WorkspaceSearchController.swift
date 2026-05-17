@@ -1,6 +1,7 @@
 import AppKit
 import CormacDesignSystem
 import GridLinked
+import RighterKit
 import SwiftUI
 
 /// Process-wide cache of parsed GridLinked sessions, keyed by workspace. The
@@ -426,44 +427,97 @@ final class WorkspaceSearchContentView: CormacOverlayPanelView {
     }
 }
 
+enum FileSearchMode: String, CaseIterable, Identifiable, Sendable {
+    case project
+    case files
+    case contents
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .project: return "Project"
+        case .files: return "Files"
+        case .contents: return "Contents"
+        }
+    }
+
+    var placeholder: String {
+        switch self {
+        case .project: return "Filter project files..."
+        case .files: return "Search files..."
+        case .contents: return "Search file contents..."
+        }
+    }
+}
+
+struct FileSearchOpenRequest: Sendable {
+    let url: URL
+    let row: UInt64?
+    let column: UInt64?
+}
+
 struct FileSearchItem: Identifiable, Hashable, Sendable {
     let id: String
     let url: URL
     let name: String
     let relativePath: String
     let directory: String
+    let row: UInt64?
+    let column: UInt64?
+    let previewText: String?
+    let matchedIndices: [UInt64]
+    let score: Int64?
+
+    var lineNumberText: String? {
+        row.map { String($0 + 1) }
+    }
 }
 
 @Observable
 @MainActor
 final class FileSearchViewModel {
     var query: String = ""
+    var mode: FileSearchMode = .files
     var results: [FileSearchItem] = []
     var selection: Int = 0
     var statusText: String = ""
     var rootPathText: String = ""
     var sessionToken: Int = 0
+    var selectedItem: FileSearchItem? {
+        guard results.indices.contains(selection) else { return nil }
+        return results[selection]
+    }
 
     @ObservationIgnored var onDismiss: (() -> Void)?
-    @ObservationIgnored var onOpen: ((URL) -> Void)?
-    @ObservationIgnored private var allItems: [FileSearchItem] = []
+    @ObservationIgnored var onOpen: ((FileSearchOpenRequest) -> Void)?
+    @ObservationIgnored private var rootURL: URL?
+    @ObservationIgnored private var backend: FileSearchRighterWorkspace?
+    @ObservationIgnored private var projectItems: [FileSearchItem] = []
     @ObservationIgnored private var loadTask: Task<Void, Never>?
+    @ObservationIgnored private var searchTask: Task<Void, Never>?
     @ObservationIgnored private var isLoading = false
-    @ObservationIgnored private var isTruncated = false
+    @ObservationIgnored private var generation = 0
 
-    private let maxVisibleResults = 80
+    private let maxVisibleResults: UInt64 = 120
 
-    func bind(rootURL: URL?, onOpen: @escaping (URL) -> Void) {
+    func bind(rootURL: URL?, onOpen: @escaping (FileSearchOpenRequest) -> Void) {
         loadTask?.cancel()
+        searchTask?.cancel()
+        generation &+= 1
+        let currentGeneration = generation
+
         self.onOpen = onOpen
         query = ""
+        mode = .files
         results = []
         selection = 0
-        allItems = []
-        isTruncated = false
+        projectItems = []
+        backend = nil
+        self.rootURL = rootURL?.standardizedFileURL
         sessionToken &+= 1
 
-        guard let rootURL = rootURL?.standardizedFileURL else {
+        guard let rootURL = self.rootURL else {
             rootPathText = ""
             statusText = "Open a folder or focus a file-backed card first."
             isLoading = false
@@ -475,50 +529,75 @@ final class FileSearchViewModel {
         isLoading = true
 
         loadTask = Task { [weak self, rootURL] in
-            let scanResult = await Task.detached(priority: .utility) {
-                FileSearchScanner.scan(rootURL: rootURL)
+            let result = await Task.detached(priority: .utility) {
+                await FileSearchLoadResult.load(rootURL: rootURL)
             }.value
             guard !Task.isCancelled else { return }
-            self?.isLoading = false
-            self?.isTruncated = scanResult.isTruncated
-            self?.allItems = scanResult.items
-            self?.refresh()
+            guard let self, self.generation == currentGeneration else { return }
+            self.isLoading = false
+            self.backend = result.backend
+            self.projectItems = result.items
+            if let errorMessage = result.errorMessage {
+                self.statusText = errorMessage
+                self.results = []
+            } else {
+                self.refresh()
+            }
         }
     }
 
     func unbind() {
         loadTask?.cancel()
+        searchTask?.cancel()
         loadTask = nil
+        searchTask = nil
         onOpen = nil
-        allItems = []
+        backend = nil
+        rootURL = nil
+        projectItems = []
         results = []
         isLoading = false
-        isTruncated = false
+    }
+
+    func setMode(_ newMode: FileSearchMode) {
+        guard mode != newMode else { return }
+        mode = newMode
+        selection = 0
+        refresh()
     }
 
     func refresh() {
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        if trimmed.isEmpty {
-            results = Array(allItems.prefix(maxVisibleResults))
-        } else {
-            var scored: [(FileSearchItem, Int)] = []
-            scored.reserveCapacity(allItems.count)
-            for item in allItems {
-                let target = "\(item.relativePath) \(item.name)"
-                guard let score = FuzzyMatcher.score(query: trimmed, target: target) else { continue }
-                scored.append((item, score))
-            }
-            scored.sort { lhs, rhs in
-                if lhs.1 != rhs.1 { return lhs.1 > rhs.1 }
-                return lhs.0.relativePath.localizedStandardCompare(rhs.0.relativePath) == .orderedAscending
-            }
-            results = scored.prefix(maxVisibleResults).map(\.0)
+
+        guard !isLoading else {
+            statusText = "Loading files..."
+            return
         }
 
-        if selection >= results.count {
-            selection = max(0, results.count - 1)
+        searchTask?.cancel()
+        generation &+= 1
+        let currentGeneration = generation
+
+        switch mode {
+        case .project:
+            applyProjectFiles(query: trimmed)
+        case .files:
+            guard !trimmed.isEmpty else {
+                results = Array(projectItems.prefix(Int(maxVisibleResults)))
+                selection = 0
+                updateStatusText(query: trimmed)
+                return
+            }
+            runRighterSearch(query: trimmed, mode: mode, generation: currentGeneration)
+        case .contents:
+            guard !trimmed.isEmpty else {
+                results = []
+                selection = 0
+                statusText = "Type to search file contents."
+                return
+            }
+            runRighterSearch(query: trimmed, mode: mode, generation: currentGeneration)
         }
-        updateStatusText(query: trimmed)
     }
 
     func moveSelection(by delta: Int) {
@@ -528,22 +607,76 @@ final class FileSearchViewModel {
 
     func openSelected() {
         guard results.indices.contains(selection) else { return }
-        let url = results[selection].url
+        let item = results[selection]
         let dismiss = onDismiss
         let open = onOpen
         dismiss?()
-        open?(url)
+        open?(FileSearchOpenRequest(url: item.url, row: item.row, column: item.column))
+    }
+
+    private func applyProjectFiles(query: String) {
+        if query.isEmpty {
+            results = Array(projectItems.prefix(Int(maxVisibleResults)))
+        } else {
+            var scored: [(FileSearchItem, Int)] = []
+            scored.reserveCapacity(projectItems.count)
+            for item in projectItems {
+                let target = "\(item.relativePath) \(item.name)"
+                guard let score = FuzzyMatcher.score(query: query, target: target) else { continue }
+                scored.append((item, score))
+            }
+            scored.sort { lhs, rhs in
+                if lhs.1 != rhs.1 { return lhs.1 > rhs.1 }
+                return lhs.0.relativePath.localizedStandardCompare(rhs.0.relativePath) == .orderedAscending
+            }
+            results = scored.prefix(Int(maxVisibleResults)).map(\.0)
+        }
+        selection = min(selection, max(0, results.count - 1))
+        updateStatusText(query: query)
+    }
+
+    private func runRighterSearch(query: String, mode: FileSearchMode, generation: Int) {
+        guard let backend, let rootURL else {
+            statusText = "File search is not ready."
+            results = []
+            return
+        }
+
+        statusText = "Searching..."
+        let limit = maxVisibleResults
+        searchTask = Task { [weak self, backend, rootURL, query, mode, generation, limit] in
+            let outcome = await Task.detached(priority: .utility) {
+                await FileSearchOperationResult.search(
+                    backend: backend,
+                    rootURL: rootURL,
+                    query: query,
+                    mode: mode,
+                    limit: limit
+                )
+            }.value
+            guard !Task.isCancelled else { return }
+            guard let self, self.generation == generation else { return }
+            self.results = outcome.items
+            self.selection = min(self.selection, max(0, outcome.items.count - 1))
+            if let errorMessage = outcome.errorMessage {
+                self.statusText = errorMessage
+            } else {
+                self.updateStatusText(query: query)
+            }
+        }
     }
 
     private func updateStatusText(query: String) {
         if isLoading {
             statusText = "Loading files..."
-        } else if allItems.isEmpty {
+        } else if backend == nil {
+            statusText = "File search is not ready."
+        } else if projectItems.isEmpty {
             statusText = "No files found."
         } else if results.isEmpty {
-            statusText = "No files match \(query)."
-        } else if isTruncated {
-            statusText = "Showing matches from the first \(allItems.count) files."
+            statusText = mode == .contents
+                ? "No content matches \(query)."
+                : "No files match \(query)."
         } else {
             statusText = ""
         }
@@ -562,8 +695,8 @@ final class FileSearchViewModel {
 
 @MainActor
 final class FileSearchController: NSObject {
-    static let contentWidth: CGFloat = 680
-    static let contentHeight: CGFloat = 500
+    static let contentWidth: CGFloat = 920
+    static let contentHeight: CGFloat = 560
 
     private let viewModel = FileSearchViewModel()
     private let contentView: FileSearchContentView
@@ -578,7 +711,7 @@ final class FileSearchController: NSObject {
         viewModel.onDismiss = { [weak self] in self?.dismiss() }
     }
 
-    func show(rootURL: URL?, in host: WorkspaceOverlayHost?, onOpen: @escaping (URL) -> Void) {
+    func show(rootURL: URL?, in host: WorkspaceOverlayHost?, onOpen: @escaping (FileSearchOpenRequest) -> Void) {
         guard let host else { return }
         viewModel.bind(rootURL: rootURL, onOpen: onOpen)
 
@@ -638,92 +771,147 @@ final class FileSearchContentView: CormacOverlayPanelView {
     }
 }
 
-private struct FileSearchScanResult: Sendable {
-    let items: [FileSearchItem]
-    let isTruncated: Bool
+private actor FileSearchRighterWorkspace {
+    private let workspace: RighterLspWorkspace
+
+    init(rootURL: URL) throws {
+        workspace = try RighterLspWorkspace.open(rootPath: rootURL.standardizedFileURL.path)
+    }
+
+    func projectFiles() throws -> [String] {
+        try workspace.projectFiles()
+    }
+
+    func searchFiles(query: String, limit: UInt64) throws -> [RighterFileSearchResult] {
+        try workspace.searchFiles(query: query, limit: limit)
+    }
+
+    func searchFileContents(query: String, limit: UInt64) throws -> [RighterFileContentSearchResult] {
+        try workspace.searchFileContents(query: query, limit: limit)
+    }
 }
 
-private enum FileSearchScanner {
-    private static let maxFiles = 20_000
-    private static let skippedDirectoryNames: Set<String> = [
-        ".git",
-        ".build",
-        "DerivedData",
-        "node_modules",
-    ]
+private struct FileSearchLoadResult: Sendable {
+    let backend: FileSearchRighterWorkspace?
+    let items: [FileSearchItem]
+    let errorMessage: String?
 
-    static func scan(rootURL: URL) -> FileSearchScanResult {
-        let rootURL = rootURL.standardizedFileURL
-        let rootPath = rootURL.path
-        let keys: [URLResourceKey] = [.isDirectoryKey, .isRegularFileKey, .isPackageKey]
-
-        if let values = try? rootURL.resourceValues(forKeys: Set(keys)),
-           values.isRegularFile == true {
-            let item = FileSearchItem(
-                id: rootPath,
-                url: rootURL,
-                name: rootURL.lastPathComponent,
-                relativePath: rootURL.lastPathComponent,
-                directory: ""
+    static func load(rootURL: URL) async -> FileSearchLoadResult {
+        do {
+            let backend = try FileSearchRighterWorkspace(rootURL: rootURL)
+            let paths = try await backend.projectFiles()
+            let items = paths.enumerated().map { index, path in
+                FileSearchItem.make(path: path, rootURL: rootURL, idSuffix: "\(index)")
+            }
+            return FileSearchLoadResult(backend: backend, items: items, errorMessage: nil)
+        } catch {
+            return FileSearchLoadResult(
+                backend: nil,
+                items: [],
+                errorMessage: "File search unavailable: \(error.localizedDescription)"
             )
-            return FileSearchScanResult(items: [item], isTruncated: false)
         }
+    }
+}
 
-        guard let enumerator = FileManager.default.enumerator(
-            at: rootURL,
-            includingPropertiesForKeys: keys,
-            options: [.skipsHiddenFiles, .skipsPackageDescendants]
-        ) else {
-            return FileSearchScanResult(items: [], isTruncated: false)
-        }
+private struct FileSearchOperationResult: Sendable {
+    let items: [FileSearchItem]
+    let errorMessage: String?
 
-        var items: [FileSearchItem] = []
-        items.reserveCapacity(512)
-        var isTruncated = false
-
-        while let url = enumerator.nextObject() as? URL {
-            let name = url.lastPathComponent
-            let values = try? url.resourceValues(forKeys: Set(keys))
-            let isDirectory = (values?.isDirectory ?? false) && !(values?.isPackage ?? false)
-            if isDirectory {
-                if skippedDirectoryNames.contains(name) {
-                    enumerator.skipDescendants()
+    static func search(
+        backend: FileSearchRighterWorkspace,
+        rootURL: URL,
+        query: String,
+        mode: FileSearchMode,
+        limit: UInt64
+    ) async -> FileSearchOperationResult {
+        do {
+            switch mode {
+            case .project:
+                return FileSearchOperationResult(items: [], errorMessage: nil)
+            case .files:
+                let results = try await backend.searchFiles(query: query, limit: limit)
+                let items = results.enumerated().map { index, result in
+                    FileSearchItem.make(
+                        path: result.path,
+                        rootURL: rootURL,
+                        idSuffix: "\(index)",
+                        matchedIndices: result.matchedIndices,
+                        score: result.score
+                    )
                 }
-                continue
+                return FileSearchOperationResult(items: items, errorMessage: nil)
+            case .contents:
+                let results = try await backend.searchFileContents(query: query, limit: limit)
+                let items = results.enumerated().map { index, result in
+                    FileSearchItem.make(
+                        path: result.path,
+                        rootURL: rootURL,
+                        idSuffix: "\(index)",
+                        row: result.row,
+                        column: result.column,
+                        previewText: result.text,
+                        matchedIndices: result.matchedIndices,
+                        score: result.score
+                    )
+                }
+                return FileSearchOperationResult(items: items, errorMessage: nil)
             }
-            guard values?.isRegularFile ?? !isDirectory else { continue }
+        } catch {
+            return FileSearchOperationResult(
+                items: [],
+                errorMessage: "Search failed: \(error.localizedDescription)"
+            )
+        }
+    }
+}
 
-            let path = url.standardizedFileURL.path
-            let relativePath: String
-            if path.hasPrefix(rootPath + "/") {
-                relativePath = String(path.dropFirst(rootPath.count + 1))
-            } else {
-                relativePath = name
-            }
-            let directory: String
-            if let separator = relativePath.lastIndex(of: "/") {
-                directory = String(relativePath[..<separator])
-            } else {
-                directory = ""
-            }
-            items.append(FileSearchItem(
-                id: path,
-                url: url.standardizedFileURL,
-                name: name,
-                relativePath: relativePath,
-                directory: directory
-            ))
-
-            if items.count >= maxFiles {
-                isTruncated = true
-                break
-            }
+private extension FileSearchItem {
+    static func make(
+        path: String,
+        rootURL: URL,
+        idSuffix: String,
+        row: UInt64? = nil,
+        column: UInt64? = nil,
+        previewText: String? = nil,
+        matchedIndices: [UInt64] = [],
+        score: Int64? = nil
+    ) -> FileSearchItem {
+        let rootURL = rootURL.standardizedFileURL
+        let url: URL
+        let relativePath: String
+        if path.hasPrefix("/") {
+            url = URL(fileURLWithPath: path).standardizedFileURL
+            let rootPath = rootURL.path
+            relativePath = url.path.hasPrefix(rootPath + "/")
+                ? String(url.path.dropFirst(rootPath.count + 1))
+                : url.path
+        } else {
+            relativePath = path
+            url = rootURL.appendingPathComponent(path).standardizedFileURL
         }
 
-        items.sort {
-            $0.relativePath.localizedStandardCompare($1.relativePath) == .orderedAscending
+        let name = url.lastPathComponent.isEmpty ? relativePath : url.lastPathComponent
+        let directory: String
+        if let separator = relativePath.lastIndex(of: "/") {
+            directory = String(relativePath[..<separator])
+        } else {
+            directory = ""
         }
-        return FileSearchScanResult(items: items, isTruncated: isTruncated)
+
+        let id = row.map { "\(url.path):\($0):\(column ?? 0):\(idSuffix)" } ?? "\(url.path):\(idSuffix)"
+        return FileSearchItem(
+            id: id,
+            url: url,
+            name: name,
+            relativePath: relativePath,
+            directory: directory,
+            row: row,
+            column: column,
+            previewText: previewText,
+            matchedIndices: matchedIndices,
+            score: score
+        )
     }
 }
 

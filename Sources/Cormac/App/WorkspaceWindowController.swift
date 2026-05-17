@@ -430,8 +430,20 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NST
         return workspaceWorkingDirectory(for: workspaceID)
     }
 
-    func openFileSearchResult(_ url: URL) {
-        _ = openEditorEntry(url: url, lspMode: .existingOnly)
+    func openFileSearchResult(_ request: FileSearchOpenRequest) {
+        guard let entryID = openEditorEntry(url: request.url, lspMode: .existingOnly),
+              let workspaceID = workspace?.id,
+              let paneID = store.workspace(with: workspaceID)?
+                .entry(with: entryID)?
+                .splitTree
+                .firstPaneID,
+              let editor = paneContentsByWorkspace[workspaceID]?[paneID] as? EditorContent else {
+            return
+        }
+
+        if let row = request.row {
+            editor.jumpTo(row: row, column: request.column ?? 0)
+        }
     }
 
     func handleBrowserControlRequest(_ request: CormacControlRequest) async -> CormacControlResponse {

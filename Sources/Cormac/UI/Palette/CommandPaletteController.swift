@@ -147,6 +147,11 @@ private struct CommandPaletteRootView: View {
                     viewModel.moveSelection(by: 1)
                     return .handled
                 }
+                .onKeyPress { press in
+                    guard let delta = press.cormacEmacsSelectionDelta else { return .ignored }
+                    viewModel.moveSelection(by: delta)
+                    return .handled
+                }
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 14)

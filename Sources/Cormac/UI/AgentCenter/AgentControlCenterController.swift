@@ -368,6 +368,11 @@ private final class AgentControlCenterContentView: CormacOverlayPanelView {
     }
 
     override func keyDown(with event: NSEvent) {
+        if let delta = event.cormacEmacsSelectionDelta {
+            viewModel.moveSelection(by: delta)
+            return
+        }
+
         let key = event.charactersIgnoringModifiers ?? ""
         switch key {
         case String(NSEvent.SpecialKey.upArrow.unicodeScalar):
