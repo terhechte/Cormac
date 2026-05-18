@@ -127,6 +127,8 @@ public final class VimEngine {
             return dispatch(.page(.down, count: takeCount()), target: target, rawKeys: takeRawKeys())
         case .special(.enter):
             return dispatch(.activate, target: target, rawKeys: takeRawKeys())
+        case .character("/"):
+            return dispatch(.search, target: target, rawKeys: takeRawKeys())
         case .character("r"):
             return dispatch(.reload, target: target, rawKeys: takeRawKeys())
         case .character("o"):
@@ -148,14 +150,20 @@ public final class VimEngine {
         case .character("p"):
             return dispatch(.paste, target: target, rawKeys: takeRawKeys())
         case .special(.escape):
-            clearPending()
-            return VimKeyHandlingResult(
-                disposition: .ignored,
-                command: nil,
-                modeBefore: modeBefore,
-                modeAfter: mode,
-                pendingCount: nil
-            )
+            if mode == .visual, supports(.exitVisualMode, target: target) {
+                return exitVisualMode(target: target, modeBefore: modeBefore)
+            } else if supports(.cancel, target: target) {
+                return dispatch(.cancel, target: target, rawKeys: takeRawKeys())
+            } else {
+                clearPending()
+                return VimKeyHandlingResult(
+                    disposition: .ignored,
+                    command: nil,
+                    modeBefore: modeBefore,
+                    modeAfter: mode,
+                    pendingCount: nil
+                )
+            }
         default:
             clearPending()
             return VimKeyHandlingResult(
@@ -217,6 +225,32 @@ public final class VimEngine {
         return VimKeyHandlingResult(
             disposition: .handled,
             command: command,
+            modeBefore: modeBefore,
+            modeAfter: mode,
+            pendingCount: nil
+        )
+    }
+
+    private func exitVisualMode(target: any VimCommandHandling, modeBefore: VimMode) -> VimKeyHandlingResult {
+        let rawKeys = takeRawKeys()
+        let result = target.handleVimCommand(.exitVisualMode, context: VimCommandContext(mode: mode, count: 1, rawKeys: rawKeys))
+        guard result == .handled else {
+            clearPending()
+            return VimKeyHandlingResult(
+                disposition: .ignored,
+                command: .exitVisualMode,
+                modeBefore: modeBefore,
+                modeAfter: mode,
+                pendingCount: nil
+            )
+        }
+
+        mode = .normal
+        clearPending()
+        target.vimModeDidChange(to: mode)
+        return VimKeyHandlingResult(
+            disposition: .handled,
+            command: .exitVisualMode,
             modeBefore: modeBefore,
             modeAfter: mode,
             pendingCount: nil
@@ -355,6 +389,8 @@ private extension VimCommand {
              .history,
              .reload,
              .focusPrimaryInput,
+             .search,
+             .cancel,
              .stageSelection,
              .stashSelection,
              .commentSelection,
@@ -387,6 +423,10 @@ private extension VimCommand {
             return .reload
         case .focusPrimaryInput:
             return .primaryInput
+        case .search:
+            return .search
+        case .cancel:
+            return .cancellation
         case .stageSelection:
             return .staging
         case .stashSelection:

@@ -2882,6 +2882,10 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NST
     }
 
     private func interceptVimKey(_ event: NSEvent) -> Bool {
+        if let fieldEditor = window?.firstResponder as? NSTextView, fieldEditor.isFieldEditor {
+            return false
+        }
+
         if workNotesSidebar.containsResponder(window?.firstResponder) {
             activeVimTargetID = nil
             visibleVimHelpEntryID = nil
@@ -2948,6 +2952,16 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NST
         if relevantModifiers == [.control],
            event.charactersIgnoringModifiers == ";" || event.keyCode == 41 {
             return .modeToggle
+        }
+        if relevantModifiers == [.control] {
+            switch event.charactersIgnoringModifiers?.lowercased() {
+            case "d":
+                return .pageDown
+            case "u":
+                return .pageUp
+            default:
+                break
+            }
         }
         if relevantModifiers.contains(.command) || relevantModifiers.contains(.control) || relevantModifiers.contains(.option) {
             return nil
@@ -3248,15 +3262,19 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NST
                     ("Ctrl+;", "Toggle Insert / Normal mode"),
                     ("?", "Show shortcut overview"),
                     ("j / k", "Move selected file, hunk, or line"),
+                    ("/", "Filter files by name"),
+                    ("Enter", "Open selected file / focus diff"),
+                    ("Esc / Back", "Return to file list"),
+                    ("v", "Toggle diff line mode"),
                     ("h / l", "Scroll horizontally"),
                     ("gg / G", "Jump to first / last diff item"),
                     ("0 / $", "Scroll to left / right edge"),
-                    ("u / PageUp", "Move selection up by a page"),
-                    ("PageDown", "Move selection down by a page"),
+                    ("Ctrl+U / PageUp", "Jump up by a page"),
+                    ("Ctrl+D / PageDown", "Jump down by a page"),
                     ("s", "Stage selected file, hunk, or line"),
                     ("S", "Stash selected file, hunk, or line"),
                     ("x / d", "Discard selected file, hunk, or line"),
-                    ("c / Enter", "Comment selected file, hunk, or line"),
+                    ("c", "Comment selected file, hunk, or line"),
                     ("y", "Copy prompt summary"),
                     ("r", "Refresh diff"),
                     ("i", "Return to Insert mode"),

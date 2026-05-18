@@ -128,6 +128,35 @@ final class VimEngineTests: XCTestCase {
         )
     }
 
+    func testSearchAndCancelDispatchWhenCapabilitiesExist() {
+        var expected = CardState(cursor: 0, rowCount: 10)
+        expected.searchCount = 1
+        expected.cancelCount = 1
+
+        assertScenario(
+            before: CardState(cursor: 0, rowCount: 10),
+            keys: "<toggle>/<escape>",
+            capabilities: [.search, .cancellation],
+            expected: expected,
+            expectedMode: .normal,
+            expectedDispositions: [.handled, .handled, .handled]
+        )
+    }
+
+    func testEscapeExitsVisualModeBeforeDispatchingCancel() {
+        var expected = CardState(cursor: 0, rowCount: 10, selection: [0])
+        expected.cancelCount = 1
+
+        assertScenario(
+            before: CardState(cursor: 0, rowCount: 10),
+            keys: "<toggle>v<escape><escape>",
+            capabilities: [.visualSelection, .cancellation],
+            expected: expected,
+            expectedMode: .normal,
+            expectedDispositions: [.handled, .handled, .handled, .handled]
+        )
+    }
+
     func testExplicitInsertCommandRestoresPassThroughBehavior() {
         assertScenario(
             before: CardState(cursor: 0, rowCount: 10),
@@ -173,6 +202,11 @@ final class VimEngineTests: XCTestCase {
                 remaining.removeFirst("<enter>".count)
                 continue
             }
+            if remaining.hasPrefix("<escape>") {
+                keys.append(.escape)
+                remaining.removeFirst("<escape>".count)
+                continue
+            }
             keys.append(.character(remaining.removeFirst()))
         }
         return keys
@@ -187,6 +221,8 @@ private struct CardState: Equatable {
     var clipboard: [Int] = []
     var deleted: [Int] = []
     var pasteCount = 0
+    var searchCount = 0
+    var cancelCount = 0
 
     init(
         cursor: Int,
@@ -195,7 +231,9 @@ private struct CardState: Equatable {
         visualAnchor: Int? = nil,
         clipboard: [Int] = [],
         deleted: [Int] = [],
-        pasteCount: Int = 0
+        pasteCount: Int = 0,
+        searchCount: Int = 0,
+        cancelCount: Int = 0
     ) {
         self.cursor = cursor
         self.rowCount = rowCount
@@ -204,6 +242,8 @@ private struct CardState: Equatable {
         self.clipboard = clipboard
         self.deleted = deleted
         self.pasteCount = pasteCount
+        self.searchCount = searchCount
+        self.cancelCount = cancelCount
     }
 }
 
@@ -259,6 +299,12 @@ private final class RecordingCard: VimCommandHandling {
             return .handled
         case .paste:
             state.pasteCount += 1
+            return .handled
+        case .search:
+            state.searchCount += 1
+            return .handled
+        case .cancel:
+            state.cancelCount += 1
             return .handled
         case .activate:
             return .handled

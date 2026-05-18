@@ -24,6 +24,8 @@ public struct VimCapabilities: OptionSet, Sendable, Equatable {
     public static let staging = VimCapabilities(rawValue: 1 << 12)
     public static let stash = VimCapabilities(rawValue: 1 << 13)
     public static let commenting = VimCapabilities(rawValue: 1 << 14)
+    public static let search = VimCapabilities(rawValue: 1 << 15)
+    public static let cancellation = VimCapabilities(rawValue: 1 << 16)
 
     public static let navigation: VimCapabilities = [
         .verticalNavigation,
@@ -52,5 +54,7 @@ public struct VimCapabilities: OptionSet, Sendable, Equatable {
         .commenting,
         .clipboard,
         .reload,
+        .search,
+        .cancellation,
     ]
 }

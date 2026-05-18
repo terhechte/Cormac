@@ -31,6 +31,8 @@ public enum VimCommand: Sendable, Equatable {
     case history(HistoryDirection)
     case reload
     case focusPrimaryInput
+    case search
+    case cancel
     case stageSelection
     case stashSelection
     case commentSelection

@@ -134,8 +134,11 @@ Default host-level bindings:
   when the target advertises `.deletion`
 - Browser-style cards: `H` / `L` navigate history, `r` reloads, `o` focuses
   the primary input
-- Git diff cards: `s` stages, `S` stashes, `x` or `d` discards, `c` comments,
-  `y` copies the prompt summary, and `r` refreshes
+- Git diff cards: `/` filters files by name, `Enter` focuses the selected
+  file's diff, `v` toggles line mode inside the diff, `Escape` leaves line
+  mode before returning focus to the file list, `Ctrl+D` / `Ctrl+U` page
+  through the diff, `s` stages, `S` stashes, `x` or `d` discards, `c`
+  comments, `y` copies the prompt summary, and `r` refreshes
 
 Terminal cards should not opt into this engine.
 
