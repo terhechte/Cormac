@@ -27,19 +27,20 @@ enum ShortcutOverviewPresentation {
 
 @MainActor
 final class ShortcutOverviewController: NSObject {
-    private let contentView = ShortcutOverviewContentView(
+    private let overlayContentView = ShortcutOverviewContentView(
         frame: NSRect(x: 0, y: 0, width: 900, height: 600)
     )
     private weak var activeHost: WorkspaceOverlayHost?
+    private var detachedWindowController: ShortcutOverviewWindowController?
     private var presentation: ShortcutOverviewPresentation?
     var onDismiss: (@MainActor () -> Void)?
 
     var isPresenting: Bool {
-        activeHost?.isPresenting(contentView) == true
+        isPresentingOverlay || isPresentingDetached
     }
 
     var isPresentingHeld: Bool {
-        presentation == .held && isPresenting
+        presentation == .held && isPresentingOverlay
     }
 
     func show(
@@ -48,18 +49,32 @@ final class ShortcutOverviewController: NSObject {
         presentation: ShortcutOverviewPresentation
     ) {
         guard let host else { return }
-        contentView.update(snapshot: snapshot)
-        contentView.onDismiss = { [weak self] in self?.dismiss() }
+        dismissDetachedWindow()
+        overlayContentView.update(snapshot: snapshot)
+        overlayContentView.onDismiss = { [weak self] in self?.dismiss() }
 
         activeHost = host
         self.presentation = presentation
         host.onDismiss = { [weak self] in self?.handleHostDismiss() }
-        host.presentWindowFilling(contentView, inset: 22)
-        host.window?.makeFirstResponder(contentView)
+        host.presentWindowFilling(overlayContentView, inset: 22)
+        host.window?.makeFirstResponder(overlayContentView)
+    }
+
+    func showDetached(snapshot: ShortcutOverviewSnapshot, near referenceWindow: NSWindow?) {
+        activeHost?.dismiss()
+        let controller = detachedWindowController ?? ShortcutOverviewWindowController()
+        detachedWindowController = controller
+        controller.onClose = { [weak self, weak controller] in
+            guard let self, self.detachedWindowController === controller else { return }
+            self.detachedWindowController = nil
+            self.onDismiss?()
+        }
+        controller.show(snapshot: snapshot, near: referenceWindow)
     }
 
     func dismiss() {
         activeHost?.dismiss()
+        dismissDetachedWindow()
     }
 
     func dismissIfHeld() {
@@ -67,10 +82,94 @@ final class ShortcutOverviewController: NSObject {
         dismiss()
     }
 
+    private var isPresentingOverlay: Bool {
+        activeHost?.isPresenting(overlayContentView) == true
+    }
+
+    private var isPresentingDetached: Bool {
+        detachedWindowController?.isPresenting == true
+    }
+
+    private func dismissDetachedWindow() {
+        detachedWindowController?.close()
+    }
+
     private func handleHostDismiss() {
         activeHost = nil
         presentation = nil
         onDismiss?()
+    }
+}
+
+@MainActor
+private final class ShortcutOverviewWindowController: NSWindowController, NSWindowDelegate {
+    private let contentView = ShortcutOverviewContentView(
+        frame: NSRect(x: 0, y: 0, width: 900, height: 600)
+    )
+
+    var onClose: (@MainActor () -> Void)?
+
+    var isPresenting: Bool {
+        window?.isVisible == true
+    }
+
+    init() {
+        let contentRect = NSRect(x: 0, y: 0, width: 900, height: 600)
+        let panel = ShortcutOverviewPanel(
+            contentRect: contentRect,
+            styleMask: [.titled, .closable, .resizable, .utilityWindow],
+            backing: .buffered,
+            defer: false
+        )
+        panel.title = "Shortcuts"
+        panel.isFloatingPanel = true
+        panel.hidesOnDeactivate = false
+        panel.isReleasedWhenClosed = false
+        panel.minSize = NSSize(width: 640, height: 440)
+        panel.collectionBehavior = [.fullScreenAuxiliary]
+
+        super.init(window: panel)
+        panel.delegate = self
+        panel.contentView = contentView
+        contentView.onDismiss = { [weak self] in self?.close() }
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    func show(snapshot: ShortcutOverviewSnapshot, near referenceWindow: NSWindow?) {
+        contentView.update(snapshot: snapshot)
+        positionIfNeeded(near: referenceWindow)
+        showWindow(nil)
+        window?.makeKeyAndOrderFront(nil)
+        window?.makeFirstResponder(contentView)
+    }
+
+    func windowWillClose(_ notification: Notification) {
+        onClose?()
+    }
+
+    private func positionIfNeeded(near referenceWindow: NSWindow?) {
+        guard !isPresenting,
+              let referenceWindow,
+              let window else {
+            return
+        }
+        var frame = window.frame
+        let referenceFrame = referenceWindow.frame
+        frame.origin.x = referenceFrame.midX - frame.width / 2
+        frame.origin.y = referenceFrame.midY - frame.height / 2
+        window.setFrame(frame, display: false)
+    }
+}
+
+private final class ShortcutOverviewPanel: NSPanel {
+    override var canBecomeKey: Bool { true }
+    override var canBecomeMain: Bool { false }
+
+    override func cancelOperation(_ sender: Any?) {
+        close()
     }
 }
 

@@ -3,6 +3,13 @@ import Foundation
 import XCTest
 
 final class LocalAIModelTests: XCTestCase {
+    func testProviderCatalogIncludesAgentOption() {
+        XCTAssertEqual(
+            AIModelProvider.allCases.map(\.displayName),
+            ["Local SwiftLM", "Apple Foundation Models", "OpenAI-compatible API", "Agent"]
+        )
+    }
+
     func testSupportedModelCatalogMatchesSettingsOptions() {
         XCTAssertEqual(
             LocalAIModel.supported.map(\.displayName),
@@ -142,6 +149,51 @@ final class LocalAIModelTests: XCTestCase {
         XCTAssertNil(settings.resolvedConfiguration())
     }
 
+    func testAgentResolverFindsSupportedExecutableOnPath() throws {
+        let temp = try makeTemporaryDirectory()
+        let bin = temp.appendingPathComponent("bin", isDirectory: true)
+        try FileManager.default.createDirectory(at: bin, withIntermediateDirectories: true)
+        let codex = bin.appendingPathComponent("codex")
+        try createExecutable(at: codex)
+
+        let resolver = CommandLineAgentResolver(
+            environment: ["PATH": bin.path],
+            homeDirectory: temp,
+            includeCommonSearchPaths: false
+        )
+
+        let configuration = try XCTUnwrap(resolver.resolvedConfiguration())
+        XCTAssertEqual(configuration.client, .codex)
+        XCTAssertEqual(configuration.executableURL, codex)
+    }
+
+    func testAgentProviderUsesOneShotExecutableOutput() async throws {
+        let temp = try makeTemporaryDirectory()
+        let fakeCodex = temp.appendingPathComponent("codex")
+        try createExecutable(
+            at: fakeCodex,
+            body: """
+            cat >/dev/null
+            printf 'COMMAND: echo hello\\nEXPLANATION: Prints hello.\\n'
+            """
+        )
+        let configuration = CommandLineAgentConfiguration(
+            client: .codex,
+            executableURL: fakeCodex,
+            timeoutSeconds: 5
+        )
+
+        let suggestion = try await TerminalCommandSuggester().suggestCommand(
+            request: "print hello",
+            terminalContext: "",
+            workingDirectory: nil,
+            configuration: .agent(configuration)
+        )
+
+        XCTAssertEqual(suggestion.command, "echo hello")
+        XCTAssertEqual(suggestion.explanation, "Prints hello.")
+    }
+
     private func makeDefaults() -> UserDefaults {
         let suiteName = "CormacAITests.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suiteName)!
@@ -161,6 +213,15 @@ final class LocalAIModelTests: XCTestCase {
         try "{}".write(to: url.appendingPathComponent("config.json"), atomically: true, encoding: .utf8)
         try "{}".write(to: url.appendingPathComponent("tokenizer.json"), atomically: true, encoding: .utf8)
         try Data([0x01]).write(to: url.appendingPathComponent("model.safetensors"))
+    }
+
+    private func createExecutable(at url: URL) throws {
+        try createExecutable(at: url, body: "exit 0")
+    }
+
+    private func createExecutable(at url: URL, body: String) throws {
+        try "#!/bin/sh\n\(body)\n".write(to: url, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: url.path)
     }
 }
 

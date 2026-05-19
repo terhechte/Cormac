@@ -20,6 +20,7 @@ final class TerminalCommandComposerController: NSObject {
     private var heightConstraint: NSLayoutConstraint?
     private var modelConfiguration: AIModelConfiguration?
     private var terminalContext = ""
+    private var workingDirectory: URL?
     private var suggestion: TerminalCommandSuggestion?
     private var onAcceptCallback: ((String) -> Void)?
     private var task: Task<Void, Never>?
@@ -48,6 +49,7 @@ final class TerminalCommandComposerController: NSObject {
         task?.cancel()
         self.modelConfiguration = modelConfiguration
         self.terminalContext = terminalContext
+        workingDirectory = baseDirectory
         self.onAcceptCallback = onAccept
         promptTextView.pathCompletionBaseDirectory = baseDirectory
         suggestion = nil
@@ -70,6 +72,7 @@ final class TerminalCommandComposerController: NSObject {
         task = nil
         modelConfiguration = nil
         terminalContext = ""
+        workingDirectory = nil
         suggestion = nil
         onAcceptCallback = nil
         activeTargetView = nil
@@ -161,11 +164,12 @@ final class TerminalCommandComposerController: NSObject {
         model.explanationText = ""
         setMode(.generating)
 
-        task = Task { [weak self, suggester, modelConfiguration, terminalContext] in
+        task = Task { [weak self, suggester, modelConfiguration, terminalContext, workingDirectory] in
             do {
                 let suggestion = try await suggester.suggestCommand(
                     request: request,
                     terminalContext: terminalContext,
+                    workingDirectory: workingDirectory,
                     configuration: modelConfiguration
                 )
                 guard !Task.isCancelled else { return }

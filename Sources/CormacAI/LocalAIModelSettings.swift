@@ -186,6 +186,9 @@ public final class LocalAIModelSettings {
         case .openAICompatible:
             guard let configuration = openAICompatibleConfiguration else { return nil }
             return .openAICompatible(configuration)
+        case .agent:
+            guard let configuration = CommandLineAgentResolver().resolvedConfiguration() else { return nil }
+            return .agent(configuration)
         }
     }
 

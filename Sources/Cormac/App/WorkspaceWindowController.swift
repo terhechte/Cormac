@@ -266,7 +266,7 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NST
         configureNewCardToolbarButton()
         configureShortcutOverviewToolbarButton()
         shortcutOverview.onDismiss = { [weak self] in
-            self?.setToolbarShortcutOverviewButton(active: false)
+            self?.setToolbarShortcutOverviewButton(active: self?.shortcutOverview.isPresenting == true)
         }
         configureSidebarToggleButton(
             workNotesToggleButton,
@@ -1056,6 +1056,17 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NST
             return
         }
         showShortcutOverview(presentation: .pinned)
+    }
+
+    private func showDetachedShortcutOverview() {
+        cancelShortcutOverviewHold(suppressUntilRelease: false)
+        visibleVimHelpEntryID = nil
+        updateVimModeIndicators()
+        shortcutOverview.showDetached(
+            snapshot: shortcutOverviewSnapshot(),
+            near: window
+        )
+        setToolbarShortcutOverviewButton(active: true)
     }
 
     func cancelShortcutOverviewHold(suppressUntilRelease: Bool) {
@@ -3785,6 +3796,11 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NST
     }
 
     @objc private func toggleShortcutOverviewFromToolbar(_ sender: Any?) {
+        let modifiers = NSApp.currentEvent?.modifierFlags ?? NSEvent.modifierFlags
+        if modifiers.contains(.shift) {
+            showDetachedShortcutOverview()
+            return
+        }
         toggleShortcutOverview()
     }
 
@@ -8107,7 +8123,7 @@ private extension ShortcutMenuSection {
 
 @MainActor
 private final class NewCardPickerView: CormacOverlayPanelView {
-    static let contentWidth: CGFloat = 380
+    static let contentWidth: CGFloat = 250
     static var contentHeight: CGFloat {
         58 + CGFloat(NewCardKind.allCases.count) * 44 + 12
     }
@@ -8207,6 +8223,7 @@ private final class NewCardPickerView: CormacOverlayPanelView {
             row.translatesAutoresizingMaskIntoConstraints = false
             rowsStack.addArrangedSubview(row)
             row.heightAnchor.constraint(equalToConstant: 42).isActive = true
+            row.widthAnchor.constraint(equalTo: rowsStack.widthAnchor).isActive = true
             rowViews.append(row)
         }
 
@@ -8289,7 +8306,7 @@ private final class NewCardPickerRowView: NSView {
         selectionView.applyCormacLayer(cornerRadius: 6)
         addSubview(selectionView)
 
-        numberLabel.alignment = .center
+        numberLabel.alignment = .right
         numberLabel.translatesAutoresizingMaskIntoConstraints = false
         addSubview(numberLabel)
 
@@ -8307,18 +8324,18 @@ private final class NewCardPickerRowView: NSView {
             selectionView.topAnchor.constraint(equalTo: topAnchor),
             selectionView.bottomAnchor.constraint(equalTo: bottomAnchor),
 
-            numberLabel.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 10),
-            numberLabel.centerYAnchor.constraint(equalTo: centerYAnchor),
-            numberLabel.widthAnchor.constraint(equalToConstant: 22),
-
-            iconView.leadingAnchor.constraint(equalTo: numberLabel.trailingAnchor, constant: 8),
+            iconView.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 12),
             iconView.centerYAnchor.constraint(equalTo: centerYAnchor),
             iconView.widthAnchor.constraint(equalToConstant: 18),
             iconView.heightAnchor.constraint(equalToConstant: 18),
 
-            titleLabel.leadingAnchor.constraint(equalTo: iconView.trailingAnchor, constant: 10),
-            titleLabel.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -12),
+            titleLabel.leadingAnchor.constraint(equalTo: iconView.trailingAnchor, constant: 20),
+            titleLabel.trailingAnchor.constraint(lessThanOrEqualTo: numberLabel.leadingAnchor, constant: -12),
             titleLabel.centerYAnchor.constraint(equalTo: centerYAnchor),
+
+            numberLabel.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -12),
+            numberLabel.centerYAnchor.constraint(equalTo: centerYAnchor),
+            numberLabel.widthAnchor.constraint(equalToConstant: 22),
         ])
     }
 }

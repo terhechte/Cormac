@@ -16,6 +16,7 @@ final class AISettingsViewController: NSViewController {
     private let localSection = NSStackView()
     private let appleSection = NSStackView()
     private let apiSection = NSStackView()
+    private let agentSection = NSStackView()
     private let modelPopup = NSPopUpButton()
     private let repoLabel = NSTextField(labelWithString: "")
     private let storagePathField = NSTextField()
@@ -25,6 +26,7 @@ final class AISettingsViewController: NSViewController {
     private let apiKeyField = NSSecureTextField()
     private let apiModelField = NSTextField()
     private let apiStatusLabel = NSTextField(labelWithString: "")
+    private let agentStatusLabel = NSTextField(labelWithString: "")
     private let statusLabel = NSTextField(labelWithString: "")
     private let progressIndicator = NSProgressIndicator()
     private let downloadButton = NSButton(title: "Download", target: nil, action: nil)
@@ -197,6 +199,17 @@ final class AISettingsViewController: NSViewController {
         appleSection.addArrangedSubview(makeInfoLabel("Uses the system language model through Apple Intelligence. Availability depends on macOS, hardware eligibility, and Apple Intelligence being enabled."))
         stack.addArrangedSubview(appleSection)
 
+        configureSection(agentSection)
+        agentSection.addArrangedSubview(makeSectionLabel("Agent"))
+        agentSection.addArrangedSubview(makeInfoLabel("Uses an installed command-line agent for one-shot command suggestions. Cormac checks for Codex first, then Claude."))
+        agentStatusLabel.font = .systemFont(ofSize: 12)
+        agentStatusLabel.textColor = .secondaryLabelColor
+        agentStatusLabel.maximumNumberOfLines = 3
+        agentStatusLabel.lineBreakMode = .byWordWrapping
+        agentStatusLabel.preferredMaxLayoutWidth = 560
+        agentSection.addArrangedSubview(agentStatusLabel)
+        stack.addArrangedSubview(agentSection)
+
         configureSection(apiSection)
         apiSection.addArrangedSubview(makeSectionLabel("OpenAI-compatible API"))
         apiPresetPopup.target = self
@@ -330,6 +343,7 @@ final class AISettingsViewController: NSViewController {
         localSection.isHidden = settings.provider != .local
         appleSection.isHidden = settings.provider != .appleFoundation
         apiSection.isHidden = settings.provider != .openAICompatible
+        agentSection.isHidden = settings.provider != .agent
 
         if let selected = settings.selectedModelID,
            let index = LocalAIModel.supported.firstIndex(where: { $0.id == selected }) {
@@ -345,6 +359,7 @@ final class AISettingsViewController: NSViewController {
         apiKeyField.stringValue = settings.openAICompatibleAPIKey
         apiModelField.stringValue = settings.openAICompatibleModel
         refreshAPIStatus()
+        refreshAgentStatus()
 
         storagePathField.stringValue = settings.modelStorageDirectory.path
         externalPathField.stringValue = settings.externalModelDirectory?.path ?? ""
@@ -380,6 +395,19 @@ final class AISettingsViewController: NSViewController {
             apiStatusLabel.stringValue = "Host must be a valid URL."
         } else {
             apiStatusLabel.stringValue = "Ready to call \(model) at \(host)."
+        }
+    }
+
+    private func refreshAgentStatus() {
+        let resolver = CommandLineAgentResolver()
+        let configurations = resolver.resolvedConfigurations()
+        if let configuration = configurations.first {
+            let remaining = configurations.dropFirst().map { $0.client.displayName }
+            let fallback = remaining.isEmpty ? "" : " Other available agents: \(remaining.joined(separator: ", "))."
+            agentStatusLabel.stringValue = "Ready to call \(configuration.client.displayName): \(configuration.executableURL.path).\(fallback)"
+        } else {
+            let supported = CommandLineAgentResolver.supportedClients.map(\.displayName).joined(separator: " or ")
+            agentStatusLabel.stringValue = "Install \(supported) and make it available on PATH before using the command composer."
         }
     }
 

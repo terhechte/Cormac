@@ -41,8 +41,24 @@ public protocol TerminalCommandSuggesting: Sendable {
     func suggestCommand(
         request: String,
         terminalContext: String,
+        workingDirectory: URL?,
         configuration: AIModelConfiguration
     ) async throws -> TerminalCommandSuggestion
+}
+
+public extension TerminalCommandSuggesting {
+    func suggestCommand(
+        request: String,
+        terminalContext: String,
+        configuration: AIModelConfiguration
+    ) async throws -> TerminalCommandSuggestion {
+        try await suggestCommand(
+            request: request,
+            terminalContext: terminalContext,
+            workingDirectory: nil,
+            configuration: configuration
+        )
+    }
 }
 
 public actor TerminalCommandSuggester: TerminalCommandSuggesting {
@@ -55,6 +71,7 @@ public actor TerminalCommandSuggester: TerminalCommandSuggesting {
     public func suggestCommand(
         request: String,
         terminalContext: String,
+        workingDirectory: URL?,
         configuration: AIModelConfiguration
     ) async throws -> TerminalCommandSuggestion {
         let trimmedRequest = request.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -78,6 +95,12 @@ public actor TerminalCommandSuggester: TerminalCommandSuggesting {
             return try await OpenAICompatibleCommandSuggester(configuration: configuration).suggestCommand(
                 request: trimmedRequest,
                 terminalContext: terminalContext
+            )
+        case .agent(let configuration):
+            return try await CommandLineAgentCommandSuggester(configuration: configuration).suggestCommand(
+                request: trimmedRequest,
+                terminalContext: terminalContext,
+                workingDirectory: workingDirectory
             )
         }
     }
@@ -253,6 +276,178 @@ private struct OpenAIChatResponse: Decodable {
     }
 
     let choices: [Choice]
+}
+
+private struct CommandLineAgentCommandSuggester: Sendable {
+    let configuration: CommandLineAgentConfiguration
+
+    func suggestCommand(
+        request: String,
+        terminalContext: String,
+        workingDirectory: URL?
+    ) async throws -> TerminalCommandSuggestion {
+        let prompt = Self.agentPrompt(request: request, terminalContext: terminalContext)
+        let output = try await runAgent(prompt: prompt, workingDirectory: workingDirectory)
+        return try TerminalCommandSuggester.parseSuggestion(from: output)
+    }
+
+    private func runAgent(prompt: String, workingDirectory: URL?) async throws -> String {
+        try Task.checkCancellation()
+
+        let tempDirectory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("CormacAgentComposer-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: tempDirectory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tempDirectory) }
+
+        let stdoutURL = tempDirectory.appendingPathComponent("stdout.txt")
+        let stderrURL = tempDirectory.appendingPathComponent("stderr.txt")
+        let finalOutputURL = tempDirectory.appendingPathComponent("final.txt")
+        FileManager.default.createFile(atPath: stdoutURL.path, contents: nil)
+        FileManager.default.createFile(atPath: stderrURL.path, contents: nil)
+        FileManager.default.createFile(atPath: finalOutputURL.path, contents: nil)
+
+        let stdoutHandle = try FileHandle(forWritingTo: stdoutURL)
+        let stderrHandle = try FileHandle(forWritingTo: stderrURL)
+        defer {
+            try? stdoutHandle.close()
+            try? stderrHandle.close()
+        }
+
+        let invocation = invocation(finalOutputURL: finalOutputURL, workingDirectory: workingDirectory)
+        let process = Process()
+        process.executableURL = configuration.executableURL
+        process.arguments = invocation.arguments
+        process.standardOutput = stdoutHandle
+        process.standardError = stderrHandle
+        process.standardInput = Pipe()
+        process.environment = sanitizedEnvironment()
+
+        if let workingDirectory, Self.directoryExists(workingDirectory) {
+            process.currentDirectoryURL = workingDirectory
+        }
+
+        do {
+            try process.run()
+        } catch {
+            throw TerminalCommandComposerError.providerUnavailable(
+                "\(configuration.client.displayName) is not available at \(configuration.executableURL.path)."
+            )
+        }
+
+        if let stdin = process.standardInput as? Pipe {
+            if let data = prompt.data(using: .utf8) {
+                try? stdin.fileHandleForWriting.write(contentsOf: data)
+            }
+            try? stdin.fileHandleForWriting.close()
+        }
+
+        do {
+            let deadline = Date().addingTimeInterval(configuration.timeoutSeconds)
+            while process.isRunning {
+                try Task.checkCancellation()
+                if Date() >= deadline {
+                    process.terminate()
+                    process.waitUntilExit()
+                    throw TerminalCommandComposerError.requestFailed(
+                        "\(configuration.client.displayName) did not finish within \(Int(configuration.timeoutSeconds)) seconds."
+                    )
+                }
+                try await Task.sleep(nanoseconds: 50_000_000)
+            }
+        } catch {
+            if process.isRunning {
+                process.terminate()
+                process.waitUntilExit()
+            }
+            throw error
+        }
+
+        try? stdoutHandle.close()
+        try? stderrHandle.close()
+
+        let stdout = (try? String(contentsOf: stdoutURL, encoding: .utf8)) ?? ""
+        let stderr = (try? String(contentsOf: stderrURL, encoding: .utf8)) ?? ""
+        let finalOutput = (try? String(contentsOf: finalOutputURL, encoding: .utf8)) ?? ""
+        let selectedOutput = finalOutput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            ? stdout
+            : finalOutput
+
+        guard process.terminationStatus == 0 else {
+            let detail = Self.truncated(
+                (stderr.isEmpty ? stdout : stderr).trimmingCharacters(in: .whitespacesAndNewlines)
+            )
+            throw TerminalCommandComposerError.requestFailed(
+                "\(configuration.client.displayName) exited with status \(process.terminationStatus)"
+                    + (detail.isEmpty ? "." : ": \(detail)")
+            )
+        }
+
+        return selectedOutput
+    }
+
+    private func invocation(finalOutputURL: URL, workingDirectory: URL?) -> CommandLineAgentInvocation {
+        switch configuration.client {
+        case .codex:
+            var arguments = [
+                "exec",
+                "--sandbox", "read-only",
+                "--ask-for-approval", "never",
+                "--skip-git-repo-check",
+                "--ephemeral",
+                "--ignore-rules",
+                "--color", "never",
+                "--output-last-message", finalOutputURL.path,
+            ]
+            if let workingDirectory, Self.directoryExists(workingDirectory) {
+                arguments.append(contentsOf: ["-C", workingDirectory.path])
+            }
+            arguments.append("-")
+            return CommandLineAgentInvocation(arguments: arguments)
+        case .claude:
+            return CommandLineAgentInvocation(
+                arguments: [
+                    "-p",
+                    "--output-format", "text",
+                    "--no-session-persistence",
+                    "--permission-mode", "dontAsk",
+                    "--tools", "",
+                ]
+            )
+        }
+    }
+
+    private func sanitizedEnvironment() -> [String: String] {
+        var environment = ProcessInfo.processInfo.environment
+        environment["NO_COLOR"] = "1"
+        environment["TERM"] = "dumb"
+        return environment
+    }
+
+    private static func agentPrompt(request: String, terminalContext: String) -> String {
+        """
+        \(TerminalCommandSuggester.instructions)
+
+        You are being called non-interactively by Cormac's command composer. Do not use tools, do not inspect files, and do not execute commands.
+
+        \(TerminalCommandSuggester.prompt(request: request, terminalContext: terminalContext))
+        """
+    }
+
+    private static func directoryExists(_ url: URL) -> Bool {
+        var isDirectory: ObjCBool = false
+        return FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirectory)
+            && isDirectory.boolValue
+    }
+
+    private static func truncated(_ string: String, limit: Int = 480) -> String {
+        guard string.count > limit else { return string }
+        let end = string.index(string.startIndex, offsetBy: limit)
+        return String(string[..<end]) + "..."
+    }
+}
+
+private struct CommandLineAgentInvocation {
+    let arguments: [String]
 }
 
 private struct AppleFoundationCommandSuggester: Sendable {

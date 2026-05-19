@@ -4,6 +4,7 @@ public enum AIModelProvider: String, CaseIterable, Codable, Sendable {
     case local
     case appleFoundation
     case openAICompatible
+    case agent
 
     public var displayName: String {
         switch self {
@@ -13,6 +14,8 @@ public enum AIModelProvider: String, CaseIterable, Codable, Sendable {
             return "Apple Foundation Models"
         case .openAICompatible:
             return "OpenAI-compatible API"
+        case .agent:
+            return "Agent"
         }
     }
 }
@@ -73,4 +76,5 @@ public enum AIModelConfiguration: Equatable, Sendable {
     case local(LocalAIModelLocation)
     case appleFoundation
     case openAICompatible(OpenAICompatibleConfiguration)
+    case agent(CommandLineAgentConfiguration)
 }
