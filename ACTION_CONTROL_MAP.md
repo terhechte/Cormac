@@ -6,6 +6,25 @@ For global shortcuts, the dispatch path is `CormacApp.performShortcut(_:)` in
 Many entries are `private` today, so an MCP remote-control layer would either
 need to live in the same type/file or introduce a public command facade.
 
+## Remote Action Controller
+
+The generic facade is named `RemoteActionController`
+(`Sources/Cormac/Commands/RemoteActionController.swift`). It receives the
+existing `CormacControlRequest` with `kind: "action"`, treats `command` as the
+action name, and treats `arguments` as the optional string payload. The CLI
+entry point is `cormac-action`, installed beside `cormac-browser` and `cedit`.
+
+Examples:
+
+```bash
+cormac-action new_workspace
+cormac-action new_web_card --url https://example.com
+cormac-action new_card --kind terminal --position end
+cormac-action terminal_insert_text --text "ls -la"
+cormac-action browser_state
+cormac-action settings_set --key terminal_font_size --value 14
+```
+
 ## Global Workspace, Card, and View Commands
 
 | Action | Default shortcut / invocation | Code entry point |
@@ -316,4 +335,3 @@ need to live in the same type/file or introduce a public command facade.
 | Theming: reset all/token | Buttons | `ThemingSettingsViewController.resetAll(_:)`, `resetToken(_:)` |
 | Theming: edit color token | Color well / hex field | `ThemingSettingsViewController.colorChanged(_:)`, `hexFieldChanged(_:)` |
 | Theming: edit numeric token | Slider / field | `ThemingSettingsViewController.numberSliderChanged(_:)`, `numberFieldChanged(_:)` |
-

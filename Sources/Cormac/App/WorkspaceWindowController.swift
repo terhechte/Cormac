@@ -21,7 +21,7 @@ enum EditorLspAttachmentMode {
     case existingOnly
 }
 
-enum CardMenuAction: String {
+enum CardMenuAction: String, CaseIterable {
     case copy
     case paste
     case terminalCommandComposer
@@ -534,6 +534,129 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NST
             title: url.lastPathComponent.isEmpty ? url.path : url.lastPathComponent,
             value: url.path
         ))
+    }
+
+    // MARK: - Remote Action Helpers
+
+    func activateWorkspaceForRemote(_ workspaceID: Workspace.ID) -> Bool {
+        guard store.workspace(with: workspaceID) != nil else { return false }
+        activateWorkspace(workspaceID)
+        return true
+    }
+
+    func closeWorkspaceForRemote(_ workspaceID: Workspace.ID) -> Bool {
+        guard store.workspace(with: workspaceID) != nil else { return false }
+        closeWorkspace(workspaceID)
+        return true
+    }
+
+    func moveWorkspaceForRemote(_ workspaceID: Workspace.ID, to targetIndex: Int) -> Bool {
+        guard store.workspace(with: workspaceID) != nil else { return false }
+        store.moveWorkspace(workspaceID, to: targetIndex)
+        return true
+    }
+
+    func updateWorkspaceForRemote(
+        _ workspaceID: Workspace.ID,
+        title: String?,
+        rootFolder: URL?,
+        accentColor: WorkspaceAccentColor?
+    ) -> Bool {
+        guard store.workspace(with: workspaceID) != nil else { return false }
+        let didUpdate = store.update(workspaceID) { workspace in
+            if let title {
+                workspace.title = title
+            }
+            if let rootFolder {
+                workspace.rootFolder = rootFolder
+                RecentFolders.shared.record(rootFolder)
+            }
+            if let accentColor {
+                workspace.accentColor = accentColor
+            }
+        }
+        if rootFolder != nil {
+            refreshRecentFolders()
+            resetRighterLspSession(for: workspaceID)
+        }
+        return didUpdate
+    }
+
+    func workspaceForRemote(index: Int) -> Workspace? {
+        guard store.workspaces.indices.contains(index) else { return nil }
+        return store.workspaces[index]
+    }
+
+    func workspaceForRemote(title: String) -> Workspace? {
+        let foldedTitle = title.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        return store.workspaces.first {
+            $0.title.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == foldedTitle
+        }
+    }
+
+    func entryIDForRemote(index: Int, in workspaceID: Workspace.ID) -> WorkspaceEntry.ID? {
+        guard let workspace = store.workspace(with: workspaceID),
+              workspace.entries.indices.contains(index) else { return nil }
+        return workspace.entries[index].id
+    }
+
+    func entryExistsForRemote(_ entryID: WorkspaceEntry.ID, in workspaceID: Workspace.ID) -> Bool {
+        store.workspace(with: workspaceID)?.entry(with: entryID) != nil
+    }
+
+    func paneExistsForRemote(_ paneID: PaneID, entryID: WorkspaceEntry.ID, in workspaceID: Workspace.ID) -> Bool {
+        store.workspace(with: workspaceID)?.entry(with: entryID)?.splitTree.contains(paneID) == true
+    }
+
+    func setActiveEntryWidthForRemote(_ width: Double) -> Bool {
+        guard let workspace,
+              let entryID = workspace.activeEntryID,
+              let entry = workspace.entry(with: entryID) else { return false }
+        let delta = CGFloat(width - entry.width)
+        applyResize(entryID: entryID, in: workspace.id, delta: delta)
+        return true
+    }
+
+    func setQuickTerminalHeightForRemote(_ height: Double) -> Bool {
+        guard let workspaceID = workspace?.id else { return false }
+        let clamped = min(max(height, QuickTerminalState.minimumHeight), QuickTerminalState.maximumHeight)
+        store.update(workspaceID) { workspace in
+            workspace.quickTerminal.height = clamped
+        }
+        syncQuickTerminalPresentation(for: workspaceID)
+        return true
+    }
+
+    func setFileNavigatorSidebarWidthForRemote(_ width: Double) {
+        setFileNavigatorSidebarWidth(CGFloat(width))
+    }
+
+    func setWorkNotesSidebarWidthForRemote(_ width: Double) {
+        setWorkNotesSidebarWidth(CGFloat(width))
+    }
+
+    func showActivePaneHistoryForRemote() -> Bool {
+        guard let workspace, let entryID = workspace.activeEntryID else { return false }
+        showHistory(for: entryID, in: workspace.id)
+        return true
+    }
+
+    func copyLastHistoryCommandForRemote() -> Bool {
+        guard let workspace,
+              let entryID = workspace.activeEntryID,
+              let entry = workspace.entry(with: entryID) else { return false }
+
+        let paneID = workspace.activePaneID.flatMap { entry.splitTree.contains($0) ? $0 : nil }
+            ?? entry.splitTree.firstPaneID
+        guard let history = workspace.paneHistories.first(where: { $0.paneID == paneID }),
+              let command = PaneHistoryWindowController.extractLastCommand(from: history.text) else {
+            return false
+        }
+
+        let pasteboard = NSPasteboard.general
+        pasteboard.clearContents()
+        pasteboard.setString(command, forType: .string)
+        return true
     }
 
     private func editorURL(from rawPath: String, cwd: String?) -> URL {

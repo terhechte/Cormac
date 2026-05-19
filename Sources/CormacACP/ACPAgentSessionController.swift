@@ -607,7 +607,7 @@ private actor ACPHostDelegate: ClientDelegate {
     }
 
     private func resolvedHostCommand(_ command: String) -> String {
-        guard command == "cormac-browser",
+        guard ["cormac-browser", "cormac-action", "cedit"].contains(command),
               let bin = hostEnvironment["CORMAC_CONTROL_BIN"]?.nilIfEmpty else {
             return command
         }

@@ -23,6 +23,40 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate
     private let fileSearch = FileSearchController()
     private let agentControlCenter = AgentControlCenterController()
     private let clipboardRing = ClipboardRingController()
+    private lazy var remoteActionController = RemoteActionController(
+        appActions: RemoteActionController.AppActions(
+            controller: { [weak self] request in
+                self?.controller(for: request)
+            },
+            performShortcut: { [weak self] command in
+                self?.performShortcut(command)
+            },
+            showCommandPalette: { [weak self] in
+                self?.showCommandPalette()
+            },
+            showRecentFolderPicker: { [weak self] in
+                self?.showRecentFolderPicker()
+            },
+            showWorkspaceSearch: { [weak self] in
+                self?.showWorkspaceSearch()
+            },
+            showFileSearch: { [weak self] in
+                self?.showFileSearch()
+            },
+            showAgentControlCenter: { [weak self] in
+                self?.showAgentControlCenter()
+            },
+            showClipboardRing: { [weak self] in
+                self?.showClipboardRing()
+            },
+            focusAgentAttentionEvent: { [weak self] event in
+                self?.focusAgentAttentionEvent(event)
+            },
+            quit: {
+                NSApp.terminate(nil)
+            }
+        )
+    )
     private let statePersistence: WorkspaceStatePersistence
     private let options: CormacLaunchOptions
     /// False when `--state` was supplied: we treat that file as a read-only
@@ -82,13 +116,18 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate
     }
 
     private func handleControlRequest(_ request: CormacControlRequest) async -> CormacControlResponse {
-        guard let controller = controller(for: request) else {
-            return .failure("No Cormac window is available.")
-        }
         switch request.kind {
+        case "action":
+            return await remoteActionController.handle(request)
         case "browser":
+            guard let controller = controller(for: request) else {
+                return .failure("No Cormac window is available.")
+            }
             return await controller.handleBrowserControlRequest(request)
         case "editor":
+            guard let controller = controller(for: request) else {
+                return .failure("No Cormac window is available.")
+            }
             return await controller.handleEditorControlRequest(request)
         default:
             return .failure("Unsupported Cormac control kind: \(request.kind).")

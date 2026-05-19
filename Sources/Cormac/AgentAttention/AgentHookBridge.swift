@@ -290,6 +290,7 @@ final class CormacControlBridge: @unchecked Sendable {
             try FileManager.default.createDirectory(at: wrapperDirectoryURL, withIntermediateDirectories: true)
             try writeBrowserWrapper()
             try writeEditorWrapper()
+            try writeActionWrapper()
             try writeBrowserSkillsIfAllowed()
         } catch {
             // Control tools are opportunistic; terminals should still open
@@ -334,6 +335,25 @@ final class CormacControlBridge: @unchecked Sendable {
           exit 127
         fi
         exec "$helper" --control editor "$@"
+        """
+        try script.write(to: url, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes(
+            [.posixPermissions: 0o755],
+            ofItemAtPath: url.path
+        )
+    }
+
+    private func writeActionWrapper() throws {
+        let url = wrapperDirectoryURL.appendingPathComponent("cormac-action")
+        let helper = helperURL?.path ?? ""
+        let script = """
+        #!/bin/sh
+        helper="${CORMAC_CONTROL_HELPER:-\(helper)}"
+        if [ -z "$helper" ] || [ ! -x "$helper" ]; then
+          echo "cormac-action: CormacAgentHook helper not found" >&2
+          exit 127
+        fi
+        exec "$helper" --control action "$@"
         """
         try script.write(to: url, atomically: true, encoding: .utf8)
         try FileManager.default.setAttributes(

@@ -19,6 +19,10 @@ struct CormacAgentHook {
             runControl(kind: "editor", args: args)
             return
         }
+        if URL(fileURLWithPath: CommandLine.arguments.first ?? "").lastPathComponent == "cormac-action" {
+            runControl(kind: "action", args: args)
+            return
+        }
         if let installIndex = args.firstIndex(of: "--install") {
             let agent = args.indices.contains(installIndex + 1) ? args[installIndex + 1] : ""
             installHooks(for: agent)
@@ -41,6 +45,10 @@ struct CormacAgentHook {
     private static func runControl(kind: String, args: [String]) {
         if kind == "editor" {
             runEditorControl(args: args)
+            return
+        }
+        if kind == "action" {
+            runActionControl(args: args)
             return
         }
 
@@ -71,6 +79,28 @@ struct CormacAgentHook {
             kind: "browser",
             command: command,
             arguments: browserArguments(command: command, parsed: parsed),
+            parsed: parsed,
+            timeout: timeout
+        )
+    }
+
+    private static func runActionControl(args: [String]) {
+        guard let rawAction = args.first else {
+            print(actionControlHelp)
+            return
+        }
+        if ["help", "--help", "-h"].contains(rawAction) {
+            print(actionControlHelp)
+            return
+        }
+
+        let action = normalizedControlCommand(rawAction)
+        let parsed = parseControlArgs(Array(args.dropFirst()))
+        let timeout = parsed.options["timeout"].flatMap(Double.init) ?? 30
+        sendControlRequest(
+            kind: "action",
+            command: action,
+            arguments: actionArguments(action: action, parsed: parsed),
             parsed: parsed,
             timeout: timeout
         )
@@ -335,6 +365,62 @@ struct CormacAgentHook {
         return out
     }
 
+    private static func actionArguments(action: String, parsed: ParsedControlArgs) -> [String: String] {
+        var out = parsed.options
+
+        if let payloadJSON = out.removeValue(forKey: "payload-json") ?? out.removeValue(forKey: "payload_json"),
+           let data = payloadJSON.data(using: .utf8),
+           let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+            for (key, value) in object {
+                out[key] = stringPayloadValue(value)
+            }
+        }
+
+        for (index, value) in parsed.positionals.enumerated() {
+            out["arg\(index + 1)"] = value
+        }
+        if parsed.positionals.count > 1 {
+            out["args_tail"] = parsed.positionals.dropFirst().joined(separator: " ")
+        }
+        if out["value"] == nil, let first = parsed.positionals.first {
+            out["value"] = first
+        }
+        if out["text"] == nil, !parsed.positionals.isEmpty {
+            out["text"] = parsed.positionals.joined(separator: " ")
+        }
+        if out["kind"] == nil, action == "new_card", let first = parsed.positionals.first {
+            out["kind"] = first
+        }
+        if ["settings_set", "set_preference", "preference_set"].contains(action) {
+            if out["key"] == nil, let first = parsed.positionals.first {
+                out["key"] = first
+            }
+            if parsed.positionals.count > 1, out["value"] == parsed.positionals.first {
+                out["value"] = parsed.positionals[1]
+            }
+        }
+        out.removeValue(forKey: "timeout")
+        return out
+    }
+
+    private static func stringPayloadValue(_ value: Any) -> String {
+        switch value {
+        case let string as String:
+            return string
+        case let bool as Bool:
+            return bool ? "true" : "false"
+        case let number as NSNumber:
+            return number.stringValue
+        default:
+            if JSONSerialization.isValidJSONObject([value]),
+               let data = try? JSONSerialization.data(withJSONObject: value),
+               let string = String(data: data, encoding: .utf8) {
+                return string
+            }
+            return String(describing: value)
+        }
+    }
+
     private static func parseControlArgs(_ args: [String]) -> ParsedControlArgs {
         var parsed = ParsedControlArgs()
         var index = 0
@@ -401,6 +487,31 @@ struct CormacAgentHook {
           --line <n>       Move the editor cursor to line n
           --column <n>     Move the editor cursor to column n
           --timeout <sec>  Wait time for Cormac to respond
+        """
+    }
+
+    private static var actionControlHelp: String {
+        """
+        cormac-action: run a Cormac remote action.
+
+        Usage:
+          cormac-action <action> [--key value ...]
+          cormac-action list
+
+        Examples:
+          cormac-action new_workspace
+          cormac-action new_web_card --url https://example.com
+          cormac-action new_card --kind terminal --position end
+          cormac-action terminal_insert_text --text "ls -la"
+          cormac-action browser_state
+          cormac-action settings_set --key terminal_font_size --value 14
+
+        Options:
+          --workspace-id <uuid>   Target workspace
+          --entry-id <uuid>       Target card
+          --pane-id <uuid>        Target pane
+          --payload-json <json>   Merge a flat JSON object into the payload
+          --timeout <sec>         Wait time for Cormac to respond
         """
     }
 

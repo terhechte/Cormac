@@ -59,12 +59,14 @@ codex
 
 New terminal cards get Cormac-specific environment variables and wrapper directories prepended to `PATH`. The agent wrapper installs Cormac hooks into the agent's normal config, then launches the real CLI outside the wrapper path. Existing terminal cards keep their old environment, so open a fresh terminal after changing the setting.
 
-Cormac also installs a `cormac-browser` wrapper for browser-card control inside Cormac's Application Support directory and exposes it to new terminal/ACP agent sessions through their environment. The command is a shell executable, so agents should invoke it through Bash:
+Cormac also installs `cormac-browser` and `cormac-action` wrappers inside Cormac's Application Support directory and exposes them to new terminal/ACP agent sessions through their environment. The commands are shell executables, so agents should invoke them through Bash:
 
 ```bash
 cormac-browser open https://slashdot.org
 cormac-browser state
 cormac-browser close
+cormac-action new_web_card --url https://example.com
+cormac-action terminal_insert_text --text "ls -la"
 ```
 
 ACP coding-agent cards receive this environment directly and do not require personal skill files. Terminal-launched CLI agents can optionally discover the command through `cormac-browser` skills; that write is disabled by default and must be enabled in `Settings > Agent Alerts > Browser Tool Discovery`. When enabled, Cormac writes only under agent config directories that already exist: `~/.claude/skills/cormac-browser/SKILL.md`, `~/.codex/skills/cormac-browser/SKILL.md`, and `~/.config/opencode/skills/cormac-browser/SKILL.md`.
