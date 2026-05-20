@@ -37,6 +37,7 @@ final class TerminalCommandComposerController: NSObject {
         model.onAccept = { [weak self] in self?.accept() }
         model.onRevise = { [weak self] in self?.revise() }
         model.onClose = { [weak self] in self?.dismiss() }
+        model.onSubmit = { [weak self] in self?.submitPrompt() }
     }
 
     func show(
@@ -54,6 +55,9 @@ final class TerminalCommandComposerController: NSObject {
         promptTextView.pathCompletionBaseDirectory = baseDirectory
         suggestion = nil
         promptTextView.string = ""
+        promptTextView.needsDisplay = true
+        model.promptText = ""
+        model.hasPromptText = false
         model.commandText = ""
         model.explanationText = ""
         model.statusText = ""
@@ -108,14 +112,14 @@ final class TerminalCommandComposerController: NSObject {
 
             let height = view.heightAnchor.constraint(equalToConstant: heightFor(mode: model.mode))
             heightConstraint = height
-            let width = view.widthAnchor.constraint(equalTo: targetView.widthAnchor, constant: -32)
+            let width = view.widthAnchor.constraint(equalTo: targetView.widthAnchor, constant: -44)
             width.priority = .defaultHigh
             installedConstraints = [
                 view.centerXAnchor.constraint(equalTo: targetView.centerXAnchor),
-                view.bottomAnchor.constraint(equalTo: targetView.bottomAnchor, constant: -16),
-                view.leadingAnchor.constraint(greaterThanOrEqualTo: targetView.leadingAnchor, constant: 16),
-                view.trailingAnchor.constraint(lessThanOrEqualTo: targetView.trailingAnchor, constant: -16),
-                view.widthAnchor.constraint(lessThanOrEqualToConstant: 760),
+                view.bottomAnchor.constraint(equalTo: targetView.bottomAnchor, constant: -22),
+                view.leadingAnchor.constraint(greaterThanOrEqualTo: targetView.leadingAnchor, constant: 22),
+                view.trailingAnchor.constraint(lessThanOrEqualTo: targetView.trailingAnchor, constant: -22),
+                view.widthAnchor.constraint(lessThanOrEqualToConstant: 1180),
                 width,
                 height,
             ]
@@ -145,9 +149,9 @@ final class TerminalCommandComposerController: NSObject {
     private func heightFor(mode: Mode) -> CGFloat {
         switch mode {
         case .editing, .generating:
-            return 140
+            return 220
         case .result:
-            return 232
+            return 260
         }
     }
 
@@ -160,6 +164,8 @@ final class TerminalCommandComposerController: NSObject {
         }
 
         suggestion = nil
+        model.promptText = request
+        model.hasPromptText = true
         model.commandText = ""
         model.explanationText = ""
         setMode(.generating)
@@ -223,6 +229,10 @@ extension TerminalCommandComposerController: NSTextViewDelegate {
     func textDidChange(_ notification: Notification) {
         guard model.mode == .editing else { return }
         suggestion = nil
+        let prompt = promptTextView.string
+        model.promptText = prompt
+        model.hasPromptText = prompt.containsVisiblePromptText
+        model.statusText = ""
     }
 }
 
@@ -232,6 +242,8 @@ extension TerminalCommandComposerController: NSTextViewDelegate {
 @MainActor
 final class TerminalComposerModel {
     var mode: TerminalCommandComposerController.Mode = .editing
+    var promptText: String = ""
+    var hasPromptText = false
     var statusText: String = ""
     var commandText: String = ""
     var explanationText: String = ""
@@ -239,6 +251,7 @@ final class TerminalComposerModel {
     @ObservationIgnored var onAccept: (() -> Void)?
     @ObservationIgnored var onRevise: (() -> Void)?
     @ObservationIgnored var onClose: (() -> Void)?
+    @ObservationIgnored var onSubmit: (() -> Void)?
 }
 
 struct TerminalComposerView: View {
@@ -246,47 +259,118 @@ struct TerminalComposerView: View {
     let promptTextView: TerminalCommandPromptTextView
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            promptRow
-            switch model.mode {
-            case .editing:
-                if !model.statusText.isEmpty {
-                    statusRow
-                }
-            case .generating:
-                statusRow
-            case .result:
-                responseBox
-                buttonRow
-            }
-            Spacer(minLength: 0)
+        VStack(spacing: 0) {
+            header
+            dividerLine
+            content
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         }
-        .padding(.horizontal, 18)
-        .padding(.vertical, 16)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(Color(nsColor: CormacDesign.Color.composerBackground))
         .overlay(
-            RoundedRectangle(cornerRadius: CormacDesign.Radius.composer)
+            RoundedRectangle(cornerRadius: shellCornerRadius)
                 .stroke(Color(nsColor: CormacDesign.Color.composerBorder), lineWidth: 1)
         )
-        .clipShape(RoundedRectangle(cornerRadius: CormacDesign.Radius.composer))
-        .shadow(color: .black.opacity(0.25), radius: 18, y: -4)
+        .clipShape(RoundedRectangle(cornerRadius: shellCornerRadius))
+        .shadow(color: .black.opacity(0.28), radius: 24, y: -6)
     }
 
-    private var promptRow: some View {
-        HStack(alignment: .top, spacing: 10) {
-            PromptTextEditor(textView: promptTextView, isEditable: model.mode == .editing)
-                .frame(height: 74)
-                .frame(maxWidth: .infinity)
-            Button(action: { model.onClose?() }) {
-                Image(systemName: "xmark")
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(.secondary)
-                    .frame(width: 28, height: 28)
-                    .contentShape(Rectangle())
+    private var shellCornerRadius: CGFloat {
+        min(CormacDesign.Radius.composer, 8)
+    }
+
+    private var dividerLine: some View {
+        Rectangle()
+            .fill(Color(nsColor: CormacDesign.Color.composerBorder).opacity(0.55))
+            .frame(height: 1)
+    }
+
+    // MARK: Header
+
+    private var header: some View {
+        HStack(alignment: .center, spacing: 8) {
+            headerText
+                .frame(maxWidth: .infinity, alignment: .leading)
+            if model.mode == .result {
+                headerIconButton(systemImage: "pencil", help: "Revise") {
+                    model.onRevise?()
+                }
             }
-            .buttonStyle(.plain)
-            .help("Close")
+            headerIconButton(systemImage: "xmark", help: "Close") {
+                model.onClose?()
+            }
+        }
+        .padding(.leading, 16)
+        .padding(.trailing, 10)
+        .frame(height: 42)
+    }
+
+    @ViewBuilder
+    private var headerText: some View {
+        switch model.mode {
+        case .editing, .generating:
+            Text("Ask AI how to achieve something in the cli")
+                .font(.system(size: 14, weight: .regular))
+                .foregroundStyle(Color(nsColor: .secondaryLabelColor).opacity(0.7))
+                .lineLimit(1)
+                .truncationMode(.tail)
+        case .result:
+            Text(model.promptText.isEmpty ? promptTextView.string : model.promptText)
+                .font(.system(size: 14, weight: .regular))
+                .foregroundStyle(Color(nsColor: .labelColor).opacity(0.92))
+                .lineLimit(1)
+                .truncationMode(.tail)
+        }
+    }
+
+    private func headerIconButton(
+        systemImage: String,
+        help: String,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            Image(systemName: systemImage)
+                .font(.system(size: 14, weight: .medium))
+                .foregroundStyle(Color(nsColor: .secondaryLabelColor))
+                .frame(width: 32, height: 32)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help(help)
+    }
+
+    // MARK: Content
+
+    @ViewBuilder
+    private var content: some View {
+        switch model.mode {
+        case .editing, .generating:
+            editorArea
+        case .result:
+            resultArea
+        }
+    }
+
+    private var editorArea: some View {
+        ZStack(alignment: .bottomTrailing) {
+            PromptTextEditor(textView: promptTextView, mode: model.mode, promptText: model.promptText)
+                .padding(.trailing, 78)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+
+            if !model.statusText.isEmpty || model.mode == .generating {
+                statusRow
+                    .padding(.leading, 16)
+                    .padding(.bottom, 14)
+                    .padding(.trailing, 78)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+
+            actionButton(systemImage: "return.left", help: "Generate command") {
+                model.onSubmit?()
+            }
+            .padding(.trailing, 8)
+            .padding(.bottom, 8)
+            .opacity(model.mode == .generating ? 0.55 : 1)
+            .disabled(model.mode == .generating)
         }
     }
 
@@ -297,49 +381,68 @@ struct TerminalComposerView: View {
                     .controlSize(.small)
             }
             Text(model.statusText)
-                .font(.system(size: 12))
+                .font(.system(size: 12, weight: .medium))
                 .foregroundStyle(Color(nsColor: .secondaryLabelColor))
-                .lineLimit(2)
+                .lineLimit(1)
+                .truncationMode(.tail)
             Spacer(minLength: 0)
         }
     }
 
-    private var responseBox: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text(model.commandText)
-                .font(.system(size: 15, design: .monospaced))
-                .foregroundStyle(Color(nsColor: .labelColor))
-                .lineLimit(2)
-                .truncationMode(.middle)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            Text(model.explanationText)
-                .font(.system(size: 12))
-                .foregroundStyle(Color(nsColor: .secondaryLabelColor))
-                .lineLimit(2)
-                .frame(maxWidth: .infinity, alignment: .leading)
+    private var resultArea: some View {
+        ZStack(alignment: .bottomTrailing) {
+            VStack(alignment: .leading, spacing: 8) {
+                Text(model.commandText)
+                    .font(.system(size: 14, weight: .semibold, design: .monospaced))
+                    .foregroundStyle(Color(nsColor: .labelColor))
+                    .lineLimit(10)
+                    .multilineTextAlignment(.leading)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                Text(model.explanationText)
+                    .font(.system(size: 13, weight: .regular))
+                    .foregroundStyle(Color(nsColor: .secondaryLabelColor))
+                    .lineLimit(10)
+                    .multilineTextAlignment(.leading)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                Spacer(minLength: 0)
+            }
+            .padding(.leading, 18)
+            .padding(.trailing, 78)
+            .padding(.top, 18)
+            .padding(.bottom, 18)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+
+            actionButton(systemImage: "return.left", help: "Run command") {
+                model.onAccept?()
+            }
+            .padding(.trailing, 12)
+            .padding(.bottom, 12)
+            .keyboardShortcut(.defaultAction)
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 12)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(
-            RoundedRectangle(cornerRadius: CormacDesign.Radius.overlay)
-                .fill(Color(nsColor: CormacDesign.Color.composerResponseBackground))
-        )
     }
 
-    private var buttonRow: some View {
-        HStack {
-            Button("Accept") { model.onAccept?() }
-                .buttonStyle(.borderedProminent)
-                .controlSize(.large)
-                .keyboardShortcut(.defaultAction)
-                .frame(width: 110)
-            Spacer()
-            Button("Revise") { model.onRevise?() }
-                .buttonStyle(.bordered)
-                .controlSize(.large)
-                .frame(width: 110)
+    private func actionButton(
+        systemImage: String,
+        help: String,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            Image(systemName: systemImage)
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundStyle(.white)
+                .frame(width: 42, height: 26)
+                .background(
+                    RoundedRectangle(cornerRadius: 6)
+                        .fill(Color(nsColor: .controlAccentColor))
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 6)
+                        .stroke(.white.opacity(0.18), lineWidth: 1)
+                )
+                .contentShape(RoundedRectangle(cornerRadius: 9))
         }
+        .buttonStyle(.plain)
+        .help(help)
     }
 }
 
@@ -349,12 +452,18 @@ struct TerminalComposerView: View {
 /// SwiftUI's `TextEditor` can't replicate.
 struct PromptTextEditor: NSViewRepresentable {
     let textView: TerminalCommandPromptTextView
-    let isEditable: Bool
+    let mode: TerminalCommandComposerController.Mode
+    let promptText: String
 
-    func makeNSView(context: Context) -> NSScrollView {
-        let scroll = NSScrollView()
+    func makeNSView(context: Context) -> PromptTextEditorContainerView {
+        let container = PromptTextEditorContainerView()
+        let scroll = container.scrollView
         scroll.hasVerticalScroller = true
-        CormacComposerStyling.applyPromptScrollStyle(scroll)
+        scroll.autohidesScrollers = true
+        scroll.drawsBackground = false
+        scroll.borderType = .noBorder
+        scroll.wantsLayer = true
+        scroll.layer?.backgroundColor = NSColor.clear.cgColor
 
         textView.minSize = NSSize(width: 0, height: 0)
         textView.maxSize = NSSize(
@@ -364,21 +473,59 @@ struct PromptTextEditor: NSViewRepresentable {
         textView.isVerticallyResizable = true
         textView.isHorizontallyResizable = false
         textView.autoresizingMask = [.width]
-        textView.textContainerInset = NSSize(width: 12, height: 10)
+        textView.textContainerInset = NSSize(width: 8, height: 8)
         textView.textContainer?.containerSize = NSSize(
             width: 0,
             height: CGFloat.greatestFiniteMagnitude
         )
         textView.textContainer?.widthTracksTextView = true
-        textView.font = .systemFont(ofSize: 15)
+        textView.font = Self.font(for: mode)
+        textView.insertionPointColor = .controlAccentColor
         textView.drawsBackground = false
+        textView.backgroundColor = .clear
         scroll.documentView = textView
-        return scroll
+        return container
     }
 
-    func updateNSView(_ scroll: NSScrollView, context: Context) {
+    func updateNSView(_ container: PromptTextEditorContainerView, context: Context) {
+        let scroll = container.scrollView
+        let isEditable = mode == .editing
         textView.isEditable = isEditable
+        textView.font = Self.font(for: mode)
         textView.textColor = isEditable ? .labelColor : .secondaryLabelColor
+        textView.textContainerInset = NSSize(width: 16, height: 16)
+        textView.backgroundColor = .clear
+        scroll.layer?.backgroundColor = NSColor.clear.cgColor
+    }
+
+    private static func font(for mode: TerminalCommandComposerController.Mode) -> NSFont {
+        .systemFont(ofSize: 15, weight: .regular)
+    }
+}
+
+@MainActor
+final class PromptTextEditorContainerView: NSView {
+    let scrollView = NSScrollView()
+
+    override var isFlipped: Bool { true }
+
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        wantsLayer = true
+        layer?.backgroundColor = NSColor.clear.cgColor
+
+        scrollView.drawsBackground = false
+        scrollView.borderType = .noBorder
+        addSubview(scrollView)
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    override func layout() {
+        super.layout()
+        scrollView.frame = bounds
     }
 }
 
@@ -388,6 +535,11 @@ struct PromptTextEditor: NSViewRepresentable {
 final class TerminalCommandPromptTextView: NSTextView {
     var onSubmit: (() -> Void)?
     var pathCompletionBaseDirectory: URL?
+
+    override func didChangeText() {
+        super.didChangeText()
+        needsDisplay = true
+    }
 
     override func keyDown(with event: NSEvent) {
         if (event.keyCode == 36 || event.keyCode == 76),
@@ -582,7 +734,145 @@ private struct PathCompletionCandidate: Comparable {
 }
 
 private extension String {
+    var containsVisiblePromptText: Bool {
+        unicodeScalars.contains { scalar in
+            !CharacterSet.whitespacesAndNewlines.contains(scalar)
+                && !CharacterSet.controlCharacters.contains(scalar)
+                && scalar.value != 0xFFFC
+        }
+    }
+
     func localizedCaseInsensitiveContainsPrefix(_ prefix: String) -> Bool {
         range(of: prefix, options: [.caseInsensitive, .anchored, .diacriticInsensitive]) != nil
     }
+}
+
+// MARK: - SwiftUI Previews
+
+@MainActor
+private func previewModel(
+    mode: TerminalCommandComposerController.Mode,
+    promptText: String = "",
+    statusText: String = "",
+    commandText: String = "",
+    explanationText: String = ""
+) -> TerminalComposerModel {
+    let model = TerminalComposerModel()
+    model.mode = mode
+    model.promptText = promptText
+    model.hasPromptText = !promptText.isEmpty
+    model.statusText = statusText
+    model.commandText = commandText
+    model.explanationText = explanationText
+    return model
+}
+
+@MainActor
+private func previewTextView(_ string: String = "") -> TerminalCommandPromptTextView {
+    let textView = TerminalCommandPromptTextView()
+    textView.string = string
+    textView.font = .systemFont(ofSize: 18, weight: .regular)
+    textView.textColor = .labelColor
+    textView.drawsBackground = false
+    textView.backgroundColor = .clear
+    return textView
+}
+
+private struct ComposerPreviewStage<Content: View>: View {
+    let title: String
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(title)
+                .font(.system(size: 11, weight: .medium))
+                .foregroundStyle(.secondary)
+                .padding(.leading, 6)
+            content()
+                .frame(width: 720, height: heightForTitle)
+        }
+        .padding(24)
+    }
+
+    private var heightForTitle: CGFloat {
+        title.contains("Result") ? 260 : 220
+    }
+}
+
+#Preview("Composer - Editing (empty)") {
+    ComposerPreviewStage(title: "Editing — placeholder") {
+        TerminalComposerView(
+            model: previewModel(mode: .editing),
+            promptTextView: previewTextView()
+        )
+    }
+    .background(Color(red: 0.06, green: 0.07, blue: 0.10))
+}
+
+#Preview("Composer - Editing (typed)") {
+    ComposerPreviewStage(title: "Editing — user typed") {
+        TerminalComposerView(
+            model: previewModel(
+                mode: .editing,
+                promptText: "How do I convert a m[p4 to avi with ffmpeg?"
+            ),
+            promptTextView: previewTextView("How do I convert a m[p4 to avi with ffmpeg?")
+        )
+    }
+    .background(Color(red: 0.06, green: 0.07, blue: 0.10))
+}
+
+#Preview("Composer - Generating") {
+    ComposerPreviewStage(title: "Generating") {
+        TerminalComposerView(
+            model: previewModel(
+                mode: .generating,
+                promptText: "How do I convert a m[p4 to avi with ffmpeg?",
+                statusText: "Thinking..."
+            ),
+            promptTextView: previewTextView("How do I convert a m[p4 to avi with ffmpeg?")
+        )
+    }
+    .background(Color(red: 0.06, green: 0.07, blue: 0.10))
+}
+
+#Preview("Composer - Result") {
+    ComposerPreviewStage(title: "Result") {
+        TerminalComposerView(
+            model: previewModel(
+                mode: .result,
+                promptText: "How do I convert a m[p4 to avi with ffmpeg?",
+                commandText: "ffmpeg -n -i input.mp4 -c:v libmp3lame -q:a 4 output.avi blah blah blah multiline important",
+                explanationText: "Converts input.mp4 to output.avi and refuses to overwrite an existing file."
+            ),
+            promptTextView: previewTextView("How do I convert a m[p4 to avi with ffmpeg?")
+        )
+    }
+    .background(Color(red: 0.06, green: 0.07, blue: 0.10))
+}
+
+#Preview("Composer - Both States") {
+    VStack(spacing: 20) {
+        TerminalComposerView(
+            model: previewModel(
+                mode: .editing,
+                promptText: "How do I convert a m[p4 to avi with ffmpeg?"
+            ),
+            promptTextView: previewTextView("How do I convert a m[p4 to avi with ffmpeg?")
+        )
+//        .frame(width: 720, height: 220)
+
+        TerminalComposerView(
+            model: previewModel(
+                mode: .result,
+                promptText: "How do I convert a m[p4 to avi with ffmpeg?",
+                commandText: "ffmpeg -n -i input.mp4 -c:v libmp3lame -q:a 4 output.avi blah blah blah multiline important",
+                explanationText: "Converts input.mp4 to output.avi and refuses to overwrite an existing file."
+            ),
+            promptTextView: previewTextView("How do I convert a m[p4 to avi with ffmpeg?")
+        )
+//        .frame(width: 720, height: 260)
+    }
+    .padding(30)
+    .background(Color(red: 0.06, green: 0.07, blue: 0.10))
 }
