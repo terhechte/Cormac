@@ -1,5 +1,7 @@
 import AppKit
 import CormacDesignSystem
+import ConversationView
+import SwiftUI
 
 @MainActor
 final class AgentAttentionFloatingWindowManager {
@@ -59,7 +61,6 @@ private final class AgentAttentionFloatingWindowController: NSWindowController, 
     var onDismiss: ((String) -> Void)?
 
     private let event: AgentAttentionEvent
-    private let textView = NSTextView()
     private var closingSilently = false
 
     init(event: AgentAttentionEvent) {
@@ -92,9 +93,6 @@ private final class AgentAttentionFloatingWindowController: NSWindowController, 
     func show(at frame: NSRect) {
         window?.setFrame(frame, display: false)
         window?.orderFrontRegardless()
-        if event.allowsTextResponse == true {
-            window?.makeFirstResponder(textView)
-        }
     }
 
     func closeSilently() {
@@ -109,127 +107,174 @@ private final class AgentAttentionFloatingWindowController: NSWindowController, 
     }
 
     private func makeContentView() -> NSView {
-        let root = NSView()
-        root.wantsLayer = true
-        root.layer?.backgroundColor = NSColor.windowBackgroundColor.cgColor
-
-        let stack = NSStackView()
-        stack.orientation = .vertical
-        stack.alignment = .leading
-        stack.spacing = 12
-        stack.translatesAutoresizingMaskIntoConstraints = false
-        root.addSubview(stack)
-
-        let titleRow = NSStackView()
-        titleRow.orientation = .horizontal
-        titleRow.alignment = .centerY
-        titleRow.spacing = 8
-
-        let icon = NSImageView()
-        icon.image = NSImage(
-            systemSymbolName: CormacDesign.AgentAttention.workspaceTabIconSymbolName,
-            accessibilityDescription: nil
-        )
-        icon.contentTintColor = CormacDesign.Color.agentAttentionIcon
-        icon.translatesAutoresizingMaskIntoConstraints = false
-        icon.widthAnchor.constraint(equalToConstant: 18).isActive = true
-        icon.heightAnchor.constraint(equalToConstant: 18).isActive = true
-        titleRow.addArrangedSubview(icon)
-
-        let title = NSTextField.cormacLabel(event.title, style: .titleSmall)
-        title.maximumNumberOfLines = 2
-        title.lineBreakMode = .byWordWrapping
-        titleRow.addArrangedSubview(title)
-        stack.addArrangedSubview(titleRow)
-
-        let meta = NSTextField.cormacLabel(event.agent, style: .caption, color: .secondaryLabelColor)
-        stack.addArrangedSubview(meta)
-
-        let scroll = NSScrollView()
-        scroll.hasVerticalScroller = true
-        scroll.drawsBackground = false
-        scroll.borderType = .bezelBorder
-        scroll.translatesAutoresizingMaskIntoConstraints = false
-        scroll.heightAnchor.constraint(equalToConstant: scrollHeight).isActive = true
-        scroll.widthAnchor.constraint(equalToConstant: 480).isActive = true
-
-        let promptView = NSTextView()
-        promptView.isEditable = false
-        promptView.isSelectable = true
-        promptView.drawsBackground = false
-        promptView.textContainerInset = NSSize(width: 10, height: 10)
-        promptView.font = .systemFont(ofSize: 12.5)
-        promptView.string = fullPromptText()
-        scroll.documentView = promptView
-        stack.addArrangedSubview(scroll)
-
-        if event.allowsTextResponse == true {
-            let promptLabel = NSTextField.cormacLabel(
-                event.textResponsePlaceholder ?? "Reply:",
-                style: .captionMedium
+        NSHostingView(
+            rootView: AgentAttentionFloatingContentView(
+                event: event,
+                onAction: { [weak self] eventID, actionID, text in
+                    self?.onAction?(eventID, actionID, text)
+                },
+                onOpen: { [weak self] eventID in
+                    self?.onOpen?(eventID)
+                },
+                onDismiss: { [weak self] eventID in
+                    self?.onDismiss?(eventID)
+                }
             )
-            stack.addArrangedSubview(promptLabel)
+        )
+    }
+}
 
-            let responseScroll = NSScrollView()
-            responseScroll.hasVerticalScroller = true
-            responseScroll.borderType = .bezelBorder
-            responseScroll.translatesAutoresizingMaskIntoConstraints = false
-            responseScroll.widthAnchor.constraint(equalToConstant: 480).isActive = true
-            responseScroll.heightAnchor.constraint(equalToConstant: 88).isActive = true
-            textView.font = .systemFont(ofSize: 13)
-            textView.textContainerInset = NSSize(width: 8, height: 8)
-            responseScroll.documentView = textView
-            stack.addArrangedSubview(responseScroll)
+private struct AgentAttentionFloatingContentView: View {
+    let event: AgentAttentionEvent
+    let onAction: (String, String, String?) -> Void
+    let onOpen: (String) -> Void
+    let onDismiss: (String) -> Void
+
+    @State private var responseText = ""
+    @FocusState private var responseFocused: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            titleRow
+
+//            Text(event.agent)
+//                .font(.caption)
+//                .foregroundStyle(.secondary)
+
+            promptPanel
+
+            if event.allowsTextResponse == true {
+                replyPanel
+            }
+
+            actionRow
         }
-
-        let buttons = NSStackView()
-        buttons.orientation = .horizontal
-        buttons.alignment = .centerY
-        buttons.spacing = 8
-        buttons.setHuggingPriority(.required, for: .vertical)
-        stack.addArrangedSubview(buttons)
-
-        let actions = event.actions ?? []
-        if actions.isEmpty, event.allowsTextResponse == true {
-            buttons.addArrangedSubview(makeButton(action: AgentAttentionAction(id: "submit", label: "Submit", style: .primary)))
-        } else if actions.isEmpty {
-            buttons.addArrangedSubview(makeButton(action: AgentAttentionAction(id: Self.okActionID, label: "OK", style: .secondary)))
-            buttons.addArrangedSubview(makeButton(action: AgentAttentionAction(id: Self.openActionID, label: "Open", style: .primary)))
-        } else {
-            for action in actions {
-                buttons.addArrangedSubview(makeButton(action: action))
+        .padding(.top, 16)
+        .padding(.horizontal, 16)
+        .padding(.bottom, 16)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        //.background(Color(nsColor: .windowBackgroundColor))
+        .background(Color(nsColor: .init(red: 0.1, green: 0.1, blue: 0.15, alpha: 1.0)))
+        .task {
+            if event.allowsTextResponse == true {
+                responseFocused = true
             }
         }
-
-        NSLayoutConstraint.activate([
-            stack.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 20),
-            stack.trailingAnchor.constraint(lessThanOrEqualTo: root.trailingAnchor, constant: -20),
-            stack.topAnchor.constraint(equalTo: root.topAnchor, constant: 18),
-            stack.bottomAnchor.constraint(lessThanOrEqualTo: root.bottomAnchor, constant: -18),
-        ])
-
-        return root
     }
 
-    private var scrollHeight: CGFloat {
+    private var titleRow: some View {
+        HStack(alignment: .center, spacing: 8) {
+            Image(systemName: CormacDesign.AgentAttention.workspaceTabIconSymbolName)
+                .font(.system(size: 16, weight: .semibold))
+                .foregroundStyle(Color(nsColor: CormacDesign.Color.agentAttentionIcon))
+                .frame(width: 22, height: 22)
+
+            Text(event.title)
+                .font(.system(size: 16, weight: .semibold))
+                .foregroundStyle(.primary)
+                .lineLimit(2)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private var promptPanel: some View {
+        ScrollView {
+            MarkdownMessageView(
+                text: fullPromptText,
+                allowsExternalContent: false,
+                projectPath: event.cwd
+            )
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(10)
+        }
+        .frame(maxWidth: .infinity)
+        .frame(minHeight: promptHeight, maxHeight: .infinity)
+        .scrollIndicators(.hidden)
+        .background(Color(nsColor: .init(red: 0.05, green: 0.05, blue: 0.05, alpha: 1.0)))
+        .clipShape(RoundedRectangle(cornerRadius: 8.0))
+        .overlay(
+            RoundedRectangle(cornerRadius: 8.0)
+                .stroke(Color(nsColor: .separatorColor), lineWidth: 1)
+        )
+    }
+
+    private var replyPanel: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(event.textResponsePlaceholder ?? "Reply:")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.primary)
+
+            TextEditor(text: $responseText)
+                .font(.system(size: 13))
+                .focused($responseFocused)
+                .frame(height: 88)
+                .scrollContentBackground(.hidden)
+                .scrollIndicators(.hidden)
+                .background(Color(nsColor: .init(red: 0.05, green: 0.05, blue: 0.05, alpha: 1.0)))
+                .clipShape(RoundedRectangle(cornerRadius: 8.0))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 8.0)
+                        .stroke(Color(nsColor: .separatorColor), lineWidth: 1)
+                )
+        }
+    }
+
+    private var actionRow: some View {
+        HStack(spacing: 8) {
+            ForEach(resolvedActions) { action in
+                actionButton(action)
+            }
+            Spacer(minLength: 0)
+        }
+    }
+
+    @ViewBuilder
+    private func actionButton(_ action: AgentAttentionAction) -> some View {
+        switch action.style {
+        case .primary:
+            Button(action.label) {
+                handleAction(action)
+            }
+            .buttonStyle(.borderedProminent)
+            .keyboardShortcut(.defaultAction)
+        case .destructive:
+            Button(action.label) {
+                handleAction(action)
+            }
+            .buttonStyle(.bordered)
+            .tint(.red)
+        case .secondary:
+            Button(action.label) {
+                handleAction(action)
+            }
+            .buttonStyle(.bordered)
+        }
+    }
+
+    private var promptHeight: CGFloat {
         if event.allowsTextResponse == true {
             return 230
         }
         return event.isActionable ? 310 : 340
     }
 
-    private func makeButton(action: AgentAttentionAction) -> NSButton {
-        let button = AgentActionButton(title: action.label, target: self, action: #selector(actionButtonPressed(_:)))
-        button.actionID = action.id
-        button.bezelStyle = action.style == .primary ? .rounded : .texturedRounded
-        button.contentTintColor = action.style == .destructive ? .systemRed : nil
-        button.keyEquivalent = action.style == .primary ? "\r" : ""
-        return button
+    private var resolvedActions: [AgentAttentionAction] {
+        let actions = event.actions ?? []
+        if !actions.isEmpty {
+            return actions
+        }
+        if event.allowsTextResponse == true {
+            return [AgentAttentionAction(id: "submit", label: "Submit", style: .primary)]
+        }
+        return [
+            AgentAttentionAction(id: Self.okActionID, label: "OK", style: .secondary),
+            AgentAttentionAction(id: Self.openActionID, label: "Open", style: .primary),
+        ]
     }
 
-    private func fullPromptText() -> String {
+    private var fullPromptText: String {
         if !event.isActionable {
-            return notificationPromptText()
+            return notificationPromptText
         }
         var parts = [event.message]
         if let detail = event.detail, !detail.isEmpty {
@@ -244,7 +289,7 @@ private final class AgentAttentionFloatingWindowController: NSWindowController, 
         return parts.joined(separator: "\n\n")
     }
 
-    private func notificationPromptText() -> String {
+    private var notificationPromptText: String {
         let primaryText: String?
         switch event.source {
         case .acp:
@@ -253,7 +298,7 @@ private final class AgentAttentionFloatingWindowController: NSWindowController, 
             primaryText = event.message.nilIfEmpty ?? event.detail?.nilIfEmpty
         }
         var parts = [
-            primaryText ?? fallbackAttentionMessage(),
+            primaryText ?? fallbackAttentionMessage,
         ]
         if let cwd = event.cwd?.nilIfEmpty {
             parts.append("Path: \(cwd)")
@@ -261,34 +306,33 @@ private final class AgentAttentionFloatingWindowController: NSWindowController, 
         return parts.joined(separator: "\n\n")
     }
 
-    private func fallbackAttentionMessage() -> String {
+    private var fallbackAttentionMessage: String {
         if let cwd = event.cwd?.nilIfEmpty {
             return "\(event.agent) in \(cwd) needs your attention."
         }
         return "\(event.agent) needs your attention."
     }
 
-    @objc private func actionButtonPressed(_ sender: AgentActionButton) {
-        if shouldOpenAndActivate(actionID: sender.actionID) {
-            onOpen?(event.id)
+    private func handleAction(_ action: AgentAttentionAction) {
+        if shouldOpenAndActivate(actionID: action.id) {
+            onOpen(event.id)
             return
         }
-        if shouldDismissOnly(actionID: sender.actionID) {
-            onDismiss?(event.id)
+        if shouldDismissOnly(actionID: action.id) {
+            onDismiss(event.id)
             return
         }
-        let text = textView.string.trimmingCharacters(in: .whitespacesAndNewlines)
-        onAction?(event.id, sender.actionID ?? "submit", text.isEmpty ? nil : text)
+
+        let text = responseText.trimmingCharacters(in: .whitespacesAndNewlines)
+        onAction(event.id, action.id, text.isEmpty ? nil : text)
     }
 
-    private func shouldOpenAndActivate(actionID: String?) -> Bool {
-        guard let actionID else { return false }
+    private func shouldOpenAndActivate(actionID: String) -> Bool {
         if actionID == Self.openActionID { return true }
         return actionID == "open" && isHookNotificationActionPair
     }
 
-    private func shouldDismissOnly(actionID: String?) -> Bool {
-        guard let actionID else { return false }
+    private func shouldDismissOnly(actionID: String) -> Bool {
         if actionID == Self.okActionID { return true }
         return actionID == "ok" && isHookNotificationActionPair
     }
@@ -312,9 +356,86 @@ private final class AgentAttentionPanel: NSPanel {
     override var canBecomeMain: Bool { false }
 }
 
-private final class AgentActionButton: NSButton {
-    var actionID: String?
+#if DEBUG
+private enum AgentAttentionFloatingPreviewData {
+    static var event: AgentAttentionEvent {
+        AgentAttentionEvent(
+            id: "preview-test-notification",
+            source: .terminal,
+            agent: "Cormac Debug",
+            eventName: "debug/test_notification",
+            kind: .question,
+            title: "Test Notification: Command Palette",
+            message: """
+            User: Add a debug-only command palette action named **Test Notification**.
+
+            Codex: I wired it through the command router and scheduled it with a 3-second delay so you have time to switch apps.
+
+            User: The test notification is very empty. Can you give it more content? Something with messages and code and so on.
+
+            This preview exercises markdown, code, actions, and the optional reply field.
+            """,
+            detail: """
+            This synthetic `AgentAttentionEvent` uses the same floating-window layout as a live attention notification. The body is rendered through `MarkdownMessageView`, matching the ACP card markdown path.
+
+            Relevant files:
+
+            - `Sources/Cormac/AgentAttention/AgentAttentionFloatingWindow.swift`
+            - `Sources/ConversationView/MarkdownMessageView.swift`
+            """,
+            workspaceID: "preview-workspace",
+            entryID: "preview-entry",
+            paneID: "preview-pane",
+            cwd: FileManager.default.currentDirectoryPath,
+            sessionID: "preview-session",
+            toolName: "CommandPalette",
+            command: """
+            ```swift
+            AgentAttentionCenter.shared.submit(
+                AgentAttentionEvent(
+                    source: .terminal,
+                    agent: "Cormac Debug",
+                    kind: .question,
+                    title: "Test Notification: Command Palette",
+                    message: conversationExcerpt,
+                    detail: richDebugDetails,
+                    command: swiftSnippet
+                ),
+                forceFloatingWindow: true
+            )
+            ```
+            """,
+            actions: [
+                AgentAttentionAction(id: "looks_good", label: "Looks Good", style: .primary),
+                AgentAttentionAction(id: "needs_more", label: "Needs More", style: .secondary),
+                AgentAttentionAction(id: "dismiss", label: "Dismiss", style: .destructive),
+            ],
+            allowsTextResponse: true,
+            textResponsePlaceholder: "Optional debug reply:",
+            createdAt: Date(timeIntervalSince1970: 1_779_292_800)
+        )
+    }
 }
+
+#Preview("Attention Floating Window") {
+    AgentAttentionFloatingContentView(
+        event: AgentAttentionFloatingPreviewData.event,
+        onAction: { _, _, _ in },
+        onOpen: { _ in },
+        onDismiss: { _ in }
+    )
+    .frame(width: 520, height: 520)
+    .clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
+    .overlay {
+        RoundedRectangle(cornerRadius: 13, style: .continuous)
+            .stroke(Color(nsColor: .separatorColor), lineWidth: 1)
+    }
+    .shadow(color: .black.opacity(0.28), radius: 26, y: 12)
+    .padding(40)
+    .background(Color.black)
+    .preferredColorScheme(.dark)
+}
+#endif
 
 private extension String {
     var nilIfEmpty: String? {

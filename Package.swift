@@ -45,6 +45,7 @@ let package = Package(
                 "CormacWorkspaceUI",
                 "CormacDesignSystem",
                 "CormacACP",
+                "ConversationView",
                 "CormacVimBindings",
                 .product(name: "RighterKit", package: "RighterKit"),
             ],

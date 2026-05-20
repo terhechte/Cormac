@@ -85,6 +85,9 @@ enum ShortcutCommand: String, CaseIterable {
     case resetState
     case openRecentFolders
     case openSettings
+#if DEBUG
+    case testNotification
+#endif
 
     var title: String {
         switch self {
@@ -196,6 +199,10 @@ enum ShortcutCommand: String, CaseIterable {
             return "Open Recent Folder…"
         case .openSettings:
             return "Settings…"
+#if DEBUG
+        case .testNotification:
+            return "Test Notification"
+#endif
         }
     }
 
@@ -229,6 +236,10 @@ enum ShortcutCommand: String, CaseIterable {
             return .view
         case .openSettings:
             return .app
+#if DEBUG
+        case .testNotification:
+            return .view
+#endif
         }
     }
 
@@ -348,6 +359,11 @@ enum ShortcutCommand: String, CaseIterable {
             return .init(menu: .navigate, order: 57, group: 5)
         case .activateWorkspace9:
             return .init(menu: .navigate, order: 58, group: 5)
+
+#if DEBUG
+        case .testNotification:
+            return nil
+#endif
         }
     }
 
@@ -691,6 +707,10 @@ final class ShortcutManager {
             return ShortcutBinding(keyEquivalent: "r", modifiers: [.command])
         case .openSettings:
             return ShortcutBinding(keyEquivalent: ",", modifiers: [.command])
+#if DEBUG
+        case .testNotification:
+            return ShortcutBinding(keyEquivalent: "", modifiers: [])
+#endif
         }
     }
 

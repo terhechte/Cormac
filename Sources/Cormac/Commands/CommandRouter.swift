@@ -23,8 +23,30 @@ final class CommandRouter {
         var commands: [Command] = []
 
         if section == nil || section == .action || section == .open {
+#if DEBUG
+            if section == nil || section == .action {
+                commands.append(
+                    Command(
+                        id: "debug.testNotification",
+                        title: "Test Notification",
+                        subtitle: "Debug",
+                        section: .action,
+                        keybindHint: nil,
+                        handler: { [dispatch] in
+                            dispatch(.testNotification)
+                        }
+                    )
+                )
+            }
+#endif
+
             let workspaceCount = controller?.workspaceCount ?? 0
             for shortcut in ShortcutCommand.allCases {
+#if DEBUG
+                if shortcut == .testNotification {
+                    continue
+                }
+#endif
                 if let requiredIndex = shortcut.workspaceShortcutIndex,
                    requiredIndex >= workspaceCount {
                     continue

@@ -92,6 +92,7 @@
 		AFD85091993F4592B0C120D8 /* ThemingSettingsViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = A176B4E130D04E9AA36BB22F /* ThemingSettingsViewController.swift */; };
 		B6F6A6D38FCE4B7EA7E17C01 /* ShortcutOverviewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = A96E441C31B24A948C55F830 /* ShortcutOverviewController.swift */; };
 		C3BAE12CDDD44982B1298623 /* RighterKit in Frameworks */ = {isa = PBXBuildFile; productRef = C21053F2085B4050AF1C9BFA /* RighterKit */; };
+		C0DEFACE0C0A000000000002 /* ConversationView in Frameworks */ = {isa = PBXBuildFile; productRef = C0DEFACE0C0A000000000001 /* ConversationView */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -199,6 +200,7 @@
 				E6C2B3C23527DB7F72F0B3D4 /* CormacWorkspaceUI in Frameworks */,
 				866FFBD0D77A59F86923F8D9 /* CormacDesignSystem in Frameworks */,
 				E4C3BFD4802B3878289A87FD /* CormacACP in Frameworks */,
+				C0DEFACE0C0A000000000002 /* ConversationView in Frameworks */,
 				ACACA0F2F9D0C3DCF0AADAD9 /* CormacVimBindings in Frameworks */,
 				C3BAE12CDDD44982B1298623 /* RighterKit in Frameworks */,
 				B0B56A209956CD83D00E4E41 /* ApplicationServices.framework in Frameworks */,
@@ -587,6 +589,7 @@
 				138B84131D9F0A8DAE67DC30 /* CormacWorkspaceUI */,
 				EDC0AD12A8D0F67E4FE253E0 /* CormacDesignSystem */,
 				4E1133F5BC5D407FC4A86B77 /* CormacACP */,
+				C0DEFACE0C0A000000000001 /* ConversationView */,
 				26BD013B7DC46FDC00608869 /* CormacVimBindings */,
 				C21053F2085B4050AF1C9BFA /* RighterKit */,
 			);
@@ -1120,6 +1123,10 @@
 		4E1133F5BC5D407FC4A86B77 /* CormacACP */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = CormacACP;
+		};
+		C0DEFACE0C0A000000000001 /* ConversationView */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = ConversationView;
 		};
 		C21053F2085B4050AF1C9BFA /* RighterKit */ = {
 			isa = XCSwiftPackageProductDependency;

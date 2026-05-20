@@ -899,8 +899,77 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate
             showRecentFolderPicker()
         case .openSettings:
             SettingsWindowController.shared.toggle()
+#if DEBUG
+        case .testNotification:
+            scheduleTestNotification()
+#endif
         }
     }
+
+#if DEBUG
+    private func scheduleTestNotification() {
+        let controller = activeController()
+        let workspace = controller?.workspace
+        let entryID = controller?.activeEntryID()
+        let paneID = workspace?.activePaneID
+        let cwd = controller?.fileSearchRootURL()?.path
+            ?? FileManager.default.currentDirectoryPath
+
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3) {
+            let time = DateFormatter.localizedString(from: Date(), dateStyle: .none, timeStyle: .medium)
+            AgentAttentionCenter.shared.submit(
+                AgentAttentionEvent(
+                    source: .terminal,
+                    agent: "Cormac Debug",
+                    eventName: "debug/test_notification",
+                    kind: .question,
+                    title: "Test Notification: Command Palette",
+                    message: """
+                    User: Add a debug-only command palette action named "Test Notification".
+
+                    Codex: I wired it through the command router and scheduled it with a 3-second delay so you have time to switch apps.
+
+                    User: The test notification is very empty. Can you give it more content? Something with messages and code and so on.
+
+                    This notification was triggered at \(time).
+                    """,
+                    detail: """
+                    This is a synthetic AgentAttentionEvent using Cormac's notification pipeline. It includes a conversation excerpt, a detail section, workspace context, a code-like command block, action buttons, and an optional reply field so the debug notification exercises the richer floating-window layout.
+                    """,
+                    workspaceID: workspace?.id.uuidString,
+                    entryID: entryID?.uuidString,
+                    paneID: paneID?.uuidString,
+                    cwd: cwd,
+                    toolName: "CommandPalette",
+                    command: """
+                    ```swift
+                    AgentAttentionCenter.shared.submit(
+                        AgentAttentionEvent(
+                            source: .terminal,
+                            agent: "Cormac Debug",
+                            kind: .question,
+                            title: "Test Notification: Command Palette",
+                            message: conversationExcerpt,
+                            detail: richDebugDetails,
+                            command: swiftSnippet
+                        ),
+                        forceFloatingWindow: true
+                    )
+                    ```
+                    """,
+                    actions: [
+                        AgentAttentionAction(id: "looks_good", label: "Looks Good", style: .primary),
+                        AgentAttentionAction(id: "needs_more", label: "Needs More", style: .secondary),
+                        AgentAttentionAction(id: "dismiss", label: "Dismiss", style: .destructive),
+                    ],
+                    allowsTextResponse: true,
+                    textResponsePlaceholder: "Optional debug reply:"
+                ),
+                forceFloatingWindow: true
+            )
+        }
+    }
+#endif
 
     // MARK: - Ghostty notifications
 
