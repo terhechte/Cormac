@@ -220,7 +220,7 @@ final class AgentHookBridge: @unchecked Sendable {
 final class CormacControlBridge: @unchecked Sendable {
     static let shared = CormacControlBridge()
 
-    private struct BrowserSkillInstallTarget {
+    private struct ToolSkillInstallTarget {
         let name: String
         let configDirectoryURL: URL
         let skillURL: URL
@@ -230,7 +230,7 @@ final class CormacControlBridge: @unchecked Sendable {
     let inboxURL: URL
     let responseURL: URL
     let wrapperDirectoryURL: URL
-    private let browserSkillInstallTargets: [BrowserSkillInstallTarget]
+    private let toolSkillInstallTargets: [ToolSkillInstallTarget]
 
     private let lock = NSLock()
     private var prepared = false
@@ -251,10 +251,10 @@ final class CormacControlBridge: @unchecked Sendable {
         let openCodeDirectoryURL = homeURL
             .appendingPathComponent(".config", isDirectory: true)
             .appendingPathComponent("opencode", isDirectory: true)
-        browserSkillInstallTargets = [
-            Self.browserSkillTarget(name: "Claude Code", configDirectoryURL: claudeDirectoryURL),
-            Self.browserSkillTarget(name: "Codex", configDirectoryURL: codexDirectoryURL),
-            Self.browserSkillTarget(name: "OpenCode", configDirectoryURL: openCodeDirectoryURL),
+        toolSkillInstallTargets = [
+            Self.toolSkillTarget(name: "Claude Code", configDirectoryURL: claudeDirectoryURL),
+            Self.toolSkillTarget(name: "Codex", configDirectoryURL: codexDirectoryURL),
+            Self.toolSkillTarget(name: "OpenCode", configDirectoryURL: openCodeDirectoryURL),
         ]
     }
 
@@ -288,21 +288,41 @@ final class CormacControlBridge: @unchecked Sendable {
             try FileManager.default.createDirectory(at: inboxURL, withIntermediateDirectories: true)
             try FileManager.default.createDirectory(at: responseURL, withIntermediateDirectories: true)
             try FileManager.default.createDirectory(at: wrapperDirectoryURL, withIntermediateDirectories: true)
+            try writeCormacWrapper()
             try writeBrowserWrapper()
             try writeEditorWrapper()
             try writeActionWrapper()
-            try writeBrowserSkillsIfAllowed()
+            try writeToolSkillsIfAllowed()
         } catch {
             // Control tools are opportunistic; terminals should still open
             // normally if the helper wrapper cannot be prepared.
         }
     }
 
-    func handleBrowserSkillPreferenceChange() {
+    func handleToolSkillPreferenceChange() {
         guard AppPreferences.agentBrowserSkillAutoInstall() else { return }
         do {
-            try writeBrowserSkillsToExistingAgentDirectories()
+            try writeToolSkillsToExistingAgentDirectories()
         } catch {}
+    }
+
+    private func writeCormacWrapper() throws {
+        let url = wrapperDirectoryURL.appendingPathComponent("cormac")
+        let helper = helperURL?.path ?? ""
+        let script = """
+        #!/bin/sh
+        helper="${CORMAC_CONTROL_HELPER:-\(helper)}"
+        if [ -z "$helper" ] || [ ! -x "$helper" ]; then
+          echo "cormac: CormacAgentHook helper not found" >&2
+          exit 127
+        fi
+        exec "$helper" --control cormac "$@"
+        """
+        try script.write(to: url, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes(
+            [.posixPermissions: 0o755],
+            ofItemAtPath: url.path
+        )
     }
 
     private func writeBrowserWrapper() throws {
@@ -315,7 +335,7 @@ final class CormacControlBridge: @unchecked Sendable {
           echo "cormac-browser: CormacAgentHook helper not found" >&2
           exit 127
         fi
-        exec "$helper" --control browser "$@"
+        exec "$helper" --control cormac browser "$@"
         """
         try script.write(to: url, atomically: true, encoding: .utf8)
         try FileManager.default.setAttributes(
@@ -334,7 +354,7 @@ final class CormacControlBridge: @unchecked Sendable {
           echo "cedit: CormacAgentHook helper not found" >&2
           exit 127
         fi
-        exec "$helper" --control editor "$@"
+        exec "$helper" --control cormac edit "$@"
         """
         try script.write(to: url, atomically: true, encoding: .utf8)
         try FileManager.default.setAttributes(
@@ -353,7 +373,7 @@ final class CormacControlBridge: @unchecked Sendable {
           echo "cormac-action: CormacAgentHook helper not found" >&2
           exit 127
         fi
-        exec "$helper" --control action "$@"
+        exec "$helper" --control cormac "$@"
         """
         try script.write(to: url, atomically: true, encoding: .utf8)
         try FileManager.default.setAttributes(
@@ -362,41 +382,41 @@ final class CormacControlBridge: @unchecked Sendable {
         )
     }
 
-    private static func browserSkillTarget(name: String, configDirectoryURL: URL) -> BrowserSkillInstallTarget {
+    private static func toolSkillTarget(name: String, configDirectoryURL: URL) -> ToolSkillInstallTarget {
         let skillURL = configDirectoryURL
             .appendingPathComponent("skills", isDirectory: true)
-            .appendingPathComponent("cormac-browser", isDirectory: true)
+            .appendingPathComponent("cormac", isDirectory: true)
             .appendingPathComponent("SKILL.md")
-        return BrowserSkillInstallTarget(name: name, configDirectoryURL: configDirectoryURL, skillURL: skillURL)
+        return ToolSkillInstallTarget(name: name, configDirectoryURL: configDirectoryURL, skillURL: skillURL)
     }
 
-    private func writeBrowserSkillsIfAllowed() throws {
+    private func writeToolSkillsIfAllowed() throws {
         guard AppPreferences.agentBrowserSkillAutoInstall() else { return }
-        try writeBrowserSkillsToExistingAgentDirectories()
+        try writeToolSkillsToExistingAgentDirectories()
     }
 
-    private func writeBrowserSkillsToExistingAgentDirectories() throws {
-        for target in browserSkillInstallTargets where directoryExists(at: target.configDirectoryURL) {
-            try writeBrowserSkill(to: target)
+    private func writeToolSkillsToExistingAgentDirectories() throws {
+        for target in toolSkillInstallTargets where directoryExists(at: target.configDirectoryURL) {
+            try writeToolSkill(to: target)
         }
     }
 
-    private func writeBrowserSkill(to target: BrowserSkillInstallTarget) throws {
+    private func writeToolSkill(to target: ToolSkillInstallTarget) throws {
         let text = """
         ---
-        name: cormac-browser
-        description: Control Cormac's in-app browser cards. Use when the user asks to open a website in Cormac, use cormac-browser, browse with Cormac, inspect a webpage, click/type/scroll in a browser card, or close a browser card.
-        allowed-tools: Bash(cormac-browser *)
+        name: cormac
+        description: Remote-control Cormac. Use when the user asks to control Cormac, open websites or files in Cormac, create/focus/close Cormac cards or workspaces, use browser cards, or send text into Cormac.
+        allowed-tools: Bash(cormac *), Bash(cedit *)
         ---
 
-        # Cormac Browser
+        # Cormac Remote Control
 
-        `cormac-browser` is a shell command available in Cormac-launched terminal sessions. It may not appear as a native \(target.name) tool. Use shell execution to run it.
+        `cormac` is a shell command available in Cormac-launched terminal sessions. It may not appear as a native \(target.name) tool. Use shell execution to run it.
 
         Before the first use in a session, check that it is available:
 
         ```bash
-        command -v cormac-browser
+        command -v cormac
         ```
 
         If it is missing, tell the user to open a new Cormac terminal or coding-agent card so the Cormac environment is refreshed.
@@ -404,18 +424,15 @@ final class CormacControlBridge: @unchecked Sendable {
         ## Common Commands
 
         ```bash
-        cormac-browser open https://slashdot.org
-        cormac-browser close
-        cormac-browser list
-        cormac-browser state
-        cormac-browser navigate https://example.com
-        cormac-browser search "query"
-        cormac-browser click 3
-        cormac-browser input 5 "text"
-        cormac-browser scroll down
-        cormac-browser find_text "text"
-        cormac-browser evaluate "document.title"
-        cormac-browser screenshot /tmp/cormac-browser.png
+        cormac new_workspace
+        cormac new_web_card --url https://slashdot.org
+        cormac browser state
+        cormac browser navigate https://example.com
+        cormac browser click 3
+        cormac browser input 5 "text"
+        cormac terminal_insert_text --text "ls -la"
+        cormac settings_set --key terminal_font_size --value 14
+        cedit Sources/App.swift
         ```
 
         The command prints JSON. Inspect `ok`, `error`, and `result`. Report failures plainly instead of claiming the command is not a tool.

@@ -26,6 +26,7 @@ final class AISettingsViewController: NSViewController {
     private let apiKeyField = NSSecureTextField()
     private let apiModelField = NSTextField()
     private let apiStatusLabel = NSTextField(labelWithString: "")
+    private let agentPopup = NSPopUpButton()
     private let agentStatusLabel = NSTextField(labelWithString: "")
     private let statusLabel = NSTextField(labelWithString: "")
     private let progressIndicator = NSProgressIndicator()
@@ -201,7 +202,10 @@ final class AISettingsViewController: NSViewController {
 
         configureSection(agentSection)
         agentSection.addArrangedSubview(makeSectionLabel("Agent"))
-        agentSection.addArrangedSubview(makeInfoLabel("Uses an installed command-line agent for one-shot command suggestions. Cormac checks for Codex first, then Claude."))
+        agentSection.addArrangedSubview(makeInfoLabel("Uses an installed command-line agent for one-shot command suggestions."))
+        agentPopup.target = self
+        agentPopup.action = #selector(agentChanged(_:))
+        agentSection.addArrangedSubview(makeFormRow(label: "Agent:", content: agentPopup))
         agentStatusLabel.font = .systemFont(ofSize: 12)
         agentStatusLabel.textColor = .secondaryLabelColor
         agentStatusLabel.maximumNumberOfLines = 3
@@ -401,13 +405,36 @@ final class AISettingsViewController: NSViewController {
     private func refreshAgentStatus() {
         let resolver = CommandLineAgentResolver()
         let configurations = resolver.resolvedConfigurations()
-        if let configuration = configurations.first {
-            let remaining = configurations.dropFirst().map { $0.client.displayName }
-            let fallback = remaining.isEmpty ? "" : " Other available agents: \(remaining.joined(separator: ", "))."
-            agentStatusLabel.stringValue = "Ready to call \(configuration.client.displayName): \(configuration.executableURL.path).\(fallback)"
+        agentPopup.removeAllItems()
+
+        guard !configurations.isEmpty else {
+            agentPopup.addItem(withTitle: "No installed agents")
+            agentPopup.isEnabled = false
+            let supported = CommandLineAgentResolver.supportedClients.map(\.executableName).joined(separator: ", ")
+            agentStatusLabel.stringValue = "Install one of: \(supported). Make it available on PATH before using the command composer."
+            return
+        }
+
+        agentPopup.isEnabled = true
+        for configuration in configurations {
+            agentPopup.addItem(withTitle: configuration.client.displayName)
+            agentPopup.lastItem?.representedObject = configuration.client.rawValue
+            agentPopup.lastItem?.toolTip = configuration.executableURL.path
+        }
+
+        let preferredClient = settings.selectedAgentClient
+        let selectedIndex = configurations.firstIndex { $0.client == preferredClient } ?? 0
+        agentPopup.selectItem(at: selectedIndex)
+
+        let configuration = configurations[selectedIndex]
+        let remaining = configurations
+            .filter { $0.client != configuration.client }
+            .map { $0.client.displayName }
+        let fallback = remaining.isEmpty ? "" : " Other installed agents: \(remaining.joined(separator: ", "))."
+        if let preferredClient, preferredClient != configuration.client {
+            agentStatusLabel.stringValue = "\(preferredClient.displayName) is not installed. Ready to call \(configuration.client.displayName): \(configuration.executableURL.path).\(fallback)"
         } else {
-            let supported = CommandLineAgentResolver.supportedClients.map(\.displayName).joined(separator: " or ")
-            agentStatusLabel.stringValue = "Install \(supported) and make it available on PATH before using the command composer."
+            agentStatusLabel.stringValue = "Ready to call \(configuration.client.displayName): \(configuration.executableURL.path).\(fallback)"
         }
     }
 
@@ -453,6 +480,13 @@ final class AISettingsViewController: NSViewController {
     @objc private func apiPresetChanged(_ sender: NSPopUpButton) {
         guard let id = sender.selectedItem?.representedObject as? String else { return }
         settings.openAICompatiblePresetID = id
+        refresh()
+    }
+
+    @objc private func agentChanged(_ sender: NSPopUpButton) {
+        guard let rawValue = sender.selectedItem?.representedObject as? String,
+              let client = CommandLineAgentClient(rawValue: rawValue) else { return }
+        settings.selectedAgentClient = client
         refresh()
     }
 

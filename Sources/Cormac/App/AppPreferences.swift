@@ -33,10 +33,10 @@ final class AppPreferences {
         defaults.bool(forKey: Key.cliAgentNotificationHooksAutoInstall.rawValue)
     }
 
-    /// Whether Cormac is allowed to write browser discovery skills into
+    /// Whether Cormac is allowed to write remote-control discovery skills into
     /// existing local agent config directories, such as `~/.claude`,
     /// `~/.codex`, and `~/.config/opencode`. Defaults to `false`; ACP
-    /// coding-agent cards receive the browser control environment directly
+    /// coding-agent cards receive the Cormac control environment directly
     /// and do not need this filesystem write.
     nonisolated static func agentBrowserSkillAutoInstall(in defaults: UserDefaults = .standard) -> Bool {
         defaults.bool(forKey: Key.agentBrowserSkillAutoInstall.rawValue)

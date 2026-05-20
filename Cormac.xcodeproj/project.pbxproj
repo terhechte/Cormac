@@ -46,6 +46,7 @@
 		7D3DC9D7AAAB05B08C0A339E /* CommandRouter.swift in Sources */ = {isa = PBXBuildFile; fileRef = D8A6705B70ACD5988F9E3633 /* CommandRouter.swift */; };
 		7E65D459F7A82C648CA4BC9C /* WorkspaceEditorPopover.swift in Sources */ = {isa = PBXBuildFile; fileRef = F261D0EDE2757B3BDB0A03F6 /* WorkspaceEditorPopover.swift */; };
 		7FEF428974E7E008AA3989C5 /* GhosttyRuntime.swift in Sources */ = {isa = PBXBuildFile; fileRef = EAB21A74632744E9CAF19D47 /* GhosttyRuntime.swift */; };
+		801A43DE97A8492D8E94842B /* RemoteActionController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2DE81BA68C4F4C52A1AFC3B0 /* RemoteActionController.swift */; };
 		80A2DEC02A1EDD99F6BEFC40 /* QuickTerminalPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 332380F406ECF02CCD119087 /* QuickTerminalPanel.swift */; };
 		86363C49E2CE2BB140F14915 /* WorkspaceStatePersistence.swift in Sources */ = {isa = PBXBuildFile; fileRef = 83091F611AD1D0019A80C745 /* WorkspaceStatePersistence.swift */; };
 		866FFBD0D77A59F86923F8D9 /* CormacDesignSystem in Frameworks */ = {isa = PBXBuildFile; productRef = EDC0AD12A8D0F67E4FE253E0 /* CormacDesignSystem */; };
@@ -117,6 +118,7 @@
 		2341FED2F50E3F156ED7487B /* Cormac */ = {isa = PBXFileReference; lastKnownFileType = folder; name = Cormac; path = .; sourceTree = SOURCE_ROOT; };
 		24DCD9A59AB08578056200B1 /* ImageContent.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ImageContent.swift; sourceTree = "<group>"; };
 		26AF803E024D2ADB341D7580 /* SplitTree.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SplitTree.swift; sourceTree = "<group>"; };
+		2DE81BA68C4F4C52A1AFC3B0 /* RemoteActionController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RemoteActionController.swift; sourceTree = "<group>"; };
 		2A2A33EB87D703A35FB865C8 /* WorkspaceEntry.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkspaceEntry.swift; sourceTree = "<group>"; };
 		31EB38063A3244EC81E2E544 /* WorkspaceWindowController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkspaceWindowController.swift; sourceTree = "<group>"; };
 		332380F406ECF02CCD119087 /* QuickTerminalPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QuickTerminalPanel.swift; sourceTree = "<group>"; };
@@ -519,6 +521,7 @@
 			children = (
 				E9240A2357F6A7BB757A36BD /* Command.swift */,
 				D8A6705B70ACD5988F9E3633 /* CommandRouter.swift */,
+				2DE81BA68C4F4C52A1AFC3B0 /* RemoteActionController.swift */,
 			);
 			path = Commands;
 			sourceTree = "<group>";
@@ -754,6 +757,7 @@
 				38F29D24E86E3E1321FF9176 /* PaneHistoryWindowController.swift in Sources */,
 				80A2DEC02A1EDD99F6BEFC40 /* QuickTerminalPanel.swift in Sources */,
 				7BA3C36998A53EA87245CD6A /* RecentFolders.swift in Sources */,
+				801A43DE97A8492D8E94842B /* RemoteActionController.swift in Sources */,
 				8D04EFCDEFAD171875B25931 /* SettingsWindowController.swift in Sources */,
 				B6F6A6D38FCE4B7EA7E17C01 /* ShortcutOverviewController.swift in Sources */,
 				EBD60F59E0999711B0EB32DB /* ShortcutManager.swift in Sources */,

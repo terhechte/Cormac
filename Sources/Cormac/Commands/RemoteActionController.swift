@@ -91,7 +91,7 @@ final class RemoteActionController {
             return success("Performed \(cardAction.title).", action: action, controller: controller)
         }
 
-        return .failure("Unsupported Cormac action: \(request.command). Run `cormac-action list` to inspect supported actions.")
+        return .failure("Unsupported Cormac action: \(request.command). Run `cormac list` to inspect supported actions.")
     }
 
     private func handlePayloadAction(
@@ -440,8 +440,8 @@ final class RemoteActionController {
         case "cli_agent_notification_hooks_auto_install", "agent_hooks_auto_install":
             guard let value = value.flatMap(Self.boolValue) else { return .failure("cli_agent_notification_hooks_auto_install requires a boolean value.") }
             preferences.cliAgentNotificationHooksAutoInstall = value
-        case "agent_browser_skill_auto_install", "browser_skill_auto_install":
-            guard let value = value.flatMap(Self.boolValue) else { return .failure("agent_browser_skill_auto_install requires a boolean value.") }
+        case "agent_tool_skill_auto_install", "tool_skill_auto_install", "agent_browser_skill_auto_install", "browser_skill_auto_install":
+            guard let value = value.flatMap(Self.boolValue) else { return .failure("agent_tool_skill_auto_install requires a boolean value.") }
             preferences.agentBrowserSkillAutoInstall = value
         case "agent_custom_notifications_enabled", "custom_agent_notifications":
             guard let value = value.flatMap(Self.boolValue) else { return .failure("agent_custom_notifications_enabled requires a boolean value.") }
@@ -476,7 +476,7 @@ final class RemoteActionController {
             .sorted()
             .joined(separator: "\n")
         let text = """
-        RemoteActionController actions are invoked as `cormac-action <action> [--key value]`.
+        RemoteActionController actions are invoked as `cormac <action> [--key value]`.
 
         Generic action groups:
         new_card, new_terminal_card, new_web_card, new_editor_card, new_image_pdf_card, new_file_list_card, new_git_diff_card, new_coding_agent_card

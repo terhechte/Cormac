@@ -466,7 +466,7 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NST
                 return .success(CormacBrowserToolResult(message: request.arguments["message"] ?? "Done"))
             default:
                 guard let target = browserTarget(for: request) else {
-                    return .failure("No browser card is available. Run `cormac-browser open [url]` first.")
+                    return .failure("No browser card is available. Run `cormac browser open [url]` first.")
                 }
                 let result = try await performBrowserCommand(command, request: request, target: target)
                 return .success(enrich(result, with: target))

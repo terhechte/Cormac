@@ -11,18 +11,19 @@ need to live in the same type/file or introduce a public command facade.
 The generic facade is named `RemoteActionController`
 (`Sources/Cormac/Commands/RemoteActionController.swift`). It receives the
 existing `CormacControlRequest` with `kind: "action"`, treats `command` as the
-action name, and treats `arguments` as the optional string payload. The CLI
-entry point is `cormac-action`, installed beside `cormac-browser` and `cedit`.
+action name, and treats `arguments` as the optional string payload. The primary
+CLI entry point is `cormac`; `cedit` remains as a quick editor alias.
 
 Examples:
 
 ```bash
-cormac-action new_workspace
-cormac-action new_web_card --url https://example.com
-cormac-action new_card --kind terminal --position end
-cormac-action terminal_insert_text --text "ls -la"
-cormac-action browser_state
-cormac-action settings_set --key terminal_font_size --value 14
+cormac new_workspace
+cormac new_web_card --url https://example.com
+cormac new_card --kind terminal --position end
+cormac terminal_insert_text --text "ls -la"
+cormac browser state
+cormac settings_set --key terminal_font_size --value 14
+cedit Sources/App.swift
 ```
 
 ## Global Workspace, Card, and View Commands
@@ -321,7 +322,7 @@ cormac-action settings_set --key terminal_font_size --value 14
 | AI: choose/reset storage folder | Buttons | `AISettingsViewController.chooseStorageFolder(_:)`, `resetStorageFolder(_:)` |
 | AI: choose/clear existing model folder | Buttons | `AISettingsViewController.chooseExternalFolder(_:)`, `clearExternalFolder(_:)` |
 | AI: download/cancel model | Buttons | `AISettingsViewController.downloadSelectedModel(_:)`, `cancelDownload(_:)` |
-| Agent Alerts: hook/browser/banner toggles | Checkboxes | `Sources/Cormac/UI/Settings/AgentAlertsSettingsViewController.swift` - `hooksCheckboxChanged(_:)`, `autoInstallCheckboxChanged(_:)`, `agentBrowserSkillCheckboxChanged(_:)`, `customNotificationsCheckboxChanged(_:)` |
+| Agent Alerts: hook/tool/banner toggles | Checkboxes | `Sources/Cormac/UI/Settings/AgentAlertsSettingsViewController.swift` - `hooksCheckboxChanged(_:)`, `autoInstallCheckboxChanged(_:)`, `agentBrowserSkillCheckboxChanged(_:)`, `customNotificationsCheckboxChanged(_:)` |
 | Agent Alerts: open system notification settings | Button | `AgentAlertsSettingsViewController.openSystemNotificationSettings(_:)` |
 | Agent Alerts: show test prompt | Button | `AgentAlertsSettingsViewController.showTestPrompt(_:)` |
 | Coding Agents: add existing client | Button | `Sources/CormacACP/ACPClientsSettingsViewController.swift` - `addExisting(_:)` |

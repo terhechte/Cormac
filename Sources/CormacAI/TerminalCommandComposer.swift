@@ -313,7 +313,7 @@ private struct CommandLineAgentCommandSuggester: Sendable {
             try? stderrHandle.close()
         }
 
-        let invocation = invocation(finalOutputURL: finalOutputURL, workingDirectory: workingDirectory)
+        let invocation = invocation(prompt: prompt, finalOutputURL: finalOutputURL, workingDirectory: workingDirectory)
         let process = Process()
         process.executableURL = configuration.executableURL
         process.arguments = invocation.arguments
@@ -335,7 +335,7 @@ private struct CommandLineAgentCommandSuggester: Sendable {
         }
 
         if let stdin = process.standardInput as? Pipe {
-            if let data = prompt.data(using: .utf8) {
+            if let data = invocation.standardInput?.data(using: .utf8) {
                 try? stdin.fileHandleForWriting.write(contentsOf: data)
             }
             try? stdin.fileHandleForWriting.close()
@@ -385,13 +385,16 @@ private struct CommandLineAgentCommandSuggester: Sendable {
         return selectedOutput
     }
 
-    private func invocation(finalOutputURL: URL, workingDirectory: URL?) -> CommandLineAgentInvocation {
+    private func invocation(
+        prompt: String,
+        finalOutputURL: URL,
+        workingDirectory: URL?
+    ) -> CommandLineAgentInvocation {
         switch configuration.client {
         case .codex:
             var arguments = [
                 "exec",
                 "--sandbox", "read-only",
-                "--ask-for-approval", "never",
                 "--skip-git-repo-check",
                 "--ephemeral",
                 "--ignore-rules",
@@ -402,7 +405,7 @@ private struct CommandLineAgentCommandSuggester: Sendable {
                 arguments.append(contentsOf: ["-C", workingDirectory.path])
             }
             arguments.append("-")
-            return CommandLineAgentInvocation(arguments: arguments)
+            return CommandLineAgentInvocation(arguments: arguments, standardInput: prompt)
         case .claude:
             return CommandLineAgentInvocation(
                 arguments: [
@@ -411,7 +414,49 @@ private struct CommandLineAgentCommandSuggester: Sendable {
                     "--no-session-persistence",
                     "--permission-mode", "dontAsk",
                     "--tools", "",
-                ]
+                ],
+                standardInput: prompt
+            )
+        case .kimi:
+            var arguments = [
+                "--quiet",
+                "--input-format", "text",
+            ]
+            if let workingDirectory, Self.directoryExists(workingDirectory) {
+                arguments.append(contentsOf: ["--work-dir", workingDirectory.path])
+            }
+            return CommandLineAgentInvocation(arguments: arguments, standardInput: prompt)
+        case .openCode:
+            var arguments = [
+                "run",
+                "--title", "Cormac Command Composer",
+            ]
+            if let workingDirectory, Self.directoryExists(workingDirectory) {
+                arguments.append(contentsOf: ["--dir", workingDirectory.path])
+            }
+            arguments.append(prompt)
+            return CommandLineAgentInvocation(arguments: arguments, standardInput: nil)
+        case .pi:
+            return CommandLineAgentInvocation(
+                arguments: ["-p", prompt],
+                standardInput: nil
+            )
+        case .gemini:
+            return CommandLineAgentInvocation(
+                arguments: [
+                    "--prompt", prompt,
+                    "--approval-mode", "plan",
+                    "--output-format", "text",
+                ],
+                standardInput: nil
+            )
+        case .cursorAgent:
+            return CommandLineAgentInvocation(
+                arguments: [
+                    "--print", prompt,
+                    "--output-format", "text",
+                ],
+                standardInput: nil
             )
         }
     }
@@ -448,6 +493,7 @@ private struct CommandLineAgentCommandSuggester: Sendable {
 
 private struct CommandLineAgentInvocation {
     let arguments: [String]
+    let standardInput: String?
 }
 
 private struct AppleFoundationCommandSuggester: Sendable {

@@ -15,6 +15,10 @@ struct CormacAgentHook {
             runControl(kind: "browser", args: args)
             return
         }
+        if URL(fileURLWithPath: CommandLine.arguments.first ?? "").lastPathComponent == "cormac" {
+            runControl(kind: "cormac", args: args)
+            return
+        }
         if URL(fileURLWithPath: CommandLine.arguments.first ?? "").lastPathComponent == "cedit" {
             runControl(kind: "editor", args: args)
             return
@@ -43,6 +47,10 @@ struct CormacAgentHook {
     }
 
     private static func runControl(kind: String, args: [String]) {
+        if kind == "cormac" {
+            runCormacControl(args: args)
+            return
+        }
         if kind == "editor" {
             runEditorControl(args: args)
             return
@@ -82,6 +90,29 @@ struct CormacAgentHook {
             parsed: parsed,
             timeout: timeout
         )
+    }
+
+    private static func runCormacControl(args: [String]) {
+        guard let rawFirst = args.first else {
+            print(cormacControlHelp)
+            return
+        }
+        if ["help", "--help", "-h"].contains(rawFirst) {
+            print(cormacControlHelp)
+            return
+        }
+
+        let first = normalizedControlCommand(rawFirst)
+        switch first {
+        case "browser", "web":
+            runControl(kind: "browser", args: Array(args.dropFirst()))
+        case "edit", "editor", "open_file":
+            runEditorControl(args: Array(args.dropFirst()))
+        case "action":
+            runActionControl(args: Array(args.dropFirst()))
+        default:
+            runActionControl(args: args)
+        }
     }
 
     private static func runActionControl(args: [String]) {
@@ -451,13 +482,13 @@ struct CormacAgentHook {
 
     private static var browserControlHelp: String {
         """
-        cormac-browser: control Cormac browser cards from an agent terminal.
+        cormac browser: control Cormac browser cards from an agent terminal.
 
         Card commands:
-          cormac-browser open [url]                 Open a browser card next to the current card
-          cormac-browser close                      Close the current/nearest browser card
-          cormac-browser list                       List browser cards
-          cormac-browser switch <index|entry-id>    Focus a browser card
+          cormac browser open [url]                 Open a browser card next to the current card
+          cormac browser close                      Close the current/nearest browser card
+          cormac browser list                       List browser cards
+          cormac browser switch <index|entry-id>    Focus a browser card
 
         Browser-use commands:
           state, search, navigate, go_back, wait, click, input, upload_file,
@@ -466,22 +497,31 @@ struct CormacAgentHook {
           replace_file, done
 
         Examples:
-          cormac-browser open https://example.com
-          cormac-browser state
-          cormac-browser click 3
-          cormac-browser input 5 "hello"
-          cormac-browser evaluate "document.title"
+          cormac browser open https://example.com
+          cormac browser state
+          cormac browser click 3
+          cormac browser input 5 "hello"
+          cormac browser evaluate "document.title"
+
+        Legacy alias:
+          cormac-browser <command> [...]
         """
     }
 
     private static var editorControlHelp: String {
         """
-        cedit: open files in Cormac's internal editor.
+        cormac edit: open files in Cormac's internal editor.
 
         Usage:
+          cormac edit <path>
+          cormac edit +<line> <path>
+          cormac edit open <path>
           cedit <path>
           cedit +<line> <path>
           cedit open <path>
+
+        Quick alias:
+          cedit <path>
 
         Options:
           --line <n>       Move the editor cursor to line n
@@ -492,19 +532,22 @@ struct CormacAgentHook {
 
     private static var actionControlHelp: String {
         """
-        cormac-action: run a Cormac remote action.
+        cormac: run a Cormac remote action.
 
         Usage:
-          cormac-action <action> [--key value ...]
-          cormac-action list
+          cormac <action> [--key value ...]
+          cormac action <action> [--key value ...]
+          cormac browser <command> [...]
+          cormac edit <path>
+          cormac list
 
         Examples:
-          cormac-action new_workspace
-          cormac-action new_web_card --url https://example.com
-          cormac-action new_card --kind terminal --position end
-          cormac-action terminal_insert_text --text "ls -la"
-          cormac-action browser_state
-          cormac-action settings_set --key terminal_font_size --value 14
+          cormac new_workspace
+          cormac new_web_card --url https://example.com
+          cormac new_card --kind terminal --position end
+          cormac terminal_insert_text --text "ls -la"
+          cormac browser state
+          cormac settings_set --key terminal_font_size --value 14
 
         Options:
           --workspace-id <uuid>   Target workspace
@@ -512,6 +555,31 @@ struct CormacAgentHook {
           --pane-id <uuid>        Target pane
           --payload-json <json>   Merge a flat JSON object into the payload
           --timeout <sec>         Wait time for Cormac to respond
+        """
+    }
+
+    private static var cormacControlHelp: String {
+        """
+        cormac: remote-control Cormac.
+
+        Usage:
+          cormac <action> [--key value ...]
+          cormac action <action> [--key value ...]
+          cormac browser <command> [...]
+          cormac edit <path>
+          cormac list
+
+        Quick aliases:
+          cedit <path>                 Open a file in Cormac's editor
+          cormac-browser <command>     Legacy browser-control alias
+          cormac-action <action>       Legacy action alias
+
+        Examples:
+          cormac new_workspace
+          cormac new_web_card --url https://example.com
+          cormac browser state
+          cormac edit +42 Sources/App.swift
+          cormac terminal_insert_text --text "ls -la"
         """
     }
 

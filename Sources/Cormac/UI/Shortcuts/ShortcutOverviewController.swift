@@ -50,7 +50,7 @@ final class ShortcutOverviewController: NSObject {
     ) {
         guard let host else { return }
         dismissDetachedWindow()
-        overlayContentView.update(snapshot: snapshot)
+        overlayContentView.update(snapshot: snapshot, showsEscapeHint: true)
         overlayContentView.onDismiss = { [weak self] in self?.dismiss() }
 
         activeHost = host
@@ -139,7 +139,7 @@ private final class ShortcutOverviewWindowController: NSWindowController, NSWind
     }
 
     func show(snapshot: ShortcutOverviewSnapshot, near referenceWindow: NSWindow?) {
-        contentView.update(snapshot: snapshot)
+        contentView.update(snapshot: snapshot, showsEscapeHint: false)
         positionIfNeeded(near: referenceWindow)
         showWindow(nil)
         window?.makeKeyAndOrderFront(nil)
@@ -180,7 +180,7 @@ private final class ShortcutOverviewContentView: CormacOverlayPanelView {
 
     override init(frame frameRect: NSRect) {
         hostingController = NSHostingController(
-            rootView: ShortcutOverviewRootView(snapshot: .empty)
+            rootView: ShortcutOverviewRootView(snapshot: .empty, showsEscapeHint: true)
         )
         super.init(frame: frameRect)
 
@@ -200,8 +200,11 @@ private final class ShortcutOverviewContentView: CormacOverlayPanelView {
 
     override var acceptsFirstResponder: Bool { true }
 
-    func update(snapshot: ShortcutOverviewSnapshot) {
-        hostingController.rootView = ShortcutOverviewRootView(snapshot: snapshot)
+    func update(snapshot: ShortcutOverviewSnapshot, showsEscapeHint: Bool) {
+        hostingController.rootView = ShortcutOverviewRootView(
+            snapshot: snapshot,
+            showsEscapeHint: showsEscapeHint
+        )
     }
 
     override func cancelOperation(_ sender: Any?) {
@@ -211,6 +214,9 @@ private final class ShortcutOverviewContentView: CormacOverlayPanelView {
 
 private struct ShortcutOverviewRootView: View {
     let snapshot: ShortcutOverviewSnapshot
+    let showsEscapeHint: Bool
+    @State private var searchText = ""
+    @FocusState private var searchFieldFocused: Bool
 
     var body: some View {
         GeometryReader { proxy in
@@ -228,32 +234,37 @@ private struct ShortcutOverviewRootView: View {
     }
 
     private var header: some View {
-        HStack(alignment: .center, spacing: 14) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text(snapshot.title)
-                    .font(.system(size: 22, weight: .semibold))
-                    .foregroundStyle(Color(nsColor: .labelColor))
-                HStack(spacing: 8) {
-                    Text(snapshot.activeCardTitle)
-                        .font(.system(size: 12, weight: .semibold))
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(alignment: .center, spacing: 14) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(snapshot.title)
+                        .font(.system(size: 22, weight: .semibold))
                         .foregroundStyle(Color(nsColor: .labelColor))
-                    if let subtitle = snapshot.activeCardSubtitle, !subtitle.isEmpty {
-                        Text(subtitle)
-                            .font(.system(size: 12))
-                            .foregroundStyle(Color(nsColor: .secondaryLabelColor))
+                    HStack(spacing: 8) {
+                        Text(snapshot.activeCardTitle)
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(Color(nsColor: .labelColor))
+                        if let subtitle = snapshot.activeCardSubtitle, !subtitle.isEmpty {
+                            Text(subtitle)
+                                .font(.system(size: 12))
+                                .foregroundStyle(Color(nsColor: .secondaryLabelColor))
+                        }
                     }
                 }
+                Spacer(minLength: 12)
+                if showsEscapeHint {
+                    Text("Esc")
+                        .font(.system(size: 12, weight: .semibold, design: .monospaced))
+                        .foregroundStyle(Color(nsColor: .secondaryLabelColor))
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 5)
+                        .background(
+                            RoundedRectangle(cornerRadius: 5)
+                                .fill(Color(nsColor: .labelColor).opacity(0.08))
+                        )
+                }
             }
-            Spacer(minLength: 12)
-            Text("Esc")
-                .font(.system(size: 12, weight: .semibold, design: .monospaced))
-                .foregroundStyle(Color(nsColor: .secondaryLabelColor))
-                .padding(.horizontal, 8)
-                .padding(.vertical, 5)
-                .background(
-                    RoundedRectangle(cornerRadius: 5)
-                        .fill(Color(nsColor: .labelColor).opacity(0.08))
-                )
+            searchField
         }
         .padding(.horizontal, 26)
         .padding(.vertical, 20)
@@ -261,7 +272,12 @@ private struct ShortcutOverviewRootView: View {
 
     @ViewBuilder
     private func overviewContent(width: CGFloat) -> some View {
-        if width >= 880 {
+        if hasActiveSearch && filteredGlobalSections.isEmpty && filteredActiveCardSections.isEmpty {
+            Text("No matching shortcuts")
+                .font(.system(size: 13))
+                .foregroundStyle(Color(nsColor: .secondaryLabelColor))
+                .frame(maxWidth: .infinity, alignment: .leading)
+        } else if width >= 880 {
             HStack(alignment: .top, spacing: 26) {
                 globalColumn
                     .frame(maxWidth: .infinity, alignment: .topLeading)
@@ -286,7 +302,7 @@ private struct ShortcutOverviewRootView: View {
                 alignment: .leading,
                 spacing: 18
             ) {
-                ForEach(Array(snapshot.globalSections.enumerated()), id: \.offset) { _, section in
+                ForEach(Array(filteredGlobalSections.enumerated()), id: \.offset) { _, section in
                     ShortcutOverviewSectionView(section: section)
                 }
             }
@@ -296,10 +312,93 @@ private struct ShortcutOverviewRootView: View {
     private var activeCardColumn: some View {
         VStack(alignment: .leading, spacing: 18) {
             columnHeader("Active Card")
-            ForEach(Array(snapshot.activeCardSections.enumerated()), id: \.offset) { _, section in
+            ForEach(Array(filteredActiveCardSections.enumerated()), id: \.offset) { _, section in
                 ShortcutOverviewSectionView(section: section)
             }
         }
+    }
+
+    private var searchField: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "magnifyingglass")
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(Color(nsColor: .secondaryLabelColor))
+            TextField("Search shortcuts", text: $searchText)
+                .textFieldStyle(.plain)
+                .font(.system(size: 13))
+                .focused($searchFieldFocused)
+                .onAppear {
+                    DispatchQueue.main.async {
+                        searchFieldFocused = true
+                    }
+                }
+            if hasActiveSearch {
+                Button {
+                    searchText = ""
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(Color(nsColor: .secondaryLabelColor))
+                }
+                .buttonStyle(.plain)
+                .help("Clear search")
+            }
+        }
+        .padding(.horizontal, 11)
+        .padding(.vertical, 8)
+        .background(
+            RoundedRectangle(cornerRadius: 7)
+                .fill(Color(nsColor: .textBackgroundColor).opacity(0.55))
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 7)
+                .stroke(Color(nsColor: .separatorColor).opacity(0.6), lineWidth: 1)
+        )
+    }
+
+    private var hasActiveSearch: Bool {
+        !normalizedSearchText.isEmpty
+    }
+
+    private var normalizedSearchText: String {
+        searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    }
+
+    private var filteredGlobalSections: [ShortcutOverviewSection] {
+        filteredSections(snapshot.globalSections)
+    }
+
+    private var filteredActiveCardSections: [ShortcutOverviewSection] {
+        filteredSections(snapshot.activeCardSections)
+    }
+
+    private func filteredSections(_ sections: [ShortcutOverviewSection]) -> [ShortcutOverviewSection] {
+        let query = normalizedSearchText
+        guard !query.isEmpty else { return sections }
+        return sections.compactMap { section in
+            if section.title.lowercased().contains(query) {
+                return section
+            }
+            let rows = section.rows.filter { row in
+                searchableText(for: row, in: section).contains(query)
+            }
+            guard !rows.isEmpty else { return nil }
+            return ShortcutOverviewSection(title: section.title, rows: rows)
+        }
+    }
+
+    private func searchableText(for row: ShortcutOverviewRow, in section: ShortcutOverviewSection) -> String {
+        "\(section.title) \(row.key) \(expandedKey(row.key)) \(row.action)".lowercased()
+    }
+
+    private func expandedKey(_ key: String) -> String {
+        key
+            .replacingOccurrences(of: "⌘", with: " command cmd ")
+            .replacingOccurrences(of: "⇧", with: " shift ")
+            .replacingOccurrences(of: "⌥", with: " option alt ")
+            .replacingOccurrences(of: "⌃", with: " control ctrl ")
+            .replacingOccurrences(of: "↩", with: " return enter ")
+            .replacingOccurrences(of: "⎋", with: " escape esc ")
     }
 
     private func columnHeader(_ text: String) -> some View {

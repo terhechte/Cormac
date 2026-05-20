@@ -543,11 +543,11 @@ public enum CormacThemeDefaults {
         public static let agentAttentionIcon = NSColor(calibratedRed: 0.62, green: 0.84, blue: 1.0, alpha: 1.0)
         public static let runningIndicator = NSColor.systemGreen
         public static let vimModeAccent = NSColor.systemYellow
-        public static let composerBorder = NSColor.separatorColor.withAlphaComponent(0.65)
-        public static let composerBackground = NSColor.windowBackgroundColor.withAlphaComponent(0.92)
-        public static let composerPromptBackground = NSColor.textBackgroundColor.withAlphaComponent(0.28)
-        public static let composerPromptBorder = NSColor.separatorColor.withAlphaComponent(0.5)
-        public static let composerResponseBackground = NSColor.controlBackgroundColor.withAlphaComponent(0.78)
+        public static let composerBorder = NSColor(calibratedRed: 0.24, green: 0.28, blue: 0.36, alpha: 0.95)
+        public static let composerBackground = NSColor(calibratedRed: 0.13, green: 0.15, blue: 0.19, alpha: 0.98)
+        public static let composerPromptBackground = NSColor.clear
+        public static let composerPromptBorder = NSColor.clear
+        public static let composerResponseBackground = NSColor(calibratedRed: 0.09, green: 0.11, blue: 0.14, alpha: 0.96)
         public static let keyRecorderRecordingBackground = NSColor.selectedControlColor.withAlphaComponent(0.3)
         public static let keyRecorderIdleBackground = NSColor.textBackgroundColor.withAlphaComponent(0.5)
         public static let fileListToolbarBackground = NSColor(calibratedWhite: 0.16, alpha: 1)
@@ -788,7 +788,7 @@ public extension CormacThemeManager {
             .init(id: "radius.small", label: "Small", group: .baseRadii, defaultNumber: 6, maxValue: 48),
             .init(id: "radius.medium", label: "Medium", group: .baseRadii, defaultNumber: 10, maxValue: 64),
             .init(id: "radius.overlay", label: "Overlay", group: .baseRadii, defaultNumber: 12, maxValue: 80),
-            .init(id: "radius.composer", label: "Composer", group: .baseRadii, defaultNumber: 18, maxValue: 96),
+            .init(id: "radius.composer", label: "Composer", group: .baseRadii, defaultNumber: 30, maxValue: 96),
             .init(id: "radius.pill", label: "Pill", group: .baseRadii, defaultNumber: 9, maxValue: 80),
             .init(id: "radius.tile", label: "Tile", group: .baseRadii, defaultNumber: 7, maxValue: 48),
             .init(id: "radius.bubble", label: "Bubble", group: .baseRadii, defaultNumber: 14, maxValue: 96),
@@ -801,7 +801,7 @@ public extension CormacThemeManager {
             .init(id: "cornerRadius.sidebarRow", label: "Sidebar Row", group: .cornerRadii, defaultNumber: 6, maxValue: 48),
             .init(id: "cornerRadius.statusPill", label: "Status Pill", group: .cornerRadii, defaultNumber: 10, maxValue: 64),
             .init(id: "cornerRadius.overlay", label: "Overlay", group: .cornerRadii, defaultNumber: 12, maxValue: 80),
-            .init(id: "cornerRadius.composer", label: "Composer", group: .cornerRadii, defaultNumber: 18, maxValue: 96),
+            .init(id: "cornerRadius.composer", label: "Composer", group: .cornerRadii, defaultNumber: 30, maxValue: 96),
             .init(id: "cornerRadius.pill", label: "Pill", group: .cornerRadii, defaultNumber: 9, maxValue: 80),
             .init(id: "cornerRadius.tile", label: "Tile", group: .cornerRadii, defaultNumber: 7, maxValue: 48),
             .init(id: "cornerRadius.bubble", label: "Bubble", group: .cornerRadii, defaultNumber: 14, maxValue: 96),

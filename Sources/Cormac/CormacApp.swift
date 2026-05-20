@@ -255,7 +255,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate
         case AppPreferences.Key.cliAgentNotificationHooksAutoInstall.rawValue:
             AgentHookBridge.shared.handleAutoInstallPreferenceChange()
         case AppPreferences.Key.agentBrowserSkillAutoInstall.rawValue:
-            CormacControlBridge.shared.handleBrowserSkillPreferenceChange()
+            CormacControlBridge.shared.handleToolSkillPreferenceChange()
         default:
             break
         }

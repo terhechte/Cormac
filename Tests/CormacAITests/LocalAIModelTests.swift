@@ -167,12 +167,45 @@ final class LocalAIModelTests: XCTestCase {
         XCTAssertEqual(configuration.executableURL, codex)
     }
 
+    func testAgentResolverCatalogMatchesComposerAgents() {
+        XCTAssertEqual(
+            CommandLineAgentResolver.supportedClients.map(\.executableName),
+            ["codex", "claude", "kimi", "opencode", "pi", "gemini", "cursor-agent"]
+        )
+    }
+
+    func testAgentResolverCanPreferInstalledAgent() throws {
+        let temp = try makeTemporaryDirectory()
+        let bin = temp.appendingPathComponent("bin", isDirectory: true)
+        try FileManager.default.createDirectory(at: bin, withIntermediateDirectories: true)
+        let codex = bin.appendingPathComponent("codex")
+        let gemini = bin.appendingPathComponent("gemini")
+        try createExecutable(at: codex)
+        try createExecutable(at: gemini)
+
+        let resolver = CommandLineAgentResolver(
+            environment: ["PATH": bin.path],
+            homeDirectory: temp,
+            includeCommonSearchPaths: false
+        )
+
+        let configuration = try XCTUnwrap(resolver.resolvedConfiguration(preferredClient: .gemini))
+        XCTAssertEqual(configuration.client, .gemini)
+        XCTAssertEqual(configuration.executableURL, gemini)
+    }
+
     func testAgentProviderUsesOneShotExecutableOutput() async throws {
         let temp = try makeTemporaryDirectory()
         let fakeCodex = temp.appendingPathComponent("codex")
         try createExecutable(
             at: fakeCodex,
             body: """
+            for arg in "$@"; do
+              if [ "$arg" = "--ask-for-approval" ]; then
+                echo "unsupported flag" >&2
+                exit 2
+              fi
+            done
             cat >/dev/null
             printf 'COMMAND: echo hello\\nEXPLANATION: Prints hello.\\n'
             """

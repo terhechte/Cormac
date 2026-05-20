@@ -14,7 +14,7 @@ final class AgentAlertsSettingsViewController: NSViewController {
         action: nil
     )
     private let agentBrowserSkillCheckbox = NSButton(
-        checkboxWithTitle: "Install cormac-browser skills for local CLI agents",
+        checkboxWithTitle: "Install cormac remote-control skills for local CLI agents",
         target: nil,
         action: nil
     )
@@ -100,7 +100,7 @@ final class AgentAlertsSettingsViewController: NSViewController {
         browserDivider.widthAnchor.constraint(equalToConstant: 520).isActive = true
         stack.addArrangedSubview(browserDivider)
 
-        let browserTitle = NSTextField.cormacLabel("Browser Tool Discovery", style: .titleSmall)
+        let browserTitle = NSTextField.cormacLabel("Cormac Tool Discovery", style: .titleSmall)
         stack.addArrangedSubview(browserTitle)
 
         agentBrowserSkillCheckbox.state = AppPreferences.shared.agentBrowserSkillAutoInstall ? .on : .off
@@ -109,7 +109,7 @@ final class AgentAlertsSettingsViewController: NSViewController {
         stack.addArrangedSubview(agentBrowserSkillCheckbox)
 
         let browserNote = CormacSettingsControls.noteLabel(
-            "Off by default. ACP coding-agent cards receive cormac-browser through Cormac's session environment and do not need this. When enabled, Cormac writes SKILL.md only under existing agent config directories: ~/.claude, ~/.codex, and ~/.config/opencode.",
+            "Off by default. ACP coding-agent cards receive cormac and cedit through Cormac's session environment and do not need this. When enabled, Cormac writes SKILL.md only under existing agent config directories: ~/.claude, ~/.codex, and ~/.config/opencode.",
             maxWidth: 520
         )
         stack.addArrangedSubview(browserNote)

@@ -16,6 +16,7 @@ public final class LocalAIModelSettings {
         case openAICompatibleBaseURL = "Cormac.ai.openAICompatible.baseURL"
         case openAICompatibleAPIKey = "Cormac.ai.openAICompatible.apiKey"
         case openAICompatibleModel = "Cormac.ai.openAICompatible.model"
+        case selectedAgentClient = "Cormac.ai.agent.selectedClient"
     }
 
     private let defaults: UserDefaults
@@ -159,6 +160,23 @@ public final class LocalAIModelSettings {
         return OpenAICompatibleConfiguration(baseURL: baseURL, apiKey: apiKey, model: model)
     }
 
+    public var selectedAgentClient: CommandLineAgentClient? {
+        get {
+            guard let rawValue = defaults.string(forKey: Key.selectedAgentClient.rawValue) else {
+                return nil
+            }
+            return CommandLineAgentClient(rawValue: rawValue)
+        }
+        set {
+            if let newValue {
+                defaults.set(newValue.rawValue, forKey: Key.selectedAgentClient.rawValue)
+            } else {
+                defaults.removeObject(forKey: Key.selectedAgentClient.rawValue)
+            }
+            post(.selectedAgentClient)
+        }
+    }
+
     public func resetModelStorageDirectory() {
         defaults.removeObject(forKey: Key.modelStorageDirectory.rawValue)
         post(.modelStorageDirectory)
@@ -187,7 +205,9 @@ public final class LocalAIModelSettings {
             guard let configuration = openAICompatibleConfiguration else { return nil }
             return .openAICompatible(configuration)
         case .agent:
-            guard let configuration = CommandLineAgentResolver().resolvedConfiguration() else { return nil }
+            guard let configuration = CommandLineAgentResolver().resolvedConfiguration(
+                preferredClient: selectedAgentClient
+            ) else { return nil }
             return .agent(configuration)
         }
     }

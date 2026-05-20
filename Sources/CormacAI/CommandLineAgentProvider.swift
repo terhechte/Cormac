@@ -3,6 +3,11 @@ import Foundation
 public enum CommandLineAgentClient: String, CaseIterable, Codable, Sendable {
     case codex
     case claude
+    case kimi
+    case openCode = "opencode"
+    case pi
+    case gemini
+    case cursorAgent = "cursor-agent"
 
     public var displayName: String {
         switch self {
@@ -10,43 +15,51 @@ public enum CommandLineAgentClient: String, CaseIterable, Codable, Sendable {
             return "Codex"
         case .claude:
             return "Claude"
+        case .kimi:
+            return "Kimi"
+        case .openCode:
+            return "OpenCode"
+        case .pi:
+            return "Pi"
+        case .gemini:
+            return "Gemini"
+        case .cursorAgent:
+            return "Cursor Agent"
         }
     }
 
-    var executableName: String {
-        switch self {
-        case .codex:
-            return "codex"
-        case .claude:
-            return "claude"
-        }
+    public var executableName: String {
+        rawValue
     }
 
     func preferredPaths(homeDirectory: URL) -> [URL] {
+        let commonPaths = [
+            URL(fileURLWithPath: "/opt/homebrew/bin/\(executableName)"),
+            URL(fileURLWithPath: "/usr/local/bin/\(executableName)"),
+            homeDirectory
+                .appendingPathComponent(".local", isDirectory: true)
+                .appendingPathComponent("bin", isDirectory: true)
+                .appendingPathComponent(executableName),
+            homeDirectory
+                .appendingPathComponent(".bun", isDirectory: true)
+                .appendingPathComponent("bin", isDirectory: true)
+                .appendingPathComponent(executableName),
+        ]
+
         switch self {
         case .codex:
             return [
-                URL(fileURLWithPath: "/opt/homebrew/bin/codex"),
-                URL(fileURLWithPath: "/usr/local/bin/codex"),
                 URL(fileURLWithPath: "/Applications/Codex.app/Contents/Resources/codex"),
-                homeDirectory
-                    .appendingPathComponent(".local", isDirectory: true)
-                    .appendingPathComponent("bin", isDirectory: true)
-                    .appendingPathComponent("codex"),
-            ]
+            ] + commonPaths
         case .claude:
             return [
-                homeDirectory
-                    .appendingPathComponent(".local", isDirectory: true)
-                    .appendingPathComponent("bin", isDirectory: true)
-                    .appendingPathComponent("claude"),
                 homeDirectory
                     .appendingPathComponent(".claude", isDirectory: true)
                     .appendingPathComponent("local", isDirectory: true)
                     .appendingPathComponent("claude"),
-                URL(fileURLWithPath: "/opt/homebrew/bin/claude"),
-                URL(fileURLWithPath: "/usr/local/bin/claude"),
-            ]
+            ] + commonPaths
+        case .kimi, .openCode, .pi, .gemini, .cursorAgent:
+            return commonPaths
         }
     }
 }
@@ -68,7 +81,7 @@ public struct CommandLineAgentConfiguration: Equatable, Sendable {
 }
 
 public struct CommandLineAgentResolver {
-    public static let supportedClients: [CommandLineAgentClient] = [.codex, .claude]
+    public static let supportedClients: [CommandLineAgentClient] = CommandLineAgentClient.allCases
 
     private let environment: [String: String]
     private let homeDirectory: URL
@@ -89,6 +102,15 @@ public struct CommandLineAgentResolver {
 
     public func resolvedConfiguration() -> CommandLineAgentConfiguration? {
         resolvedConfigurations().first
+    }
+
+    public func resolvedConfiguration(preferredClient: CommandLineAgentClient?) -> CommandLineAgentConfiguration? {
+        let configurations = resolvedConfigurations()
+        if let preferredClient,
+           let configuration = configurations.first(where: { $0.client == preferredClient }) {
+            return configuration
+        }
+        return configurations.first
     }
 
     public func resolvedConfigurations() -> [CommandLineAgentConfiguration] {

@@ -7,7 +7,7 @@ enum LocalAIFeatureGate {
         let settings = LocalAIModelSettings.shared
         guard let configuration = settings.resolvedConfiguration() else {
             let message = settings.provider == .agent
-                ? "Install Codex or Claude before using \(featureName) with the Agent provider."
+                ? "Install a supported command-line agent before using \(featureName) with the Agent provider."
                 : "Configure an AI provider before using \(featureName)."
             SettingsWindowController.shared.presentAISetup(
                 message: message

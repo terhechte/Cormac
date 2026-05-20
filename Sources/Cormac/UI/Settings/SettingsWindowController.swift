@@ -23,7 +23,7 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
             switch self {
             case .general: return "General"
             case .terminal: return "Terminal"
-            case .ai: return "AI Models"
+            case .ai: return "Composer"
             case .agentAlerts: return "Agent Alerts"
             case .agents: return "Coding Agents"
             case .shortcuts: return "Shortcuts"

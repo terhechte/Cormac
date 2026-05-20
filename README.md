@@ -59,17 +59,17 @@ codex
 
 New terminal cards get Cormac-specific environment variables and wrapper directories prepended to `PATH`. The agent wrapper installs Cormac hooks into the agent's normal config, then launches the real CLI outside the wrapper path. Existing terminal cards keep their old environment, so open a fresh terminal after changing the setting.
 
-Cormac also installs `cormac-browser` and `cormac-action` wrappers inside Cormac's Application Support directory and exposes them to new terminal/ACP agent sessions through their environment. The commands are shell executables, so agents should invoke them through Bash:
+Cormac also installs `cormac` and `cedit` wrappers inside Cormac's Application Support directory and exposes them to new terminal/ACP agent sessions through their environment. The commands are shell executables, so agents should invoke them through Bash:
 
 ```bash
-cormac-browser open https://slashdot.org
-cormac-browser state
-cormac-browser close
-cormac-action new_web_card --url https://example.com
-cormac-action terminal_insert_text --text "ls -la"
+cormac browser open https://slashdot.org
+cormac browser state
+cormac new_web_card --url https://example.com
+cormac terminal_insert_text --text "ls -la"
+cedit Sources/App.swift
 ```
 
-ACP coding-agent cards receive this environment directly and do not require personal skill files. Terminal-launched CLI agents can optionally discover the command through `cormac-browser` skills; that write is disabled by default and must be enabled in `Settings > Agent Alerts > Browser Tool Discovery`. When enabled, Cormac writes only under agent config directories that already exist: `~/.claude/skills/cormac-browser/SKILL.md`, `~/.codex/skills/cormac-browser/SKILL.md`, and `~/.config/opencode/skills/cormac-browser/SKILL.md`.
+`cormac-browser` and `cormac-action` remain available as legacy aliases. ACP coding-agent cards receive this environment directly and do not require personal skill files. Terminal-launched CLI agents can optionally discover the command through `cormac` skills; that write is disabled by default and must be enabled in `Settings > Agent Alerts > Cormac Tool Discovery`. When enabled, Cormac writes only under agent config directories that already exist: `~/.claude/skills/cormac/SKILL.md`, `~/.codex/skills/cormac/SKILL.md`, and `~/.config/opencode/skills/cormac/SKILL.md`.
 
 The helper can surface permission prompts, questions, idle/replied events, denied requests, and stop events as notifications and in-app attention highlights. By default Cormac uses macOS banners; enable `Settings > Agent Alerts > Use Cormac floating notifications instead of macOS banners` to show Cormac's own floating windows for both terminal hooks and ACP cards. Informational floating notifications offer `OK` to dismiss or `Open` to bring Cormac forward, select the originating workspace/card/pane, and scroll the card strip to it. Use `Settings > Agent Alerts > Show Test Prompt` to verify the floating prompt UI.
 
