@@ -38,6 +38,20 @@ final class TerminalCommandComposerController: NSObject {
         model.onRevise = { [weak self] in self?.revise() }
         model.onClose = { [weak self] in self?.dismiss() }
         model.onSubmit = { [weak self] in self?.submitPrompt() }
+        model.onResultHeightChange = { [weak self] height in
+            self?.applyResultHeight(height)
+        }
+        model.onCopy = { [weak self] in self?.copyCommandToClipboard() }
+    }
+
+    /// Writes the current suggestion's command to the general pasteboard so
+    /// the user can paste it into another terminal pane or app. Triggered by
+    /// the copy button in the result body.
+    private func copyCommandToClipboard() {
+        guard let suggestion else { return }
+        let pasteboard = NSPasteboard.general
+        pasteboard.clearContents()
+        pasteboard.setString(suggestion.command, forType: .string)
     }
 
     func show(
@@ -130,7 +144,12 @@ final class TerminalCommandComposerController: NSObject {
 
     private func setMode(_ mode: Mode) {
         model.mode = mode
-        heightConstraint?.constant = heightFor(mode: mode)
+        if mode != .result {
+            heightConstraint?.constant = heightFor(mode: mode)
+        }
+        // For .result, the height is driven by the SwiftUI view via
+        // `model.onResultHeightChange` so the card matches the measured
+        // content height (capped to 200pt collapsed / 500pt expanded).
 
         switch mode {
         case .editing:
@@ -143,6 +162,7 @@ final class TerminalCommandComposerController: NSObject {
         case .result:
             promptTextView.isEditable = false
             promptTextView.textColor = .secondaryLabelColor
+            model.resultIsExpanded = false
         }
     }
 
@@ -151,8 +171,19 @@ final class TerminalCommandComposerController: NSObject {
         case .editing, .generating:
             return 220
         case .result:
-            return 260
+            // Initial fallback used until the SwiftUI view reports its
+            // measured height through `onResultHeightChange`.
+            return 160
         }
+    }
+
+    /// Called by the SwiftUI result view whenever its measured/expanded
+    /// height changes. We mirror that onto the AppKit height constraint so
+    /// the card grows from minimal (just enough for the content) up to the
+    /// expanded scroll cap.
+    private func applyResultHeight(_ height: CGFloat) {
+        guard model.mode == .result else { return }
+        heightConstraint?.constant = max(120, min(height, 600))
     }
 
     private func submitPrompt() {
@@ -247,16 +278,60 @@ final class TerminalComposerModel {
     var statusText: String = ""
     var commandText: String = ""
     var explanationText: String = ""
+    /// Whether the result body is expanded to its full (500pt-capped)
+    /// height. Toggled by tapping the result content.
+    var resultIsExpanded: Bool = false
 
     @ObservationIgnored var onAccept: (() -> Void)?
     @ObservationIgnored var onRevise: (() -> Void)?
     @ObservationIgnored var onClose: (() -> Void)?
     @ObservationIgnored var onSubmit: (() -> Void)?
+    /// Fires when the user taps the copy button in the result body. The
+    /// controller writes the current suggestion's command to the general
+    /// pasteboard.
+    @ObservationIgnored var onCopy: (() -> Void)?
+    /// Fired by `TerminalComposerView` while in `.result` mode whenever the
+    /// total card height needs to change (measured content height changed
+    /// or the user toggled expansion). The controller binds this to its
+    /// `heightConstraint`.
+    @ObservationIgnored var onResultHeightChange: ((CGFloat) -> Void)?
 }
 
 struct TerminalComposerView: View {
     @Bindable var model: TerminalComposerModel
     let promptTextView: TerminalCommandPromptTextView
+
+    /// Natural height of the result content (command + explanation +
+    /// padding), reported up via a PreferenceKey from inside the ScrollView.
+    @State private var measuredResultContentHeight: CGFloat = 80
+
+    /// True briefly after the user taps the copy button — swaps the icon
+    /// to a checkmark as confirmation feedback.
+    @State private var copyDidConfirm: Bool = false
+
+    // MARK: Layout constants for the result body
+    private let headerHeight: CGFloat = 42
+    private let resultMinBodyHeight: CGFloat = 60
+    private let resultCollapsedCap: CGFloat = 200
+    private let resultExpandedCap: CGFloat = 500
+
+    /// Visible height of the result ScrollView — content height clamped to
+    /// the active cap (collapsed / expanded).
+    private var resultBodyHeight: CGFloat {
+        let cap = model.resultIsExpanded ? resultExpandedCap : resultCollapsedCap
+        return min(max(measuredResultContentHeight, resultMinBodyHeight), cap)
+    }
+
+    /// True when content overflows the collapsed cap and the user can
+    /// expand the card.
+    private var resultCanExpand: Bool {
+        measuredResultContentHeight > resultCollapsedCap + 0.5
+    }
+
+    /// Total card height that should be applied while in `.result` mode.
+    private var totalResultCardHeight: CGFloat {
+        headerHeight + 1 + resultBodyHeight
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -272,6 +347,16 @@ struct TerminalComposerView: View {
         )
         .clipShape(RoundedRectangle(cornerRadius: shellCornerRadius))
         .shadow(color: .black.opacity(0.28), radius: 24, y: -6)
+        .onChange(of: totalResultCardHeight) { _, newValue in
+            if model.mode == .result {
+                model.onResultHeightChange?(newValue)
+            }
+        }
+        .onChange(of: model.mode) { _, newMode in
+            if newMode == .result {
+                model.onResultHeightChange?(totalResultCardHeight)
+            }
+        }
     }
 
     private var shellCornerRadius: CGFloat {
@@ -372,6 +457,7 @@ struct TerminalComposerView: View {
             .opacity(model.mode == .generating ? 0.55 : 1)
             .disabled(model.mode == .generating)
         }
+        .background(Color.black.opacity(0.5))
     }
 
     private var statusRow: some View {
@@ -391,33 +477,115 @@ struct TerminalComposerView: View {
 
     private var resultArea: some View {
         ZStack(alignment: .bottomTrailing) {
-            VStack(alignment: .leading, spacing: 8) {
-                Text(model.commandText)
-                    .font(.system(size: 14, weight: .semibold, design: .monospaced))
-                    .foregroundStyle(Color(nsColor: .labelColor))
-                    .lineLimit(10)
-                    .multilineTextAlignment(.leading)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                Text(model.explanationText)
-                    .font(.system(size: 13, weight: .regular))
-                    .foregroundStyle(Color(nsColor: .secondaryLabelColor))
-                    .lineLimit(10)
-                    .multilineTextAlignment(.leading)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                Spacer(minLength: 0)
+            ScrollView(.vertical, showsIndicators: model.resultIsExpanded) {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(model.commandText)
+                        .font(.system(size: 14, weight: .semibold, design: .monospaced))
+                        .foregroundStyle(Color(nsColor: .labelColor))
+                        .multilineTextAlignment(.leading)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    Text(model.explanationText)
+                        .font(.system(size: 13, weight: .regular))
+                        .foregroundStyle(Color(nsColor: .secondaryLabelColor))
+                        .multilineTextAlignment(.leading)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .padding(.leading, 18)
+                .padding(.trailing, 124)
+                .padding(.top, 18)
+                .padding(.bottom, 18)
+                .frame(maxWidth: .infinity, alignment: .topLeading)
+                .background(
+                    GeometryReader { proxy in
+                        Color.clear.preference(
+                            key: ResultContentHeightKey.self,
+                            value: proxy.size.height
+                        )
+                    }
+                        .background(Color.black.opacity(0.3))
+                )
             }
-            .padding(.leading, 18)
-            .padding(.trailing, 78)
-            .padding(.top, 18)
-            .padding(.bottom, 18)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .frame(height: resultBodyHeight)
+            .scrollDisabled(!resultCanExpand || !model.resultIsExpanded)
+            .contentShape(Rectangle())
+            .onTapGesture {
+                guard resultCanExpand else { return }
+                withAnimation(.easeInOut(duration: 0.2)) {
+                    model.resultIsExpanded.toggle()
+                }
+            }
+            .overlay(alignment: .bottom) {
+                if resultCanExpand {
+                    expandHintChip
+                        .padding(.bottom, 8)
+                        .padding(.trailing, 124)
+                        .allowsHitTesting(false)
+                }
+            }
 
-            actionButton(systemImage: "return.left", help: "Run command") {
-                model.onAccept?()
+            HStack(spacing: 6) {
+                copyButton
+                actionButton(systemImage: "return.left", help: "Run command") {
+                    model.onAccept?()
+                }
+                .keyboardShortcut(.defaultAction)
             }
             .padding(.trailing, 12)
             .padding(.bottom, 12)
-            .keyboardShortcut(.defaultAction)
+        }
+        .onPreferenceChange(ResultContentHeightKey.self) { value in
+            measuredResultContentHeight = value
+        }
+    }
+
+    /// Secondary button to the left of the accept/run button — copies the
+    /// generated command to the clipboard. Shows a brief checkmark on tap.
+    private var copyButton: some View {
+        Button {
+            model.onCopy?()
+            withAnimation(.easeInOut(duration: 0.15)) {
+                copyDidConfirm = true
+            }
+            // Reset the confirmation icon after a short delay.
+            Task { @MainActor in
+                try? await Task.sleep(nanoseconds: 1_200_000_000)
+                withAnimation(.easeInOut(duration: 0.2)) {
+                    copyDidConfirm = false
+                }
+            }
+        } label: {
+            Image(systemName: copyDidConfirm ? "checkmark" : "doc.on.doc")
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(Color(nsColor: .labelColor).opacity(0.85))
+                .frame(width: 42, height: 26)
+                .background(
+                    RoundedRectangle(cornerRadius: 6)
+                        .fill(Color(nsColor: CormacDesign.Color.composerBorder).opacity(0.6))
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 6)
+                        .stroke(.white.opacity(0.10), lineWidth: 1)
+                )
+                .contentShape(RoundedRectangle(cornerRadius: 6))
+        }
+        .buttonStyle(.plain)
+        .help(copyDidConfirm ? "Copied!" : "Copy command to clipboard")
+    }
+
+    /// Small chevron pill shown when content overflows; signals to the user
+    /// that the card is tappable for more.
+    private var expandHintChip: some View {
+        HStack {
+            Spacer()
+            Image(systemName: model.resultIsExpanded ? "chevron.up" : "chevron.down")
+                .font(.system(size: 10, weight: .semibold))
+                .foregroundStyle(Color(nsColor: .secondaryLabelColor))
+                .padding(.horizontal, 8)
+                .padding(.vertical, 3)
+                .background(
+                    Capsule()
+                        .fill(Color(nsColor: CormacDesign.Color.composerBorder).opacity(0.55))
+                )
         }
     }
 
@@ -733,6 +901,16 @@ private struct PathCompletionCandidate: Comparable {
     }
 }
 
+/// Bubbles the natural height of the result body up from inside the
+/// ScrollView so the parent view can size itself just-tall-enough (and the
+/// AppKit container can resize its height constraint to match).
+private struct ResultContentHeightKey: PreferenceKey {
+    static let defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
+        value = max(value, nextValue())
+    }
+}
+
 private extension String {
     var containsVisiblePromptText: Bool {
         unicodeScalars.contains { scalar in
@@ -780,6 +958,10 @@ private func previewTextView(_ string: String = "") -> TerminalCommandPromptText
 
 private struct ComposerPreviewStage<Content: View>: View {
     let title: String
+    /// Optional fixed height. `nil` lets the composer size itself, which is
+    /// what we want for `.result` previews so the dynamic content / expand
+    /// behaviour is visible.
+    var fixedHeight: CGFloat?
     @ViewBuilder let content: () -> Content
 
     var body: some View {
@@ -788,19 +970,23 @@ private struct ComposerPreviewStage<Content: View>: View {
                 .font(.system(size: 11, weight: .medium))
                 .foregroundStyle(.secondary)
                 .padding(.leading, 6)
-            content()
-                .frame(width: 720, height: heightForTitle)
+            stagedContent
         }
         .padding(24)
     }
 
-    private var heightForTitle: CGFloat {
-        title.contains("Result") ? 260 : 220
+    @ViewBuilder
+    private var stagedContent: some View {
+        if let fixedHeight {
+            content().frame(width: 720, height: fixedHeight)
+        } else {
+            content().frame(width: 720)
+        }
     }
 }
 
 #Preview("Composer - Editing (empty)") {
-    ComposerPreviewStage(title: "Editing — placeholder") {
+    ComposerPreviewStage(title: "Editing — placeholder", fixedHeight: 220) {
         TerminalComposerView(
             model: previewModel(mode: .editing),
             promptTextView: previewTextView()
@@ -810,7 +996,7 @@ private struct ComposerPreviewStage<Content: View>: View {
 }
 
 #Preview("Composer - Editing (typed)") {
-    ComposerPreviewStage(title: "Editing — user typed") {
+    ComposerPreviewStage(title: "Editing — user typed", fixedHeight: 220) {
         TerminalComposerView(
             model: previewModel(
                 mode: .editing,
@@ -823,7 +1009,7 @@ private struct ComposerPreviewStage<Content: View>: View {
 }
 
 #Preview("Composer - Generating") {
-    ComposerPreviewStage(title: "Generating") {
+    ComposerPreviewStage(title: "Generating", fixedHeight: 220) {
         TerminalComposerView(
             model: previewModel(
                 mode: .generating,
@@ -874,5 +1060,72 @@ private struct ComposerPreviewStage<Content: View>: View {
 //        .frame(width: 720, height: 260)
     }
     .padding(30)
+    .background(Color(red: 0.06, green: 0.07, blue: 0.10))
+}
+
+// MARK: Previews for the expandable result
+
+private let longCommandText = """
+ffmpeg -n -i input.mp4 \\
+  -c:v libx264 -preset slow -crf 20 -pix_fmt yuv420p \\
+  -c:a aac -b:a 192k -ac 2 \\
+  -vf "scale=1920:1080:flags=lanczos,format=yuv420p" \\
+  -movflags +faststart \\
+  -metadata title="Converted via Cormac" \\
+  output.avi
+"""
+
+private let longExplanationText = """
+Re-encodes input.mp4 into output.avi with high-quality settings: H.264 video \
+(slow preset, CRF 20), AAC stereo audio at 192 kbit/s, scaled to 1080p with \
+Lanczos resampling, and faststart metadata so the AVI can start playing \
+before it's fully downloaded. The -n flag tells ffmpeg to refuse the \
+operation if output.avi already exists, so nothing is overwritten silently.
+"""
+
+#Preview("Composer - Result (short)") {
+    ComposerPreviewStage(title: "Result — short content fits naturally (< 200pt)") {
+        TerminalComposerView(
+            model: previewModel(
+                mode: .result,
+                promptText: "How do I convert mp4 to avi with ffmpeg?",
+                commandText: "ffmpeg -n -i input.mp4 -c:v libmp3lame -q:a 4 output.avi",
+                explanationText: "Converts input.mp4 to output.avi and refuses to overwrite."
+            ),
+            promptTextView: previewTextView("How do I convert mp4 to avi with ffmpeg?")
+        )
+    }
+    .background(Color(red: 0.06, green: 0.07, blue: 0.10))
+}
+
+#Preview("Composer - Result (overflow, collapsed)") {
+    ComposerPreviewStage(title: "Result — overflow: capped at 200pt, tap to expand") {
+        TerminalComposerView(
+            model: previewModel(
+                mode: .result,
+                promptText: "Re-encode this video at high quality",
+                commandText: longCommandText,
+                explanationText: longExplanationText
+            ),
+            promptTextView: previewTextView("Re-encode this video at high quality")
+        )
+    }
+    .background(Color(red: 0.06, green: 0.07, blue: 0.10))
+}
+
+#Preview("Composer - Result (expanded)") {
+    ComposerPreviewStage(title: "Result — expanded to 500pt cap with scroll") {
+        let m = previewModel(
+            mode: .result,
+            promptText: "Re-encode this video at high quality",
+            commandText: longCommandText,
+            explanationText: longExplanationText
+        )
+        let _ = { m.resultIsExpanded = true }()
+        TerminalComposerView(
+            model: m,
+            promptTextView: previewTextView("Re-encode this video at high quality")
+        )
+    }
     .background(Color(red: 0.06, green: 0.07, blue: 0.10))
 }
