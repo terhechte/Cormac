@@ -69,6 +69,24 @@ final class CommandRouter {
             }
         }
 
+        if section == nil || section == .action,
+           controller?.activeEntryID() != nil {
+            for preset in Self.cardSizePresets {
+                commands.append(
+                    Command(
+                        id: "card.size.\(preset.label)",
+                        title: "Set Card Size to \(preset.label)",
+                        subtitle: "Current card",
+                        section: .action,
+                        keybindHint: nil,
+                        handler: { [weak controller] in
+                            _ = controller?.setActiveEntryWidthMultiplier(preset.multiplier)
+                        }
+                    )
+                )
+            }
+        }
+
         if section == nil || section == .navigate, let workspace = controller?.workspace {
             for (index, entry) in workspace.entries.enumerated() {
                 let hint = index < 9 ? "⌃\(index + 1)" : nil
@@ -110,6 +128,13 @@ final class CommandRouter {
 
         return commands
     }
+
+    private static let cardSizePresets: [(label: String, multiplier: Double)] = [
+        ("2x", 2),
+        ("3x", 3),
+        ("0.5x", 0.5),
+        ("4x", 4),
+    ]
 
     func search(_ query: String, restrictTo section: Command.Section? = nil) -> [Command] {
         let all = snapshot(restrictTo: section)

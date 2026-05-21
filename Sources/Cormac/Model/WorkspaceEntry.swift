@@ -14,7 +14,7 @@ enum EntryKind: Codable, Sendable, Equatable {
 struct WorkspaceEntry: Identifiable, Codable, Sendable, Equatable {
     static let defaultWidth: Double = 640
     static let minimumWidth: Double = 320
-    static let maximumWidth: Double = 1600
+    static let maximumWidth: Double = defaultWidth * 4
 
     let id: UUID
     var title: String

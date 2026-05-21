@@ -617,6 +617,16 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NST
         return true
     }
 
+    func setActiveEntryWidthMultiplier(_ multiplier: Double) -> Bool {
+        guard let workspace,
+              let entryID = activeEntryID(),
+              let entry = workspace.entry(with: entryID) else { return false }
+        let targetWidth = WorkspaceEntry.defaultWidth * multiplier
+        let delta = CGFloat(targetWidth - entry.width)
+        applyResize(entryID: entryID, in: workspace.id, delta: delta)
+        return true
+    }
+
     func setQuickTerminalHeightForRemote(_ height: Double) -> Bool {
         guard let workspaceID = workspace?.id else { return false }
         let clamped = min(max(height, QuickTerminalState.minimumHeight), QuickTerminalState.maximumHeight)
