@@ -430,8 +430,9 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate
     /// Build the main menu by walking `ShortcutCommand.allCases` grouped
     /// by `menuPlacement`. Adding a new command places it in the right
     /// menu automatically — no second edit to `configureMenus` needed.
-    /// Edit / Quit are still added manually because they aren't
-    /// `ShortcutCommand`s (Copy/Paste forward to Ghostty).
+    /// Edit / Window / Help include a small amount of AppKit-standard
+    /// scaffolding, but app-specific actions still come from
+    /// `ShortcutCommand.menuPlacement`.
     private func configureMenus() {
         let mainMenu = NSMenu()
         NSApp.mainMenu = mainMenu
@@ -446,8 +447,9 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate
             grouped[key]?.sort { $0.1.order < $1.1.order }
         }
 
-        // Top-level menu items, in display order. We rely on this exact
-        // order to insert Edit between File and View.
+        // Top-level menu items, in display order. Edit, Card, Window, and
+        // Help are inserted below because they need standard/manual items
+        // in addition to generated shortcut commands.
         let menuOrder: [(ShortcutMenuPlacement.Menu, String, NSMenu)] = [
             (.app, "", NSMenu()),
             (.file, "File", NSMenu(title: "File")),
@@ -477,18 +479,21 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate
             appMenu.addItem(withTitle: "Quit Cormac", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         }
 
-        // Edit menu (forwards Copy/Paste to Ghostty surfaces) is inserted
-        // between File and View. Not driven by ShortcutCommand because
-        // its actions live on `GhosttySurfaceView`, not the dispatch
-        // table.
+        // Edit menu: Copy/Paste forward to Ghostty surfaces, while
+        // search/history actions come from ShortcutCommand.
         let editMenuItem = NSMenuItem()
         let editMenu = NSMenu(title: "Edit")
         editMenuItem.submenu = editMenu
         editMenu.addItem(withTitle: "Copy", action: #selector(GhosttySurfaceView.copy(_:)), keyEquivalent: "c")
         editMenu.addItem(withTitle: "Paste", action: #selector(GhosttySurfaceView.paste(_:)), keyEquivalent: "v")
+        let editEntries = grouped[.edit] ?? []
+        if !editEntries.isEmpty {
+            editMenu.addItem(.separator())
+            populate(menu: editMenu, with: editEntries)
+        }
         // mainMenu order so far: [App, File, View, Navigate].
         // Insert Edit at index 2 (between File and View); Card is inserted
-        // below so the bar reads App | File | Edit | View | Card | Navigate.
+        // below before Navigate, followed by the standard Window/Help menus.
         mainMenu.insertItem(editMenuItem, at: 2)
 
         let cardMenuItem = NSMenuItem()
@@ -498,6 +503,28 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate
         mainMenu.insertItem(cardMenuItem, at: 4)
         cardMenu.delegate = self
         self.cardMenu = cardMenu
+
+        let windowMenuItem = NSMenuItem()
+        let windowMenu = NSMenu(title: "Window")
+        windowMenuItem.submenu = windowMenu
+        let windowEntries = grouped[.window] ?? []
+        populate(menu: windowMenu, with: windowEntries)
+        if !windowEntries.isEmpty {
+            windowMenu.addItem(.separator())
+        }
+        windowMenu.addItem(withTitle: "Minimize", action: #selector(NSWindow.miniaturize(_:)), keyEquivalent: "m")
+        windowMenu.addItem(withTitle: "Zoom", action: #selector(NSWindow.performZoom(_:)), keyEquivalent: "")
+        windowMenu.addItem(.separator())
+        windowMenu.addItem(withTitle: "Bring All to Front", action: #selector(NSApplication.arrangeInFront(_:)), keyEquivalent: "")
+        mainMenu.addItem(windowMenuItem)
+        NSApp.windowsMenu = windowMenu
+
+        let helpMenuItem = NSMenuItem()
+        let helpMenu = NSMenu(title: "Help")
+        helpMenuItem.submenu = helpMenu
+        populate(menu: helpMenu, with: grouped[.help] ?? [])
+        mainMenu.addItem(helpMenuItem)
+        NSApp.helpMenu = helpMenu
 
         navigateMenuRef?.delegate = self
     }

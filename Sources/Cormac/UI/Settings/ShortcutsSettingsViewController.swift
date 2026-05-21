@@ -188,9 +188,13 @@ extension ShortcutsSettingsViewController: NSTableViewDataSource, NSTableViewDel
         switch section {
         case .app: return "App"
         case .file: return "File"
+        case .edit: return "Edit"
         case .navigate: return "Navigate"
         case .split: return "Split"
         case .view: return "View"
+        case .window: return "Window"
+        case .help: return "Help"
+        case .card: return "Card"
         }
     }
 }

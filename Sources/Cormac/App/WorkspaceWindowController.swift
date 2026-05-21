@@ -3276,7 +3276,7 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NST
 
     private func shortcutOverviewGlobalSections() -> [ShortcutOverviewSection] {
         let manager = SharedShortcutManagerAccessor.shared
-        let sectionOrder: [ShortcutMenuSection] = [.file, .navigate, .split, .view, .app]
+        let sectionOrder: [ShortcutMenuSection] = [.file, .edit, .navigate, .split, .view, .window, .help, .app]
 
         return sectionOrder.compactMap { section in
             let rows = ShortcutCommand.allCases
@@ -3331,10 +3331,17 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NST
         let manager = SharedShortcutManagerAccessor.shared
         switch content {
         case is TerminalContent:
-            return [
+            var rows = [
                 ShortcutOverviewRow(key: "⌘C", action: "Copy"),
                 ShortcutOverviewRow(key: "⌘V", action: "Paste"),
             ]
+            rows.append(contentsOf: [
+                .composeTerminalCommand,
+                .markScrollbackPosition,
+                .previousScrollbackBookmark,
+                .nextScrollbackBookmark,
+            ].compactMap { shortcutOverviewRow(for: $0, using: manager) })
+            return rows
         case is WebViewContent:
             return [
                 ShortcutOverviewRow(key: "⌘C", action: "Copy from page or field"),
@@ -8247,9 +8254,13 @@ private extension ShortcutMenuSection {
         switch self {
         case .app: return "App"
         case .file: return "File"
+        case .edit: return "Edit"
         case .navigate: return "Navigation"
         case .split: return "Splits"
         case .view: return "View"
+        case .window: return "Window"
+        case .help: return "Help"
+        case .card: return "Card"
         }
     }
 }
