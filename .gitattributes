@@ -1,0 +1,1 @@
+RighterKit/RighterKitFFI.xcframework/**/*.a filter=lfs diff=lfs merge=lfs -text

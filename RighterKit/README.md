@@ -14,5 +14,9 @@ simulator, and macOS, generates UniFFI Swift bindings, creates
 The generated static-library module maps are normalized to `module
 RighterKitFFI` so Swift can import UniFFI's C symbols correctly.
 
+The generated package artifacts are checked into this repository. The static
+archives inside `RighterKitFFI.xcframework` are stored with Git LFS, so run
+`git lfs pull` after cloning if they are missing.
+
 After generation, add this folder as a local Swift package in Xcode and import
 `RighterKit` from the Swift editor app.

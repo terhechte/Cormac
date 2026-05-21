@@ -1,2 +1,2 @@
-RighterKitFFI.xcframework
-Sources/RighterKit/*.swift
+.build/
+.swiftpm/
