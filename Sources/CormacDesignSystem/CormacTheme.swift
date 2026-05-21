@@ -270,6 +270,7 @@ public final class CormacThemeManager: @unchecked Sendable {
     private let defaultsKey = "Cormac.design.theme"
     private let lock = NSRecursiveLock()
     private var storedTheme: CormacTheme
+    private var defaultTheme = CormacTheme()
 
     public init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
@@ -301,10 +302,14 @@ public final class CormacThemeManager: @unchecked Sendable {
     public func color(id: String, default defaultColor: NSColor) -> NSColor {
         lock.lock()
         let override = storedTheme.colors[id]
+        let fallback = defaultTheme.colors[id]
         lock.unlock()
 
         guard let override, let color = NSColor(cormacHex: override) else {
-            return defaultColor
+            guard let fallback, let color = NSColor(cormacHex: fallback) else {
+                return defaultColor
+            }
+            return color
         }
         return color
     }
@@ -312,16 +317,21 @@ public final class CormacThemeManager: @unchecked Sendable {
     public func colorHex(id: String, default defaultColor: NSColor) -> String {
         lock.lock()
         let override = storedTheme.colors[id]
+        let fallback = defaultTheme.colors[id]
         lock.unlock()
-        return override ?? defaultColor.cormacHexString
+        return override ?? fallback ?? defaultColor.cormacHexString
     }
 
     public func number(id: String, default defaultNumber: CGFloat) -> CGFloat {
         lock.lock()
         let override = storedTheme.numbers[id]
+        let fallback = defaultTheme.numbers[id]
         lock.unlock()
         if let override {
             return CGFloat(override)
+        }
+        if let fallback {
+            return CGFloat(fallback)
         }
         return defaultNumber
     }
@@ -329,8 +339,9 @@ public final class CormacThemeManager: @unchecked Sendable {
     public func numberValue(id: String, default defaultNumber: Double) -> Double {
         lock.lock()
         let override = storedTheme.numbers[id]
+        let fallback = defaultTheme.numbers[id]
         lock.unlock()
-        return override ?? defaultNumber
+        return override ?? fallback ?? defaultNumber
     }
 
     public func setColor(id: String, hex: String) {
@@ -352,6 +363,18 @@ public final class CormacThemeManager: @unchecked Sendable {
 
     public func applyTheme(_ theme: CormacTheme) {
         save(sanitized(theme))
+    }
+
+    public func setDefaultTheme(_ theme: CormacTheme) {
+        let next = sanitized(theme)
+        lock.lock()
+        guard defaultTheme != next else {
+            lock.unlock()
+            return
+        }
+        defaultTheme = next
+        lock.unlock()
+        postChangeNotification()
     }
 
     public func resolvedTheme(tokens: [CormacThemeToken] = CormacThemeManager.tokens) -> CormacTheme {
@@ -431,7 +454,10 @@ public final class CormacThemeManager: @unchecked Sendable {
             defaults.removeObject(forKey: defaultsKey)
         }
         lock.unlock()
+        postChangeNotification()
+    }
 
+    private func postChangeNotification() {
         let post = {
             NotificationCenter.default.post(name: Self.didChange, object: self)
         }
@@ -541,6 +567,15 @@ public enum CormacThemeDefaults {
         public static let pendingBorder = NSColor.systemCyan
         public static let agentAttentionBorder = NSColor(calibratedRed: 0.28, green: 0.64, blue: 1.0, alpha: 1.0)
         public static let agentAttentionIcon = NSColor(calibratedRed: 0.62, green: 0.84, blue: 1.0, alpha: 1.0)
+        public static let agentAttentionWindowBackground = hex("#1A1A26")
+        public static let agentAttentionPanelBackground = hex("#0D0D0D")
+        public static let agentAttentionPanelBorder = NSColor.separatorColor
+        public static let agentAttentionTitleText = NSColor.labelColor
+        public static let agentAttentionSecondaryText = NSColor.secondaryLabelColor
+        public static let agentAttentionPrimaryActionBackground = agentAttentionIcon
+        public static let agentAttentionPrimaryActionForeground = hex("#101018")
+        public static let agentAttentionDestructiveActionBackground = NSColor.systemRed
+        public static let agentAttentionDestructiveActionForeground = NSColor.white
         public static let runningIndicator = NSColor.systemGreen
         public static let vimModeAccent = NSColor.systemYellow
         public static let composerBorder = NSColor(calibratedRed: 0.24, green: 0.28, blue: 0.36, alpha: 0.95)
@@ -548,6 +583,16 @@ public enum CormacThemeDefaults {
         public static let composerPromptBackground = NSColor.clear
         public static let composerPromptBorder = NSColor.clear
         public static let composerResponseBackground = NSColor(calibratedRed: 0.09, green: 0.11, blue: 0.14, alpha: 0.96)
+        public static let composerPrimaryText = NSColor.labelColor
+        public static let composerSecondaryText = NSColor.secondaryLabelColor
+        public static let composerCursor = NSColor.controlAccentColor
+        public static let composerShadow = NSColor.black.withAlphaComponent(0.28)
+        public static let composerButtonBackground = composerBorder.withAlphaComponent(0.6)
+        public static let composerButtonForeground = NSColor.labelColor.withAlphaComponent(0.85)
+        public static let composerButtonBorder = NSColor.white.withAlphaComponent(0.10)
+        public static let composerPrimaryButtonBackground = NSColor.controlAccentColor
+        public static let composerPrimaryButtonForeground = NSColor.white
+        public static let composerPrimaryButtonBorder = NSColor.white.withAlphaComponent(0.18)
         public static let keyRecorderRecordingBackground = NSColor.selectedControlColor.withAlphaComponent(0.3)
         public static let keyRecorderIdleBackground = NSColor.textBackgroundColor.withAlphaComponent(0.5)
         public static let fileListToolbarBackground = NSColor(calibratedWhite: 0.16, alpha: 1)
@@ -686,6 +731,15 @@ public extension CormacThemeManager {
             .init(id: "color.pendingBorder", label: "Pending Border", group: .colors, defaultColor: CormacThemeDefaults.Color.pendingBorder),
             .init(id: "color.agentAttentionBorder", label: "Agent Attention Border", group: .colors, defaultColor: CormacThemeDefaults.Color.agentAttentionBorder),
             .init(id: "color.agentAttentionIcon", label: "Agent Attention Icon", group: .colors, defaultColor: CormacThemeDefaults.Color.agentAttentionIcon),
+            .init(id: "color.agentAttentionWindowBackground", label: "Agent Attention Window Background", group: .colors, defaultColor: CormacThemeDefaults.Color.agentAttentionWindowBackground),
+            .init(id: "color.agentAttentionPanelBackground", label: "Agent Attention Panel Background", group: .colors, defaultColor: CormacThemeDefaults.Color.agentAttentionPanelBackground),
+            .init(id: "color.agentAttentionPanelBorder", label: "Agent Attention Panel Border", group: .colors, defaultColor: CormacThemeDefaults.Color.agentAttentionPanelBorder),
+            .init(id: "color.agentAttentionTitleText", label: "Agent Attention Title Text", group: .colors, defaultColor: CormacThemeDefaults.Color.agentAttentionTitleText),
+            .init(id: "color.agentAttentionSecondaryText", label: "Agent Attention Secondary Text", group: .colors, defaultColor: CormacThemeDefaults.Color.agentAttentionSecondaryText),
+            .init(id: "color.agentAttentionPrimaryActionBackground", label: "Agent Attention Primary Action Background", group: .colors, defaultColor: CormacThemeDefaults.Color.agentAttentionPrimaryActionBackground),
+            .init(id: "color.agentAttentionPrimaryActionForeground", label: "Agent Attention Primary Action Foreground", group: .colors, defaultColor: CormacThemeDefaults.Color.agentAttentionPrimaryActionForeground),
+            .init(id: "color.agentAttentionDestructiveActionBackground", label: "Agent Attention Destructive Action Background", group: .colors, defaultColor: CormacThemeDefaults.Color.agentAttentionDestructiveActionBackground),
+            .init(id: "color.agentAttentionDestructiveActionForeground", label: "Agent Attention Destructive Action Foreground", group: .colors, defaultColor: CormacThemeDefaults.Color.agentAttentionDestructiveActionForeground),
             .init(id: "color.runningIndicator", label: "Running Indicator", group: .colors, defaultColor: CormacThemeDefaults.Color.runningIndicator),
             .init(id: "color.vimModeAccent", label: "Vim Mode Accent", group: .colors, defaultColor: CormacThemeDefaults.Color.vimModeAccent),
             .init(id: "color.composerBorder", label: "Composer Border", group: .colors, defaultColor: CormacThemeDefaults.Color.composerBorder),
@@ -693,6 +747,16 @@ public extension CormacThemeManager {
             .init(id: "color.composerPromptBackground", label: "Composer Prompt Background", group: .colors, defaultColor: CormacThemeDefaults.Color.composerPromptBackground),
             .init(id: "color.composerPromptBorder", label: "Composer Prompt Border", group: .colors, defaultColor: CormacThemeDefaults.Color.composerPromptBorder),
             .init(id: "color.composerResponseBackground", label: "Composer Response Background", group: .colors, defaultColor: CormacThemeDefaults.Color.composerResponseBackground),
+            .init(id: "color.composerPrimaryText", label: "Composer Primary Text", group: .colors, defaultColor: CormacThemeDefaults.Color.composerPrimaryText),
+            .init(id: "color.composerSecondaryText", label: "Composer Secondary Text", group: .colors, defaultColor: CormacThemeDefaults.Color.composerSecondaryText),
+            .init(id: "color.composerCursor", label: "Composer Cursor", group: .colors, defaultColor: CormacThemeDefaults.Color.composerCursor),
+            .init(id: "color.composerShadow", label: "Composer Shadow", group: .colors, defaultColor: CormacThemeDefaults.Color.composerShadow),
+            .init(id: "color.composerButtonBackground", label: "Composer Button Background", group: .colors, defaultColor: CormacThemeDefaults.Color.composerButtonBackground),
+            .init(id: "color.composerButtonForeground", label: "Composer Button Foreground", group: .colors, defaultColor: CormacThemeDefaults.Color.composerButtonForeground),
+            .init(id: "color.composerButtonBorder", label: "Composer Button Border", group: .colors, defaultColor: CormacThemeDefaults.Color.composerButtonBorder),
+            .init(id: "color.composerPrimaryButtonBackground", label: "Composer Primary Button Background", group: .colors, defaultColor: CormacThemeDefaults.Color.composerPrimaryButtonBackground),
+            .init(id: "color.composerPrimaryButtonForeground", label: "Composer Primary Button Foreground", group: .colors, defaultColor: CormacThemeDefaults.Color.composerPrimaryButtonForeground),
+            .init(id: "color.composerPrimaryButtonBorder", label: "Composer Primary Button Border", group: .colors, defaultColor: CormacThemeDefaults.Color.composerPrimaryButtonBorder),
             .init(id: "color.keyRecorderRecordingBackground", label: "Key Recorder Recording Background", group: .colors, defaultColor: CormacThemeDefaults.Color.keyRecorderRecordingBackground),
             .init(id: "color.keyRecorderIdleBackground", label: "Key Recorder Idle Background", group: .colors, defaultColor: CormacThemeDefaults.Color.keyRecorderIdleBackground),
             .init(id: "color.fileListToolbarBackground", label: "File List Toolbar Background", group: .colors, defaultColor: CormacThemeDefaults.Color.fileListToolbarBackground),

@@ -136,11 +136,6 @@ private struct AgentAttentionFloatingContentView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             titleRow
-
-//            Text(event.agent)
-//                .font(.caption)
-//                .foregroundStyle(.secondary)
-
             promptPanel
 
             if event.allowsTextResponse == true {
@@ -153,8 +148,7 @@ private struct AgentAttentionFloatingContentView: View {
         .padding(.horizontal, 16)
         .padding(.bottom, 16)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        //.background(Color(nsColor: .windowBackgroundColor))
-        .background(Color(nsColor: .init(red: 0.1, green: 0.1, blue: 0.15, alpha: 1.0)))
+        .background(Color(nsColor: CormacDesign.Color.agentAttentionWindowBackground))
         .task {
             if event.allowsTextResponse == true {
                 responseFocused = true
@@ -171,7 +165,7 @@ private struct AgentAttentionFloatingContentView: View {
 
             Text(event.title)
                 .font(.system(size: 16, weight: .semibold))
-                .foregroundStyle(.primary)
+                .foregroundStyle(Color(nsColor: CormacDesign.Color.agentAttentionTitleText))
                 .lineLimit(2)
                 .fixedSize(horizontal: false, vertical: true)
         }
@@ -186,15 +180,17 @@ private struct AgentAttentionFloatingContentView: View {
             )
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(10)
+                .foregroundStyle(Color(nsColor: CormacDesign.Color.agentAttentionTitleText))
+                .tint(Color(nsColor: CormacDesign.Color.agentAttentionPrimaryActionBackground))
         }
         .frame(maxWidth: .infinity)
         .frame(minHeight: promptHeight, maxHeight: .infinity)
         .scrollIndicators(.hidden)
-        .background(Color(nsColor: .init(red: 0.05, green: 0.05, blue: 0.05, alpha: 1.0)))
+        .background(Color(nsColor: CormacDesign.Color.agentAttentionPanelBackground))
         .clipShape(RoundedRectangle(cornerRadius: 8.0))
         .overlay(
             RoundedRectangle(cornerRadius: 8.0)
-                .stroke(Color(nsColor: .separatorColor), lineWidth: 1)
+                .stroke(Color(nsColor: CormacDesign.Color.agentAttentionPanelBorder), lineWidth: 1)
         )
     }
 
@@ -202,19 +198,21 @@ private struct AgentAttentionFloatingContentView: View {
         VStack(alignment: .leading, spacing: 8) {
             Text(event.textResponsePlaceholder ?? "Reply:")
                 .font(.caption.weight(.semibold))
-                .foregroundStyle(.primary)
+                .foregroundStyle(Color(nsColor: CormacDesign.Color.agentAttentionTitleText))
 
             TextEditor(text: $responseText)
                 .font(.system(size: 13))
                 .focused($responseFocused)
+                .foregroundStyle(Color(nsColor: CormacDesign.Color.agentAttentionTitleText))
+                .tint(Color(nsColor: CormacDesign.Color.agentAttentionPrimaryActionBackground))
                 .frame(height: 88)
                 .scrollContentBackground(.hidden)
                 .scrollIndicators(.hidden)
-                .background(Color(nsColor: .init(red: 0.05, green: 0.05, blue: 0.05, alpha: 1.0)))
+                .background(Color(nsColor: CormacDesign.Color.agentAttentionPanelBackground))
                 .clipShape(RoundedRectangle(cornerRadius: 8.0))
                 .overlay(
                     RoundedRectangle(cornerRadius: 8.0)
-                        .stroke(Color(nsColor: .separatorColor), lineWidth: 1)
+                        .stroke(Color(nsColor: CormacDesign.Color.agentAttentionPanelBorder), lineWidth: 1)
                 )
         }
     }
@@ -232,22 +230,30 @@ private struct AgentAttentionFloatingContentView: View {
     private func actionButton(_ action: AgentAttentionAction) -> some View {
         switch action.style {
         case .primary:
-            Button(action.label) {
+            Button {
                 handleAction(action)
+            } label: {
+                Text(action.label)
+                    .foregroundStyle(Color(nsColor: CormacDesign.Color.agentAttentionPrimaryActionForeground))
             }
             .buttonStyle(.borderedProminent)
+            .tint(Color(nsColor: CormacDesign.Color.agentAttentionPrimaryActionBackground))
             .keyboardShortcut(.defaultAction)
         case .destructive:
-            Button(action.label) {
+            Button {
                 handleAction(action)
+            } label: {
+                Text(action.label)
+                    .foregroundStyle(Color(nsColor: CormacDesign.Color.agentAttentionDestructiveActionForeground))
             }
             .buttonStyle(.bordered)
-            .tint(.red)
+            .tint(Color(nsColor: CormacDesign.Color.agentAttentionDestructiveActionBackground))
         case .secondary:
             Button(action.label) {
                 handleAction(action)
             }
             .buttonStyle(.bordered)
+            .tint(Color(nsColor: CormacDesign.Color.agentAttentionSecondaryText))
         }
     }
 
@@ -428,11 +434,11 @@ private enum AgentAttentionFloatingPreviewData {
     .clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
     .overlay {
         RoundedRectangle(cornerRadius: 13, style: .continuous)
-            .stroke(Color(nsColor: .separatorColor), lineWidth: 1)
+            .stroke(Color(nsColor: CormacDesign.Color.agentAttentionPanelBorder), lineWidth: 1)
     }
-    .shadow(color: .black.opacity(0.28), radius: 26, y: 12)
+    .shadow(color: Color(nsColor: CormacDesign.Color.composerShadow), radius: 26, y: 12)
     .padding(40)
-    .background(Color.black)
+    .background(Color(nsColor: CormacDesign.Color.appBackground))
     .preferredColorScheme(.dark)
 }
 #endif

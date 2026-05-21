@@ -154,14 +154,14 @@ final class TerminalCommandComposerController: NSObject {
         switch mode {
         case .editing:
             promptTextView.isEditable = true
-            promptTextView.textColor = .labelColor
+            promptTextView.textColor = CormacDesign.Color.composerPrimaryText
         case .generating:
             promptTextView.isEditable = false
-            promptTextView.textColor = .secondaryLabelColor
+            promptTextView.textColor = CormacDesign.Color.composerSecondaryText
             model.statusText = "Thinking..."
         case .result:
             promptTextView.isEditable = false
-            promptTextView.textColor = .secondaryLabelColor
+            promptTextView.textColor = CormacDesign.Color.composerSecondaryText
             model.resultIsExpanded = false
         }
     }
@@ -346,7 +346,7 @@ struct TerminalComposerView: View {
                 .stroke(Color(nsColor: CormacDesign.Color.composerBorder), lineWidth: 1)
         )
         .clipShape(RoundedRectangle(cornerRadius: shellCornerRadius))
-        .shadow(color: .black.opacity(0.28), radius: 24, y: -6)
+        .shadow(color: Color(nsColor: CormacDesign.Color.composerShadow), radius: 24, y: -6)
         .onChange(of: totalResultCardHeight) { _, newValue in
             if model.mode == .result {
                 model.onResultHeightChange?(newValue)
@@ -395,13 +395,13 @@ struct TerminalComposerView: View {
         case .editing, .generating:
             Text("Ask AI how to achieve something in the cli")
                 .font(.system(size: 14, weight: .regular))
-                .foregroundStyle(Color(nsColor: .secondaryLabelColor).opacity(0.7))
+                .foregroundStyle(Color(nsColor: CormacDesign.Color.composerSecondaryText))
                 .lineLimit(1)
                 .truncationMode(.tail)
         case .result:
             Text(model.promptText.isEmpty ? promptTextView.string : model.promptText)
                 .font(.system(size: 14, weight: .regular))
-                .foregroundStyle(Color(nsColor: .labelColor).opacity(0.92))
+                .foregroundStyle(Color(nsColor: CormacDesign.Color.composerPrimaryText))
                 .lineLimit(1)
                 .truncationMode(.tail)
         }
@@ -415,7 +415,7 @@ struct TerminalComposerView: View {
         Button(action: action) {
             Image(systemName: systemImage)
                 .font(.system(size: 14, weight: .medium))
-                .foregroundStyle(Color(nsColor: .secondaryLabelColor))
+                .foregroundStyle(Color(nsColor: CormacDesign.Color.composerSecondaryText))
                 .frame(width: 32, height: 32)
                 .contentShape(Rectangle())
         }
@@ -457,7 +457,7 @@ struct TerminalComposerView: View {
             .opacity(model.mode == .generating ? 0.55 : 1)
             .disabled(model.mode == .generating)
         }
-        .background(Color.black.opacity(0.5))
+        .background(Color(nsColor: CormacDesign.Color.composerPromptBackground))
     }
 
     private var statusRow: some View {
@@ -465,10 +465,11 @@ struct TerminalComposerView: View {
             if model.mode == .generating {
                 ProgressView()
                     .controlSize(.small)
+                    .tint(Color(nsColor: CormacDesign.Color.composerPrimaryButtonBackground))
             }
             Text(model.statusText)
                 .font(.system(size: 12, weight: .medium))
-                .foregroundStyle(Color(nsColor: .secondaryLabelColor))
+                .foregroundStyle(Color(nsColor: CormacDesign.Color.composerSecondaryText))
                 .lineLimit(1)
                 .truncationMode(.tail)
             Spacer(minLength: 0)
@@ -481,12 +482,12 @@ struct TerminalComposerView: View {
                 VStack(alignment: .leading, spacing: 8) {
                     Text(model.commandText)
                         .font(.system(size: 14, weight: .semibold, design: .monospaced))
-                        .foregroundStyle(Color(nsColor: .labelColor))
+                        .foregroundStyle(Color(nsColor: CormacDesign.Color.composerPrimaryText))
                         .multilineTextAlignment(.leading)
                         .frame(maxWidth: .infinity, alignment: .leading)
                     Text(model.explanationText)
                         .font(.system(size: 13, weight: .regular))
-                        .foregroundStyle(Color(nsColor: .secondaryLabelColor))
+                        .foregroundStyle(Color(nsColor: CormacDesign.Color.composerSecondaryText))
                         .multilineTextAlignment(.leading)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
@@ -502,7 +503,7 @@ struct TerminalComposerView: View {
                             value: proxy.size.height
                         )
                     }
-                        .background(Color.black.opacity(0.3))
+                        .background(Color(nsColor: CormacDesign.Color.composerResponseBackground))
                 )
             }
             .frame(height: resultBodyHeight)
@@ -556,15 +557,15 @@ struct TerminalComposerView: View {
         } label: {
             Image(systemName: copyDidConfirm ? "checkmark" : "doc.on.doc")
                 .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(Color(nsColor: .labelColor).opacity(0.85))
+                .foregroundStyle(Color(nsColor: CormacDesign.Color.composerButtonForeground))
                 .frame(width: 42, height: 26)
                 .background(
                     RoundedRectangle(cornerRadius: 6)
-                        .fill(Color(nsColor: CormacDesign.Color.composerBorder).opacity(0.6))
+                        .fill(Color(nsColor: CormacDesign.Color.composerButtonBackground))
                 )
                 .overlay(
                     RoundedRectangle(cornerRadius: 6)
-                        .stroke(.white.opacity(0.10), lineWidth: 1)
+                        .stroke(Color(nsColor: CormacDesign.Color.composerButtonBorder), lineWidth: 1)
                 )
                 .contentShape(RoundedRectangle(cornerRadius: 6))
         }
@@ -579,12 +580,12 @@ struct TerminalComposerView: View {
             Spacer()
             Image(systemName: model.resultIsExpanded ? "chevron.up" : "chevron.down")
                 .font(.system(size: 10, weight: .semibold))
-                .foregroundStyle(Color(nsColor: .secondaryLabelColor))
+                .foregroundStyle(Color(nsColor: CormacDesign.Color.composerSecondaryText))
                 .padding(.horizontal, 8)
                 .padding(.vertical, 3)
                 .background(
                     Capsule()
-                        .fill(Color(nsColor: CormacDesign.Color.composerBorder).opacity(0.55))
+                        .fill(Color(nsColor: CormacDesign.Color.composerButtonBackground))
                 )
         }
     }
@@ -597,15 +598,15 @@ struct TerminalComposerView: View {
         Button(action: action) {
             Image(systemName: systemImage)
                 .font(.system(size: 14, weight: .semibold))
-                .foregroundStyle(.white)
+                .foregroundStyle(Color(nsColor: CormacDesign.Color.composerPrimaryButtonForeground))
                 .frame(width: 42, height: 26)
                 .background(
                     RoundedRectangle(cornerRadius: 6)
-                        .fill(Color(nsColor: .controlAccentColor))
+                        .fill(Color(nsColor: CormacDesign.Color.composerPrimaryButtonBackground))
                 )
                 .overlay(
                     RoundedRectangle(cornerRadius: 6)
-                        .stroke(.white.opacity(0.18), lineWidth: 1)
+                        .stroke(Color(nsColor: CormacDesign.Color.composerPrimaryButtonBorder), lineWidth: 1)
                 )
                 .contentShape(RoundedRectangle(cornerRadius: 9))
         }
@@ -648,7 +649,7 @@ struct PromptTextEditor: NSViewRepresentable {
         )
         textView.textContainer?.widthTracksTextView = true
         textView.font = Self.font(for: mode)
-        textView.insertionPointColor = .controlAccentColor
+        textView.insertionPointColor = CormacDesign.Color.composerCursor
         textView.drawsBackground = false
         textView.backgroundColor = .clear
         scroll.documentView = textView
@@ -660,7 +661,9 @@ struct PromptTextEditor: NSViewRepresentable {
         let isEditable = mode == .editing
         textView.isEditable = isEditable
         textView.font = Self.font(for: mode)
-        textView.textColor = isEditable ? .labelColor : .secondaryLabelColor
+        textView.textColor = isEditable
+            ? CormacDesign.Color.composerPrimaryText
+            : CormacDesign.Color.composerSecondaryText
         textView.textContainerInset = NSSize(width: 16, height: 16)
         textView.backgroundColor = .clear
         scroll.layer?.backgroundColor = NSColor.clear.cgColor
@@ -950,7 +953,7 @@ private func previewTextView(_ string: String = "") -> TerminalCommandPromptText
     let textView = TerminalCommandPromptTextView()
     textView.string = string
     textView.font = .systemFont(ofSize: 18, weight: .regular)
-    textView.textColor = .labelColor
+    textView.textColor = CormacDesign.Color.composerPrimaryText
     textView.drawsBackground = false
     textView.backgroundColor = .clear
     return textView
@@ -968,7 +971,7 @@ private struct ComposerPreviewStage<Content: View>: View {
         VStack(alignment: .leading, spacing: 8) {
             Text(title)
                 .font(.system(size: 11, weight: .medium))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Color(nsColor: CormacDesign.Color.composerSecondaryText))
                 .padding(.leading, 6)
             stagedContent
         }
@@ -992,7 +995,7 @@ private struct ComposerPreviewStage<Content: View>: View {
             promptTextView: previewTextView()
         )
     }
-    .background(Color(red: 0.06, green: 0.07, blue: 0.10))
+    .background(Color(nsColor: CormacDesign.Color.appBackground))
 }
 
 #Preview("Composer - Editing (typed)") {
@@ -1005,7 +1008,7 @@ private struct ComposerPreviewStage<Content: View>: View {
             promptTextView: previewTextView("How do I convert a m[p4 to avi with ffmpeg?")
         )
     }
-    .background(Color(red: 0.06, green: 0.07, blue: 0.10))
+    .background(Color(nsColor: CormacDesign.Color.appBackground))
 }
 
 #Preview("Composer - Generating") {
@@ -1019,7 +1022,7 @@ private struct ComposerPreviewStage<Content: View>: View {
             promptTextView: previewTextView("How do I convert a m[p4 to avi with ffmpeg?")
         )
     }
-    .background(Color(red: 0.06, green: 0.07, blue: 0.10))
+    .background(Color(nsColor: CormacDesign.Color.appBackground))
 }
 
 #Preview("Composer - Result") {
@@ -1034,7 +1037,7 @@ private struct ComposerPreviewStage<Content: View>: View {
             promptTextView: previewTextView("How do I convert a m[p4 to avi with ffmpeg?")
         )
     }
-    .background(Color(red: 0.06, green: 0.07, blue: 0.10))
+    .background(Color(nsColor: CormacDesign.Color.appBackground))
 }
 
 #Preview("Composer - Both States") {
@@ -1060,7 +1063,7 @@ private struct ComposerPreviewStage<Content: View>: View {
 //        .frame(width: 720, height: 260)
     }
     .padding(30)
-    .background(Color(red: 0.06, green: 0.07, blue: 0.10))
+    .background(Color(nsColor: CormacDesign.Color.appBackground))
 }
 
 // MARK: Previews for the expandable result
@@ -1095,7 +1098,7 @@ operation if output.avi already exists, so nothing is overwritten silently.
             promptTextView: previewTextView("How do I convert mp4 to avi with ffmpeg?")
         )
     }
-    .background(Color(red: 0.06, green: 0.07, blue: 0.10))
+    .background(Color(nsColor: CormacDesign.Color.appBackground))
 }
 
 #Preview("Composer - Result (overflow, collapsed)") {
@@ -1110,7 +1113,7 @@ operation if output.avi already exists, so nothing is overwritten silently.
             promptTextView: previewTextView("Re-encode this video at high quality")
         )
     }
-    .background(Color(red: 0.06, green: 0.07, blue: 0.10))
+    .background(Color(nsColor: CormacDesign.Color.appBackground))
 }
 
 #Preview("Composer - Result (expanded)") {
@@ -1127,5 +1130,5 @@ operation if output.avi already exists, so nothing is overwritten silently.
             promptTextView: previewTextView("Re-encode this video at high quality")
         )
     }
-    .background(Color(red: 0.06, green: 0.07, blue: 0.10))
+    .background(Color(nsColor: CormacDesign.Color.appBackground))
 }

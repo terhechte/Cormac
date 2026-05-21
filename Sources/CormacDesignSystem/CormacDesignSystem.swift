@@ -224,6 +224,42 @@ public enum CormacDesign {
             CormacDesign.themeColor("color.agentAttentionIcon", default: CormacThemeDefaults.Color.agentAttentionIcon)
         }
 
+        public static var agentAttentionWindowBackground: NSColor {
+            CormacDesign.themeColor("color.agentAttentionWindowBackground", default: CormacThemeDefaults.Color.agentAttentionWindowBackground)
+        }
+
+        public static var agentAttentionPanelBackground: NSColor {
+            CormacDesign.themeColor("color.agentAttentionPanelBackground", default: CormacThemeDefaults.Color.agentAttentionPanelBackground)
+        }
+
+        public static var agentAttentionPanelBorder: NSColor {
+            CormacDesign.themeColor("color.agentAttentionPanelBorder", default: CormacThemeDefaults.Color.agentAttentionPanelBorder)
+        }
+
+        public static var agentAttentionTitleText: NSColor {
+            CormacDesign.themeColor("color.agentAttentionTitleText", default: CormacThemeDefaults.Color.agentAttentionTitleText)
+        }
+
+        public static var agentAttentionSecondaryText: NSColor {
+            CormacDesign.themeColor("color.agentAttentionSecondaryText", default: CormacThemeDefaults.Color.agentAttentionSecondaryText)
+        }
+
+        public static var agentAttentionPrimaryActionBackground: NSColor {
+            CormacDesign.themeColor("color.agentAttentionPrimaryActionBackground", default: CormacThemeDefaults.Color.agentAttentionPrimaryActionBackground)
+        }
+
+        public static var agentAttentionPrimaryActionForeground: NSColor {
+            CormacDesign.themeColor("color.agentAttentionPrimaryActionForeground", default: CormacThemeDefaults.Color.agentAttentionPrimaryActionForeground)
+        }
+
+        public static var agentAttentionDestructiveActionBackground: NSColor {
+            CormacDesign.themeColor("color.agentAttentionDestructiveActionBackground", default: CormacThemeDefaults.Color.agentAttentionDestructiveActionBackground)
+        }
+
+        public static var agentAttentionDestructiveActionForeground: NSColor {
+            CormacDesign.themeColor("color.agentAttentionDestructiveActionForeground", default: CormacThemeDefaults.Color.agentAttentionDestructiveActionForeground)
+        }
+
         // MARK: - Status / running indicators
 
         public static var runningIndicator: NSColor {
@@ -254,6 +290,46 @@ public enum CormacDesign {
 
         public static var composerResponseBackground: NSColor {
             CormacDesign.themeColor("color.composerResponseBackground", default: CormacThemeDefaults.Color.composerResponseBackground)
+        }
+
+        public static var composerPrimaryText: NSColor {
+            CormacDesign.themeColor("color.composerPrimaryText", default: CormacThemeDefaults.Color.composerPrimaryText)
+        }
+
+        public static var composerSecondaryText: NSColor {
+            CormacDesign.themeColor("color.composerSecondaryText", default: CormacThemeDefaults.Color.composerSecondaryText)
+        }
+
+        public static var composerCursor: NSColor {
+            CormacDesign.themeColor("color.composerCursor", default: CormacThemeDefaults.Color.composerCursor)
+        }
+
+        public static var composerShadow: NSColor {
+            CormacDesign.themeColor("color.composerShadow", default: CormacThemeDefaults.Color.composerShadow)
+        }
+
+        public static var composerButtonBackground: NSColor {
+            CormacDesign.themeColor("color.composerButtonBackground", default: CormacThemeDefaults.Color.composerButtonBackground)
+        }
+
+        public static var composerButtonForeground: NSColor {
+            CormacDesign.themeColor("color.composerButtonForeground", default: CormacThemeDefaults.Color.composerButtonForeground)
+        }
+
+        public static var composerButtonBorder: NSColor {
+            CormacDesign.themeColor("color.composerButtonBorder", default: CormacThemeDefaults.Color.composerButtonBorder)
+        }
+
+        public static var composerPrimaryButtonBackground: NSColor {
+            CormacDesign.themeColor("color.composerPrimaryButtonBackground", default: CormacThemeDefaults.Color.composerPrimaryButtonBackground)
+        }
+
+        public static var composerPrimaryButtonForeground: NSColor {
+            CormacDesign.themeColor("color.composerPrimaryButtonForeground", default: CormacThemeDefaults.Color.composerPrimaryButtonForeground)
+        }
+
+        public static var composerPrimaryButtonBorder: NSColor {
+            CormacDesign.themeColor("color.composerPrimaryButtonBorder", default: CormacThemeDefaults.Color.composerPrimaryButtonBorder)
         }
 
         // MARK: - Key recorder

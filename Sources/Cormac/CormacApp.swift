@@ -1,4 +1,5 @@
 import AppKit
+import CormacDesignSystem
 import Foundation
 import GridLinked
 
@@ -6,11 +7,39 @@ import GridLinked
 enum CormacApp {
     static func main() {
         let options = CormacLaunchOptions.parse(CommandLine.arguments)
+        installBundledDefaultTheme()
         let application = NSApplication.shared
         let delegate = AppDelegate(options: options)
         application.setActivationPolicy(.regular)
         application.delegate = delegate
         application.run()
+    }
+
+    private static func installBundledDefaultTheme() {
+        guard let url = bundledDefaultThemeURL(),
+              let data = try? Data(contentsOf: url),
+              let document = try? CormacThemeFile.decode(from: data, fallbackName: "Default") else {
+            return
+        }
+        CormacThemeManager.shared.setDefaultTheme(document.theme)
+    }
+
+    private static func bundledDefaultThemeURL() -> URL? {
+        for bundle in bundledThemeBundles() {
+            if let url = bundle.url(forResource: "default", withExtension: "json", subdirectory: "Themes")
+                ?? bundle.url(forResource: "default", withExtension: "json") {
+                return url
+            }
+        }
+        return nil
+    }
+
+    private static func bundledThemeBundles() -> [Bundle] {
+        var bundles: [Bundle] = [Bundle.main]
+#if SWIFT_PACKAGE
+        bundles.append(Bundle.module)
+#endif
+        return bundles
     }
 }
 
