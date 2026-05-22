@@ -236,6 +236,12 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NST
     private static let toolbarTabBarMinimumWidth: CGFloat = 280
     private static let toolbarTabBarMaximumWidth: CGFloat = 1_200
     private static let toolbarSideChromeAllowance: CGFloat = 224
+    private static var toolbarSideChromeAllowanceForCurrentOS: CGFloat {
+        if #available(macOS 26.0, *) {
+            return 360
+        }
+        return toolbarSideChromeAllowance
+    }
 
     init(runtime: GhosttyRuntime, store: WorkspaceStore) {
         self.runtime = runtime
@@ -250,7 +256,11 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NST
         window.titleVisibility = .hidden
         window.titlebarAppearsTransparent = false
         window.isMovableByWindowBackground = false
-        window.toolbarStyle = .unifiedCompact
+        if #available(macOS 26.0, *) {
+            window.toolbarStyle = .unified
+        } else {
+            window.toolbarStyle = .unifiedCompact
+        }
         window.titlebarSeparatorStyle = .none
         window.isOpaque = true
         window.backgroundColor = .windowBackgroundColor
@@ -3526,7 +3536,7 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NST
         tabBarView.translatesAutoresizingMaskIntoConstraints = false
 
         let buttonSize = CormacDesign.Size.toolbarIconButton
-        let tabBarHeight = CormacDesign.Margin.WindowChrome.tabBarHeight
+        let tabBarHeight = WorkspaceTabBarView.preferredToolbarHeight
         let tabBarPreferredWidth = tabBarView.widthAnchor.constraint(equalToConstant: 560)
         tabBarPreferredWidth.priority = .defaultHigh
         tabBarToolbarPreferredWidthConstraint = tabBarPreferredWidth
@@ -3548,7 +3558,7 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NST
 
     private func updateToolbarTabBarWidth() {
         guard let window else { return }
-        let availableWidth = window.frame.width - Self.toolbarSideChromeAllowance
+        let availableWidth = window.frame.width - Self.toolbarSideChromeAllowanceForCurrentOS
         tabBarToolbarPreferredWidthConstraint?.constant = min(
             Self.toolbarTabBarMaximumWidth,
             max(Self.toolbarTabBarMinimumWidth, availableWidth)

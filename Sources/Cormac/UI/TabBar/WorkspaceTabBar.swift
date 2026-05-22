@@ -12,7 +12,180 @@ struct WorkspaceTabItem: Equatable {
 }
 
 @MainActor
+private enum WorkspaceToolbarChromeMetrics {
+    static var usesLiquidGlass: Bool {
+        if #available(macOS 26.0, *) {
+            return true
+        }
+        return false
+    }
+
+    static var tabBarHeight: CGFloat {
+        usesLiquidGlass ? 36 : CormacDesign.Margin.WindowChrome.tabBarHeight
+    }
+
+    static var tabHeight: CGFloat {
+        usesLiquidGlass ? 28 : CormacDesign.Size.workspaceTabHeight
+    }
+
+    static var tabCornerRadius: CGFloat {
+        usesLiquidGlass ? tabHeight / 2 : CormacDesign.CornerRadius.workspaceTab
+    }
+
+    static var tabMaxWidth: CGFloat {
+        usesLiquidGlass ? 220 : 200
+    }
+
+    static var tabContentInsets: NSEdgeInsets {
+        if usesLiquidGlass {
+            return NSEdgeInsets(top: 3, left: 12, bottom: 3, right: 8)
+        }
+        return CormacDesign.Padding.WorkspaceTab.content.nsEdgeInsets
+    }
+
+    static var tabItemSpacing: CGFloat {
+        usesLiquidGlass ? 7 : CormacDesign.Padding.WorkspaceTab.itemSpacing
+    }
+
+    static var tabStackSpacing: CGFloat {
+        usesLiquidGlass ? 7 : CormacDesign.Spacing.small
+    }
+
+    static var stackLeading: CGFloat {
+        usesLiquidGlass ? 4 : 10
+    }
+
+    static var stackTop: CGFloat {
+        usesLiquidGlass ? 4 : 4
+    }
+
+    static var stackBottom: CGFloat {
+        usesLiquidGlass ? 4 : 4
+    }
+
+    static var addButtonGap: CGFloat {
+        usesLiquidGlass ? 7 : CormacDesign.Spacing.medium
+    }
+
+    static var trailingInset: CGFloat {
+        usesLiquidGlass ? 5 : 10
+    }
+
+    static var addButtonSize: CGFloat {
+        usesLiquidGlass ? tabHeight : 0
+    }
+}
+
+private enum WorkspaceTabGlassStyle {
+    case regular
+    case clear
+}
+
+@MainActor
+private final class WorkspaceNewWorkspaceButton: NSButton {
+    private var glassEffectView: NSView?
+    private let glassContentView = NSView()
+    private let plusImageView = NSImageView()
+    private var glassConstraintsInstalled = false
+
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        guard !isHidden, isEnabled, bounds.contains(point) else { return nil }
+        return self
+    }
+
+    override var isHighlighted: Bool {
+        didSet {
+            guard #available(macOS 26.0, *) else { return }
+            glassEffectView?.alphaValue = isHighlighted ? 0.82 : 1
+        }
+    }
+
+    func applyLiquidGlassCircleStyle(diameter: CGFloat) {
+        if #available(macOS 26.0, *) {
+            title = ""
+            image = nil
+            imagePosition = .noImage
+            bezelStyle = .glass
+            isBordered = false
+            controlSize = .small
+            focusRingType = .none
+            wantsLayer = true
+            layer?.backgroundColor = NSColor.clear.cgColor
+            layer?.cornerRadius = diameter / 2
+            layer?.masksToBounds = false
+
+            let glassEffectView = ensureGlassEffectView()
+            glassEffectView.cornerRadius = diameter / 2
+            glassEffectView.style = .regular
+            glassEffectView.tintColor = NSColor.windowBackgroundColor.withAlphaComponent(0.18)
+
+            plusImageView.image = NSImage(systemSymbolName: "plus", accessibilityDescription: "New Workspace")
+            plusImageView.symbolConfiguration = NSImage.SymbolConfiguration(pointSize: 13, weight: .semibold)
+            plusImageView.contentTintColor = .secondaryLabelColor
+            plusImageView.imageScaling = .scaleProportionallyDown
+        }
+    }
+
+    func applyLegacyPlusStyle() {
+        glassEffectView?.removeFromSuperview()
+        glassEffectView = nil
+        glassConstraintsInstalled = false
+
+        title = "+"
+        image = nil
+        imagePosition = .noImage
+        bezelStyle = .texturedRounded
+        isBordered = true
+        focusRingType = .none
+        font = .systemFont(ofSize: 16, weight: .semibold)
+    }
+
+    @available(macOS 26.0, *)
+    private func ensureGlassEffectView() -> NSGlassEffectView {
+        if let glassEffectView = glassEffectView as? NSGlassEffectView {
+            return glassEffectView
+        }
+
+        let glassEffectView = NSGlassEffectView()
+        glassEffectView.translatesAutoresizingMaskIntoConstraints = false
+        glassEffectView.contentView = glassContentView
+        addSubview(glassEffectView)
+        self.glassEffectView = glassEffectView
+
+        glassContentView.translatesAutoresizingMaskIntoConstraints = false
+        plusImageView.translatesAutoresizingMaskIntoConstraints = false
+        glassContentView.addSubview(plusImageView)
+
+        if !glassConstraintsInstalled {
+            glassConstraintsInstalled = true
+            NSLayoutConstraint.activate([
+                glassEffectView.leadingAnchor.constraint(equalTo: leadingAnchor),
+                glassEffectView.trailingAnchor.constraint(equalTo: trailingAnchor),
+                glassEffectView.topAnchor.constraint(equalTo: topAnchor),
+                glassEffectView.bottomAnchor.constraint(equalTo: bottomAnchor),
+
+                glassContentView.leadingAnchor.constraint(equalTo: glassEffectView.leadingAnchor),
+                glassContentView.trailingAnchor.constraint(equalTo: glassEffectView.trailingAnchor),
+                glassContentView.topAnchor.constraint(equalTo: glassEffectView.topAnchor),
+                glassContentView.bottomAnchor.constraint(equalTo: glassEffectView.bottomAnchor),
+
+                plusImageView.centerXAnchor.constraint(equalTo: glassContentView.centerXAnchor),
+                plusImageView.centerYAnchor.constraint(equalTo: glassContentView.centerYAnchor),
+                plusImageView.widthAnchor.constraint(equalToConstant: 13),
+                plusImageView.heightAnchor.constraint(equalToConstant: 13),
+            ])
+        }
+
+        return glassEffectView
+    }
+}
+
+@MainActor
 final class WorkspaceTabBarView: NSView {
+    static var preferredToolbarHeight: CGFloat {
+        WorkspaceToolbarChromeMetrics.tabBarHeight
+    }
+
     var onSelectWorkspace: ((Workspace.ID) -> Void)?
     var onCloseWorkspace: ((Workspace.ID) -> Void)?
     var onCreateWorkspace: (() -> Void)?
@@ -24,9 +197,16 @@ final class WorkspaceTabBarView: NSView {
 
     private let dragRegionView = WorkspaceToolbarDragRegionView()
     private let stackView = NSStackView()
-    private let addButton = NSButton(title: "+", target: nil, action: nil)
+    private let addButton = WorkspaceNewWorkspaceButton(title: "+", target: nil, action: nil)
     private var tabViews: [WorkspaceTabView] = []
     private var currentItems: [WorkspaceTabItem] = []
+    private var stackLeadingConstraint: NSLayoutConstraint?
+    private var stackTopConstraint: NSLayoutConstraint?
+    private var stackBottomConstraint: NSLayoutConstraint?
+    private var addButtonGapConstraint: NSLayoutConstraint?
+    private var addButtonTrailingConstraint: NSLayoutConstraint?
+    private var addButtonWidthConstraint: NSLayoutConstraint?
+    private var addButtonHeightConstraint: NSLayoutConstraint?
     private var pressedTabID: Workspace.ID?
     private var pressedTabStartPoint: NSPoint?
     private var pressedTabTranslationX: CGFloat = 0
@@ -50,11 +230,10 @@ final class WorkspaceTabBarView: NSView {
 
         stackView.orientation = .horizontal
         stackView.alignment = .centerY
-        stackView.spacing = CormacDesign.Spacing.small
+        stackView.spacing = WorkspaceToolbarChromeMetrics.tabStackSpacing
         stackView.translatesAutoresizingMaskIntoConstraints = false
 
-        addButton.bezelStyle = .texturedRounded
-        addButton.font = .systemFont(ofSize: 16, weight: .semibold)
+        configureAddButton()
         addButton.focusRingType = .none
         addButton.target = self
         addButton.action = #selector(handleCreateWorkspace)
@@ -66,20 +245,60 @@ final class WorkspaceTabBarView: NSView {
         addSubview(stackView)
         addSubview(addButton)
 
-        NSLayoutConstraint.activate([
+        stackLeadingConstraint = stackView.leadingAnchor.constraint(
+            equalTo: leadingAnchor,
+            constant: WorkspaceToolbarChromeMetrics.stackLeading
+        )
+        stackTopConstraint = stackView.topAnchor.constraint(
+            equalTo: topAnchor,
+            constant: WorkspaceToolbarChromeMetrics.stackTop
+        )
+        stackBottomConstraint = stackView.bottomAnchor.constraint(
+            equalTo: bottomAnchor,
+            constant: -WorkspaceToolbarChromeMetrics.stackBottom
+        )
+        addButtonGapConstraint = addButton.leadingAnchor.constraint(
+            equalTo: stackView.trailingAnchor,
+            constant: WorkspaceToolbarChromeMetrics.addButtonGap
+        )
+        addButtonTrailingConstraint = addButton.trailingAnchor.constraint(
+            lessThanOrEqualTo: trailingAnchor,
+            constant: -WorkspaceToolbarChromeMetrics.trailingInset
+        )
+
+        var constraints = [
             dragRegionView.leadingAnchor.constraint(equalTo: leadingAnchor),
             dragRegionView.trailingAnchor.constraint(equalTo: trailingAnchor),
             dragRegionView.topAnchor.constraint(equalTo: topAnchor),
             dragRegionView.bottomAnchor.constraint(equalTo: bottomAnchor),
 
-            stackView.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 10),
-            stackView.topAnchor.constraint(equalTo: topAnchor, constant: 4),
-            stackView.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -4),
+            stackLeadingConstraint,
+            stackTopConstraint,
+            stackBottomConstraint,
 
-            addButton.leadingAnchor.constraint(equalTo: stackView.trailingAnchor, constant: CormacDesign.Spacing.medium),
-            addButton.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -10),
+            addButtonGapConstraint,
+            addButtonTrailingConstraint,
             addButton.centerYAnchor.constraint(equalTo: centerYAnchor),
-        ])
+        ].compactMap { $0 }
+
+        if WorkspaceToolbarChromeMetrics.usesLiquidGlass {
+            let size = WorkspaceToolbarChromeMetrics.addButtonSize
+            addButtonWidthConstraint = addButton.widthAnchor.constraint(equalToConstant: size)
+            addButtonHeightConstraint = addButton.heightAnchor.constraint(equalToConstant: size)
+            constraints.append(contentsOf: [addButtonWidthConstraint, addButtonHeightConstraint].compactMap { $0 })
+        }
+
+        NSLayoutConstraint.activate(constraints)
+    }
+
+    private func configureAddButton() {
+        addButton.font = .systemFont(ofSize: 16, weight: .semibold)
+
+        if #available(macOS 26.0, *) {
+            addButton.applyLiquidGlassCircleStyle(diameter: WorkspaceToolbarChromeMetrics.addButtonSize)
+        } else {
+            addButton.applyLegacyPlusStyle()
+        }
     }
 
     func updateTabs(_ items: [WorkspaceTabItem]) {
@@ -120,7 +339,15 @@ final class WorkspaceTabBarView: NSView {
             ? CormacDesign.Color.floatingChromeBackground.cgColor
             : NSColor.clear.cgColor
         layer?.cornerRadius = showsChromeBackground ? CormacDesign.Radius.medium : 0
-        stackView.spacing = CormacDesign.Spacing.small
+        stackView.spacing = WorkspaceToolbarChromeMetrics.tabStackSpacing
+        stackLeadingConstraint?.constant = WorkspaceToolbarChromeMetrics.stackLeading
+        stackTopConstraint?.constant = WorkspaceToolbarChromeMetrics.stackTop
+        stackBottomConstraint?.constant = -WorkspaceToolbarChromeMetrics.stackBottom
+        addButtonGapConstraint?.constant = WorkspaceToolbarChromeMetrics.addButtonGap
+        addButtonTrailingConstraint?.constant = -WorkspaceToolbarChromeMetrics.trailingInset
+        addButtonWidthConstraint?.constant = WorkspaceToolbarChromeMetrics.addButtonSize
+        addButtonHeightConstraint?.constant = WorkspaceToolbarChromeMetrics.addButtonSize
+        configureAddButton()
         tabViews.forEach { $0.applyTheme() }
     }
 
@@ -274,6 +501,10 @@ private final class WorkspaceTabView: NSView {
     private let runningDot = NSView()
     private let closeButton = NSButton(title: "×", target: nil, action: nil)
     private let contentStack = NSStackView()
+    private let contentHostView = NSView()
+    private var glassEffectView: NSView?
+    private var heightConstraint: NSLayoutConstraint?
+    private var maxWidthConstraint: NSLayoutConstraint?
 
     private let item: WorkspaceTabItem
 
@@ -335,9 +566,9 @@ private final class WorkspaceTabView: NSView {
         contentStack.orientation = .horizontal
         contentStack.alignment = .centerY
         contentStack.distribution = .fill
-        contentStack.spacing = CormacDesign.Padding.WorkspaceTab.itemSpacing
+        contentStack.spacing = WorkspaceToolbarChromeMetrics.tabItemSpacing
         contentStack.translatesAutoresizingMaskIntoConstraints = false
-        contentStack.edgeInsets = CormacDesign.Padding.WorkspaceTab.content.nsEdgeInsets
+        contentStack.edgeInsets = WorkspaceToolbarChromeMetrics.tabContentInsets
         contentStack.setHuggingPriority(.required, for: .horizontal)
 
         contentStack.addArrangedSubview(accentDot)
@@ -347,13 +578,50 @@ private final class WorkspaceTabView: NSView {
         contentStack.addArrangedSubview(runningDot)
         contentStack.addArrangedSubview(closeButton)
 
-        addSubview(contentStack)
+        contentHostView.translatesAutoresizingMaskIntoConstraints = false
+        contentHostView.addSubview(contentStack)
 
-        NSLayoutConstraint.activate([
-            contentStack.leadingAnchor.constraint(equalTo: leadingAnchor),
-            contentStack.trailingAnchor.constraint(equalTo: trailingAnchor),
-            contentStack.topAnchor.constraint(equalTo: topAnchor),
-            contentStack.bottomAnchor.constraint(equalTo: bottomAnchor),
+        var constraints = [
+            contentStack.leadingAnchor.constraint(equalTo: contentHostView.leadingAnchor),
+            contentStack.trailingAnchor.constraint(equalTo: contentHostView.trailingAnchor),
+            contentStack.topAnchor.constraint(equalTo: contentHostView.topAnchor),
+            contentStack.bottomAnchor.constraint(equalTo: contentHostView.bottomAnchor),
+        ]
+
+        if #available(macOS 26.0, *) {
+            let glassEffectView = NSGlassEffectView()
+            glassEffectView.translatesAutoresizingMaskIntoConstraints = false
+            glassEffectView.cornerRadius = WorkspaceToolbarChromeMetrics.tabCornerRadius
+            glassEffectView.style = .regular
+            glassEffectView.contentView = contentHostView
+            addSubview(glassEffectView)
+            self.glassEffectView = glassEffectView
+
+            constraints.append(contentsOf: [
+                glassEffectView.leadingAnchor.constraint(equalTo: leadingAnchor),
+                glassEffectView.trailingAnchor.constraint(equalTo: trailingAnchor),
+                glassEffectView.topAnchor.constraint(equalTo: topAnchor),
+                glassEffectView.bottomAnchor.constraint(equalTo: bottomAnchor),
+                contentHostView.leadingAnchor.constraint(equalTo: glassEffectView.leadingAnchor),
+                contentHostView.trailingAnchor.constraint(equalTo: glassEffectView.trailingAnchor),
+                contentHostView.topAnchor.constraint(equalTo: glassEffectView.topAnchor),
+                contentHostView.bottomAnchor.constraint(equalTo: glassEffectView.bottomAnchor),
+            ])
+        } else {
+            addSubview(contentHostView)
+            constraints.append(contentsOf: [
+                contentHostView.leadingAnchor.constraint(equalTo: leadingAnchor),
+                contentHostView.trailingAnchor.constraint(equalTo: trailingAnchor),
+                contentHostView.topAnchor.constraint(equalTo: topAnchor),
+                contentHostView.bottomAnchor.constraint(equalTo: bottomAnchor),
+            ])
+        }
+
+        heightConstraint = heightAnchor.constraint(equalToConstant: WorkspaceToolbarChromeMetrics.tabHeight)
+        maxWidthConstraint = widthAnchor.constraint(lessThanOrEqualToConstant: WorkspaceToolbarChromeMetrics.tabMaxWidth)
+        constraints.append(contentsOf: [heightConstraint, maxWidthConstraint].compactMap { $0 })
+
+        NSLayoutConstraint.activate(constraints + [
             accentDot.widthAnchor.constraint(equalToConstant: CormacDesign.Size.kindDot),
             accentDot.heightAnchor.constraint(equalToConstant: CormacDesign.Size.kindDot),
             attentionIcon.widthAnchor.constraint(equalToConstant: CormacDesign.AgentAttention.workspaceTabIconSize.width),
@@ -361,8 +629,6 @@ private final class WorkspaceTabView: NSView {
             runningDot.widthAnchor.constraint(equalToConstant: CormacDesign.Size.statusDot),
             runningDot.heightAnchor.constraint(equalToConstant: CormacDesign.Size.statusDot),
             closeButton.widthAnchor.constraint(equalToConstant: 18),
-            heightAnchor.constraint(equalToConstant: CormacDesign.Size.workspaceTabHeight),
-            widthAnchor.constraint(lessThanOrEqualToConstant: 200),
         ])
     }
 
@@ -379,30 +645,62 @@ private final class WorkspaceTabView: NSView {
         attentionIcon.isHidden = !item.hasAgentAttention
 
         if item.hasAgentAttention {
-            layer?.backgroundColor = CormacDesign.Color.agentAttentionBackground.cgColor
-            layer?.borderColor = CormacDesign.Color.agentAttentionBorder.cgColor
-            layer?.borderWidth = CormacDesign.AgentAttention.workspaceTabBorderWidth
+            applyBackground(
+                backgroundColor: CormacDesign.Color.agentAttentionBackground,
+                borderColor: CormacDesign.Color.agentAttentionBorder,
+                borderWidth: CormacDesign.AgentAttention.workspaceTabBorderWidth,
+                glassTintColor: CormacDesign.Color.agentAttentionBackground.withAlphaComponent(0.44),
+                glassStyle: .regular
+            )
             titleLabel.textColor = .labelColor
         } else {
             let backgroundAlpha: CGFloat = item.isActive ? 0.38 : 0.14
-            layer?.backgroundColor = item.accentColor.withAlphaComponent(backgroundAlpha).cgColor
-            layer?.borderColor = item.isActive
-                ? NSColor.white.withAlphaComponent(0.8).cgColor
-                : NSColor.clear.cgColor
-            layer?.borderWidth = item.isActive ? 1 : 0
+            let glassTintAlpha: CGFloat = item.isActive ? 0.30 : 0.08
+            applyBackground(
+                backgroundColor: item.accentColor.withAlphaComponent(backgroundAlpha),
+                borderColor: item.isActive ? NSColor.white.withAlphaComponent(0.8) : .clear,
+                borderWidth: item.isActive ? 1 : 0,
+                glassTintColor: item.accentColor.withAlphaComponent(glassTintAlpha),
+                glassStyle: item.isActive ? .regular : .clear
+            )
+        }
+    }
+
+    private func applyBackground(
+        backgroundColor: NSColor,
+        borderColor: NSColor,
+        borderWidth: CGFloat,
+        glassTintColor: NSColor,
+        glassStyle: WorkspaceTabGlassStyle
+    ) {
+        layer?.cornerRadius = WorkspaceToolbarChromeMetrics.tabCornerRadius
+        if #available(macOS 26.0, *),
+           let glassEffectView = glassEffectView as? NSGlassEffectView {
+            layer?.backgroundColor = NSColor.clear.cgColor
+            layer?.borderColor = borderColor.withAlphaComponent(borderWidth > 0 ? 0.42 : 0).cgColor
+            layer?.borderWidth = borderWidth
+            glassEffectView.cornerRadius = WorkspaceToolbarChromeMetrics.tabCornerRadius
+            glassEffectView.tintColor = glassTintColor
+            glassEffectView.style = glassStyle == .regular ? .regular : .clear
+        } else {
+            layer?.backgroundColor = backgroundColor.cgColor
+            layer?.borderColor = borderColor.cgColor
+            layer?.borderWidth = borderWidth
         }
     }
 
     func applyTheme() {
-        layer?.cornerRadius = CormacDesign.Radius.small
+        layer?.cornerRadius = WorkspaceToolbarChromeMetrics.tabCornerRadius
         accentDot.layer?.cornerRadius = CormacDesign.Size.kindDot / 2
         runningDot.layer?.cornerRadius = CormacDesign.Size.statusDot / 2
         attentionIcon.contentTintColor = CormacDesign.Color.agentAttentionIcon
         titleLabel.applyCormacLabelStyle(.captionMedium)
         countLabel.applyCormacLabelStyle(.caption, color: .tertiaryLabelColor)
         closeButton.applyCormacButtonStyle(.chrome)
-        contentStack.spacing = CormacDesign.Padding.WorkspaceTab.itemSpacing
-        contentStack.edgeInsets = CormacDesign.Padding.WorkspaceTab.content.nsEdgeInsets
+        contentStack.spacing = WorkspaceToolbarChromeMetrics.tabItemSpacing
+        contentStack.edgeInsets = WorkspaceToolbarChromeMetrics.tabContentInsets
+        heightConstraint?.constant = WorkspaceToolbarChromeMetrics.tabHeight
+        maxWidthConstraint?.constant = WorkspaceToolbarChromeMetrics.tabMaxWidth
         configure()
     }
 
