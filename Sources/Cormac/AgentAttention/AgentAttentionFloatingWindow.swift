@@ -371,15 +371,9 @@ private enum AgentAttentionFloatingPreviewData {
             agent: "Cormac Debug",
             eventName: "debug/test_notification",
             kind: .question,
-            title: "Test Notification: Command Palette",
+            title: "Command Palette Question",
             message: """
-            User: Add a debug-only command palette action named **Test Notification**.
-
-            Codex: I wired it through the command router and scheduled it with a 3-second delay so you have time to switch apps.
-
-            User: The test notification is very empty. Can you give it more content? Something with messages and code and so on.
-
-            This preview exercises markdown, code, actions, and the optional reply field.
+            I wired it through the command router and scheduled it with a 3-second delay so you have time to switch apps.
             """,
             detail: """
             This synthetic `AgentAttentionEvent` uses the same floating-window layout as a live attention notification. The body is rendered through `MarkdownMessageView`, matching the ACP card markdown path.

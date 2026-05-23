@@ -513,37 +513,88 @@ private struct OnboardingWizardView: View {
     }
 
     private var notificationsStep: some View {
-        VStack(alignment: .leading, spacing: 18) {
-            stepHeader(
-                "Install agent alert hooks",
-                "Cormac can surface Claude and Codex permission prompts, questions, idle states, and replies as native attention events."
-            )
+        ScrollView {
+            VStack(alignment: .leading, spacing: 18) {
+                stepHeader(
+                    "Install agent alert hooks",
+                    "Cormac can surface Claude and Codex permission prompts, questions, idle states, and replies as native attention events."
+                )
 
-            Toggle(isOn: $draft.installNotificationHooks) {
-                Label("Install CLI notification hooks", systemImage: "bell.badge")
-                    .font(.system(size: 14, weight: .semibold))
+                Toggle(isOn: $draft.installNotificationHooks) {
+                    Label("Install CLI notification hooks", systemImage: "bell.badge")
+                        .font(.system(size: 14, weight: .semibold))
+                }
+                .toggleStyle(.switch)
+
+                notificationExample
+
+                infoBox(
+                    symbolName: "externaldrive.badge.checkmark",
+                    title: "What changes",
+                    message: "When enabled, Cormac writes hook entries into ~/.claude/settings.json and ~/.codex/hooks.json. New agent sessions pick them up at startup."
+                )
+
+                infoBox(
+                    symbolName: "slider.horizontal.3",
+                    title: "Reversible",
+                    message: "The same controls live in Settings > Agent Alerts, including the delivery choice between macOS banners and Cormac floating notifications."
+                )
             }
-            .toggleStyle(.switch)
-
-            infoBox(
-                symbolName: "externaldrive.badge.checkmark",
-                title: "What changes",
-                message: "When enabled, Cormac writes hook entries into ~/.claude/settings.json and ~/.codex/hooks.json. New agent sessions pick them up at startup."
-            )
-
-            infoBox(
-                symbolName: "slider.horizontal.3",
-                title: "Reversible",
-                message: "The same controls live in Settings > Agent Alerts, including the delivery choice between macOS banners and Cormac floating notifications."
-            )
+            .frame(maxWidth: .infinity, alignment: .topLeading)
         }
+    }
+
+    private var notificationExample: some View {
+        HStack(alignment: .center, spacing: 16) {
+            Group {
+                if let image = onboardingImage(named: "wizard-attention") {
+                    Image(nsImage: image)
+                        .resizable()
+                        .scaledToFit()
+                } else {
+                    VStack(spacing: 8) {
+                        Image(systemName: "bell.badge.fill")
+                            .font(.system(size: 28, weight: .semibold))
+                        Text("Notification preview")
+                            .font(.system(size: 11, weight: .medium))
+                    }
+                    .foregroundStyle(.secondary)
+                }
+            }
+//            .frame(width: 336, height: 336)
+            .background(
+                RoundedRectangle(cornerRadius: 8)
+                    .fill(Color(nsColor: .windowBackgroundColor).opacity(0.65))
+            )
+            .clipShape(RoundedRectangle(cornerRadius: 8))
+            .overlay(
+                RoundedRectangle(cornerRadius: 8)
+                    .stroke(Color(nsColor: .separatorColor).opacity(0.55), lineWidth: 1)
+            )
+
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Example Cormac notification")
+                    .font(.system(size: 13, weight: .semibold))
+                Text("Floating alerts keep the agent prompt visible while you are working elsewhere, so permission requests and questions are easy to answer.")
+                    .font(.system(size: 12))
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            RoundedRectangle(cornerRadius: 8)
+                .fill(Color(nsColor: .controlBackgroundColor).opacity(0.45))
+        )
     }
 
     private var remoteCLIStep: some View {
         VStack(alignment: .leading, spacing: 18) {
             stepHeader(
                 "Install the Cormac remote CLI",
-                "Expose cormac and cedit to Cormac-launched agents and optionally to your normal shell."
+                "Expose cormac and cedit so agents can control Cormac: open cards, edit files, drive browser actions, and send work back to the app."
             )
 
             Toggle(isOn: $draft.enableRemoteCLI) {
@@ -582,7 +633,7 @@ private struct OnboardingWizardView: View {
             infoBox(
                 symbolName: "wand.and.stars",
                 title: "Agent discovery",
-                message: "Cormac writes discovery skills only under existing agent config directories so terminal agents can learn the cormac and cedit commands."
+                message: "Cormac writes discovery skills only under existing agent config directories so terminal agents can learn the commands that control the app."
             )
 
             if let remoteCLIMessage {
@@ -598,7 +649,7 @@ private struct OnboardingWizardView: View {
         VStack(alignment: .leading, spacing: 18) {
             stepHeader(
                 "Install one optional ACP agent",
-                "ACP agents run as native coding-agent cards. More agents can be added later in Settings > Coding Agents."
+                "ACP agents run as native UI coding-agent cards instead of in the Terminal. More agents can be added later in Settings > Coding Agents."
             )
 
             VStack(spacing: 10) {
@@ -911,6 +962,16 @@ private struct OnboardingWizardView: View {
             RoundedRectangle(cornerRadius: 8)
                 .fill(color.opacity(0.12))
         )
+    }
+
+    private func onboardingImage(named name: String) -> NSImage? {
+        if let image = NSImage(named: NSImage.Name(name)) {
+            return image
+        }
+        if let url = Bundle.main.url(forResource: name, withExtension: "png") {
+            return NSImage(contentsOf: url)
+        }
+        return nil
     }
 
     private func acpSymbol(for choice: OnboardingDraft.ACPAgentChoice) -> String {

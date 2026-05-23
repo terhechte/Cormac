@@ -72,6 +72,7 @@
 		C72881250D6494E8C1A37DBC /* MinimapView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F2150CE5CFE204BD4AC96A2A /* MinimapView.swift */; };
 		C0D0A0010000000000000001 /* OnboardingWizardController.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0D0A0010000000000000002 /* OnboardingWizardController.swift */; };
 		C0D0A0020000000000000001 /* OnboardingTourView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0D0A0020000000000000002 /* OnboardingTourView.swift */; };
+		C0D0A0030000000000000001 /* wizard-attention.png in Resources */ = {isa = PBXBuildFile; fileRef = C0D0A0030000000000000002 /* wizard-attention.png */; };
 		CD2C11D329E34E303CBECD5D /* ghostty in Resources */ = {isa = PBXBuildFile; fileRef = E87F9447E8996A74284A42FA /* ghostty */; };
 		D0F3638A3D4D42871B415A85 /* EntryStripContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0794E0B2543DDE2BD636F202 /* EntryStripContentView.swift */; };
 		D3A58F02A1C87AF06F642C35 /* SplitTreeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 382FA2500FC484BC83070E4C /* SplitTreeView.swift */; };
@@ -166,6 +167,7 @@
 		C154B3168658C835D4FB3617 /* EntryHeaderView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EntryHeaderView.swift; sourceTree = "<group>"; };
 		C0D0A0010000000000000002 /* OnboardingWizardController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OnboardingWizardController.swift; sourceTree = "<group>"; };
 		C0D0A0020000000000000002 /* OnboardingTourView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OnboardingTourView.swift; sourceTree = "<group>"; };
+		C0D0A0030000000000000002 /* wizard-attention.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "wizard-attention.png"; sourceTree = "<group>"; };
 		C8B487BA0D6F33DD716E20C5 /* UserNotifications.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = UserNotifications.framework; path = System/Library/Frameworks/UserNotifications.framework; sourceTree = SDKROOT; };
 		CEFD79249F0E0C54DF4088DF /* CormacAgentHook */ = {isa = PBXFileReference; includeInIndex = 0; path = CormacAgentHook; sourceTree = BUILT_PRODUCTS_DIR; };
 		D54D9BD5DFA338290DF508E4 /* IndexingStatus.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IndexingStatus.swift; sourceTree = "<group>"; };
@@ -423,6 +425,7 @@
 			isa = PBXGroup;
 			children = (
 				625571FBC616459A8758547F /* App */,
+				C0D0A0030000000000000003 /* Assets */,
 				6C9AEAC6638B524AB4C41DB4 /* Packages */,
 				FEC09BE9D7FA5E65C2CF4E7D /* Sources */,
 				2AE401C1D8125F5EDE642C38 /* Vendor */,
@@ -438,6 +441,14 @@
 				45E9831CC7534F82944BE17D /* Themes */,
 			);
 			path = App;
+			sourceTree = "<group>";
+		};
+		C0D0A0030000000000000003 /* Assets */ = {
+			isa = PBXGroup;
+			children = (
+				C0D0A0030000000000000002 /* wizard-attention.png */,
+			);
+			path = Assets;
 			sourceTree = "<group>";
 		};
 		A27EA8E241F93F39E3F3DE43 /* Minimap */ = {
@@ -678,6 +689,7 @@
 				5E520D56F8B1A783991B136B /* terminfo in Resources */,
 				FDFB4D7A8CB746449712D1F5 /* Themes in Resources */,
 				FE212EE235294769A7EC13D0 /* Assets.xcassets in Resources */,
+				C0D0A0030000000000000001 /* wizard-attention.png in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
