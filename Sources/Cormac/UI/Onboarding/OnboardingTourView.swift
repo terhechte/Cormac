@@ -4,21 +4,382 @@ import SwiftUI
 
 @MainActor
 struct OnboardingTourView: View {
+    @Binding var vimBindingsEnabled: Bool
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            VStack(alignment: .leading, spacing: 6) {
-                Text("The Cormac window at a glance")
-                    .font(.system(size: 24, weight: .semibold))
-                Text("The workspace is built around cards, sidebars, a toolbar, and the quick terminal.")
-                    .font(.system(size: 13))
+        ScrollView {
+            VStack(alignment: .leading, spacing: 8) {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("The Cormac window at a glance")
+                        .font(.system(size: 22, weight: .semibold))
+                }
+
+                WindowWireframeView()
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 310)
+
+                ShortcutHighlightsView()
+                VimBindingsTourRow(isEnabled: $vimBindingsEnabled)
+            }
+            .frame(maxWidth: .infinity, alignment: .topLeading)
+        }
+    }
+}
+
+@MainActor
+private struct VimBindingsTourRow: View {
+    @Binding var isEnabled: Bool
+    @State private var showsHelp = false
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Toggle(isOn: $isEnabled) {
+                Label("Enable Vim", systemImage: "keyboard")
+                    .font(.system(size: 13, weight: .semibold))
+            }
+            .toggleStyle(.switch)
+
+            Spacer(minLength: 0)
+
+            Button {
+                showsHelp.toggle()
+            } label: {
+                Image(systemName: "questionmark.circle")
+                    .font(.system(size: 14, weight: .semibold))
+            }
+            .buttonStyle(.borderless)
+            .help("What Vim bindings do")
+            .popover(isPresented: $showsHelp, arrowEdge: .top) {
+                VimBindingsHelpView()
+                    .padding(14)
+                    .frame(width: 310)
+            }
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
+        .background(
+            RoundedRectangle(cornerRadius: 8)
+                .fill(Color(nsColor: .controlBackgroundColor).opacity(0.45))
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 8)
+                .stroke(Color(nsColor: .separatorColor).opacity(0.55), lineWidth: 1)
+        )
+    }
+}
+
+private struct VimBindingsHelpView: View {
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Vim bindings")
+                .font(.system(size: 13, weight: .semibold))
+            helpLine("Ctrl+;", "Switches supported cards between Insert and Normal mode.")
+            helpLine("Normal mode", "Adds familiar navigation commands like j/k, h/l, gg, G, search, copy, and paste where a card supports them.")
+            helpLine("Scope", "Works in browser, file-list, image/PDF, git-diff, editor, and coding-agent cards. Terminal cards keep raw input.")
+        }
+    }
+
+    private func helpLine(_ title: String, _ detail: String) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(title)
+                .font(.system(size: 11, weight: .semibold))
+            Text(detail)
+                .font(.system(size: 10))
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+}
+
+@MainActor
+private func onboardingShortcutLabel(for command: ShortcutCommand) -> String {
+    CommandRouter.formatKeybind(SharedShortcutManagerAccessor.shared.binding(for: command))
+}
+
+@MainActor
+private struct ShortcutHighlightsView: View {
+    private let columns = [
+        GridItem(.adaptive(minimum: 230), spacing: 5, alignment: .top)
+    ]
+
+    private let shortcuts: [ShortcutHighlight] = [
+        ShortcutHighlight(
+            title: "Command Palette",
+            detail: "Find actions, cards, and settings.",
+            commands: [.toggleCommandPalette]
+        ),
+        ShortcutHighlight(
+            title: "Quick Terminal",
+            detail: "Open the bottom terminal from anywhere.",
+            commands: [.toggleQuickTerminal]
+        ),
+        ShortcutHighlight(
+            title: "New Card",
+            detail: "Add a card next to the active one.",
+            commands: [.newEntryAfterActive]
+        ),
+        ShortcutHighlight(
+            title: "Minimap",
+            detail: "Switch cards or workspaces by keyboard.",
+            commands: [.toggleMinimap, .toggleWorkspaceMinimap]
+        )
+    ]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            LazyVGrid(columns: columns, alignment: .leading, spacing: 10) {
+                ForEach(shortcuts) { shortcut in
+                    shortcutCard(shortcut)
+                }
+            }
+        }
+    }
+
+    private func shortcutCard(_ shortcut: ShortcutHighlight) -> some View {
+        HStack(alignment: .top, spacing: 5) {
+            HStack(spacing: 2) {
+                ForEach(shortcut.commands, id: \.rawValue) { command in
+                    KeycapView(label: shortcutLabel(for: command))
+                }
+            }
+
+            VStack(alignment: .leading, spacing: 3) {
+                Text(shortcut.title)
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(.primary)
+                Text(shortcut.detail)
+                    .font(.system(size: 10))
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
-
-            WindowWireframeView()
-                .frame(maxWidth: .infinity)
-                .frame(height: 390)
+            Spacer(minLength: 0)
         }
+        .padding(10)
+        .frame(maxWidth: .infinity, minHeight: 60, alignment: .topLeading)
+        .background(
+            RoundedRectangle(cornerRadius: 8)
+                .fill(Color(nsColor: .controlBackgroundColor).opacity(0.45))
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 8)
+                .stroke(Color(nsColor: .separatorColor).opacity(0.55), lineWidth: 1)
+        )
+    }
+
+    private func shortcutLabel(for command: ShortcutCommand) -> String {
+        onboardingShortcutLabel(for: command)
+    }
+}
+
+@MainActor
+struct MinimapExplainerCard: View {
+    var body: some View {
+        HStack(alignment: .top, spacing: 14) {
+            minimapMock
+                .frame(width: 230)
+
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(spacing: 8) {
+                    Text("Minimap")
+                        .font(.system(size: 13, weight: .semibold))
+                    Spacer(minLength: 0)
+                    KeycapView(label: onboardingShortcutLabel(for: .toggleMinimap))
+                    KeycapView(label: onboardingShortcutLabel(for: .toggleWorkspaceMinimap))
+                }
+
+                explainerLine(
+                    symbolName: "rectangle.3.group",
+                    title: "Current cards",
+                    detail: "Press the minimap shortcut to pin a strip of the current workspace. Click a tile badge, or press its letter and pane number, to jump."
+                )
+                explainerLine(
+                    symbolName: "rectangle.stack",
+                    title: "All workspaces",
+                    detail: "Press the workspace minimap shortcut to show every workspace row. Click a row or tile, or use workspace number then card letter."
+                )
+                explainerLine(
+                    symbolName: "bell.badge",
+                    title: "Attention",
+                    detail: "Cards, panes, and workspace rows highlight when an agent prompt, question, or reply needs attention."
+                )
+            }
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .topLeading)
+        .background(
+            RoundedRectangle(cornerRadius: 8)
+                .fill(Color(nsColor: .controlBackgroundColor).opacity(0.45))
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 8)
+                .stroke(Color(nsColor: .separatorColor).opacity(0.55), lineWidth: 1)
+        )
+    }
+
+    private var minimapMock: some View {
+        VStack(alignment: .leading, spacing: 9) {
+            HStack(spacing: 6) {
+                KeycapView(label: onboardingShortcutLabel(for: .toggleMinimap))
+                Text("cards")
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(.secondary)
+            }
+
+            HStack(spacing: 7) {
+                miniTile(letter: "a", title: "Terminal", attention: false)
+                miniTile(letter: "b", title: "AI", attention: true)
+                miniTile(letter: "c", title: "Editor", attention: false)
+            }
+
+            HStack(spacing: 6) {
+                KeycapView(label: onboardingShortcutLabel(for: .toggleWorkspaceMinimap))
+                Text("workspaces")
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(.secondary)
+            }
+            .padding(.top, 2)
+
+            workspaceRow(number: "1", title: "Cormac", attention: false)
+            workspaceRow(number: "2", title: "Agent run", attention: true)
+        }
+        .padding(10)
+        .background(
+            RoundedRectangle(cornerRadius: 8)
+                .fill(Color(nsColor: .windowBackgroundColor).opacity(0.82))
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 8)
+                .stroke(Color(nsColor: .separatorColor).opacity(0.55), lineWidth: 1)
+        )
+    }
+
+    private func miniTile(letter: String, title: String, attention: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(letter)
+                .font(.system(size: 10, weight: .bold, design: .monospaced))
+                .foregroundStyle(attention ? Color.white : Color.primary)
+                .frame(width: 22, height: 22)
+                .background(
+                    Circle()
+                        .fill(attention ? Color.accentColor : Color(nsColor: .controlBackgroundColor))
+                )
+                .overlay(Circle().stroke(tileBorderColor(attention: attention), lineWidth: 1))
+
+            Text(title)
+                .font(.system(size: 9, weight: .medium))
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+
+            VStack(alignment: .leading, spacing: 3) {
+                RoundedRectangle(cornerRadius: 2)
+                    .fill(Color.white.opacity(0.28))
+                    .frame(height: 3)
+                RoundedRectangle(cornerRadius: 2)
+                    .fill(Color.white.opacity(0.16))
+                    .frame(width: 34, height: 3)
+            }
+        }
+        .padding(7)
+        .frame(maxWidth: .infinity, minHeight: 74, alignment: .topLeading)
+        .background(
+            RoundedRectangle(cornerRadius: 7)
+                .fill(Color(cormacHex: attention ? "#263744" : "#202832"))
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 7)
+                .stroke(tileBorderColor(attention: attention), lineWidth: attention ? 2 : 1)
+        )
+    }
+
+    private func workspaceRow(number: String, title: String, attention: Bool) -> some View {
+        HStack(spacing: 8) {
+            Text(number)
+                .font(.system(size: 10, weight: .bold, design: .monospaced))
+                .foregroundStyle(attention ? Color.white : Color.primary)
+                .frame(width: 22, height: 22)
+                .background(
+                    Circle()
+                        .fill(attention ? Color.accentColor : Color(nsColor: .controlBackgroundColor))
+                )
+                .overlay(Circle().stroke(tileBorderColor(attention: attention), lineWidth: 1))
+
+            VStack(alignment: .leading, spacing: 4) {
+                Text(title)
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(.primary)
+                HStack(spacing: 4) {
+                    ForEach(["a", "b", "c"], id: \.self) { letter in
+                        Text(letter)
+                            .font(.system(size: 8, weight: .bold, design: .monospaced))
+                            .frame(width: 15, height: 15)
+                            .background(
+                                RoundedRectangle(cornerRadius: 4)
+                                    .fill(Color(nsColor: .controlBackgroundColor))
+                            )
+                    }
+                }
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(8)
+        .background(
+            RoundedRectangle(cornerRadius: 7)
+                .fill(Color(cormacHex: "#202832"))
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 7)
+                .stroke(tileBorderColor(attention: attention), lineWidth: attention ? 2 : 1)
+        )
+    }
+
+    private func explainerLine(symbolName: String, title: String, detail: String) -> some View {
+        HStack(alignment: .top, spacing: 8) {
+            Image(systemName: symbolName)
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(Color.accentColor)
+                .frame(width: 18)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                    .font(.system(size: 11, weight: .semibold))
+                Text(detail)
+                    .font(.system(size: 10))
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
+    private func tileBorderColor(attention: Bool) -> Color {
+        attention ? Color.accentColor.opacity(0.95) : Color(nsColor: .separatorColor).opacity(0.65)
+    }
+}
+
+private struct ShortcutHighlight: Identifiable {
+    var id: String { title }
+    var title: String
+    var detail: String
+    var commands: [ShortcutCommand]
+}
+
+private struct KeycapView: View {
+    var label: String
+
+    var body: some View {
+        Text(label)
+            .font(.system(size: 11, weight: .semibold, design: .monospaced))
+            .foregroundStyle(.primary)
+            .lineLimit(1)
+            .minimumScaleFactor(0.75)
+            .padding(.horizontal, 7)
+            .frame(minWidth: 34, minHeight: 24)
+            .background(
+                RoundedRectangle(cornerRadius: 6)
+                    .fill(Color(nsColor: .windowBackgroundColor).opacity(0.82))
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 6)
+                    .stroke(Color(nsColor: .separatorColor).opacity(0.7), lineWidth: 1)
+            )
     }
 }
 
@@ -392,7 +753,7 @@ private struct WireframeLayout {
 }
 
 #Preview("Onboarding Tour") {
-    OnboardingTourView()
+    OnboardingTourView(vimBindingsEnabled: .constant(true))
         .padding(28)
         .frame(width: 670, height: 520)
         .background(Color(nsColor: CormacDesign.Color.appBackground))
@@ -400,7 +761,7 @@ private struct WireframeLayout {
 }
 
 #Preview("Onboarding Tour - Narrow") {
-    OnboardingTourView()
+    OnboardingTourView(vimBindingsEnabled: .constant(false))
         .padding(28)
         .frame(width: 570, height: 520)
         .background(Color(nsColor: CormacDesign.Color.appBackground))

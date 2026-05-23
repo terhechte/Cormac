@@ -280,7 +280,7 @@ private enum OnboardingStep: Int, CaseIterable, Identifiable {
     case notifications
     case remoteCLI
     case acpAgent
-    case vim
+    case minimap
     case tour
 
     var id: Int { rawValue }
@@ -291,7 +291,7 @@ private enum OnboardingStep: Int, CaseIterable, Identifiable {
         case .notifications: return "Alerts"
         case .remoteCLI: return "Remote CLI"
         case .acpAgent: return "ACP Agent"
-        case .vim: return "Vim"
+        case .minimap: return "Minimap"
         case .tour: return "Tour"
         }
     }
@@ -302,7 +302,7 @@ private enum OnboardingStep: Int, CaseIterable, Identifiable {
         case .notifications: return "Route agent prompts"
         case .remoteCLI: return "Expose cormac and cedit"
         case .acpAgent: return "Install one native agent"
-        case .vim: return "Keyboard navigation"
+        case .minimap: return "Jump between cards"
         case .tour: return "Learn the window"
         }
     }
@@ -313,7 +313,7 @@ private enum OnboardingStep: Int, CaseIterable, Identifiable {
         case .notifications: return "bell.badge"
         case .remoteCLI: return "terminal"
         case .acpAgent: return "person.crop.square.stack"
-        case .vim: return "keyboard"
+        case .minimap: return "rectangle.3.group"
         case .tour: return "rectangle.3.group"
         }
     }
@@ -442,8 +442,8 @@ private struct OnboardingWizardView: View {
                 remoteCLIStep
             case .acpAgent:
                 acpStep
-            case .vim:
-                vimStep
+            case .minimap:
+                minimapStep
             case .tour:
                 tourStep
             }
@@ -676,35 +676,22 @@ private struct OnboardingWizardView: View {
         }
     }
 
-    private var vimStep: some View {
-        VStack(alignment: .leading, spacing: 18) {
-            stepHeader(
-                "Choose keyboard navigation",
-                "Vim bindings add Normal-mode navigation to non-terminal cards. Terminal cards are never intercepted."
-            )
+    private var minimapStep: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 18) {
+                stepHeader(
+                    "Navigate with the minimap",
+                    "Use the minimap to jump across cards, panes, and workspaces without losing context."
+                )
 
-            Toggle(isOn: $draft.vimBindingsEnabled) {
-                Label("Enable Vim bindings for non-terminal cards", systemImage: "keyboard")
-                    .font(.system(size: 14, weight: .semibold))
+                MinimapExplainerCard()
             }
-            .toggleStyle(.switch)
-
-            infoBox(
-                symbolName: "control",
-                title: "Mode toggle",
-                message: "Use Ctrl+; to move between Insert and Normal mode. Card-specific shortcuts can be reviewed from the shortcut overview."
-            )
-
-            infoBox(
-                symbolName: "rectangle.on.rectangle",
-                title: "Scope",
-                message: "Browser, file-list, image/PDF, git-diff, editor, and coding-agent cards can use Vim navigation. Terminal input remains raw."
-            )
+            .frame(maxWidth: .infinity, alignment: .topLeading)
         }
     }
 
     private var tourStep: some View {
-        OnboardingTourView()
+        OnboardingTourView(vimBindingsEnabled: $draft.vimBindingsEnabled)
     }
 
     private var footer: some View {
