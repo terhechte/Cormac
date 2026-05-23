@@ -103,15 +103,18 @@ private struct WindowWireframeView: View {
                 .frame(height: rect.height * 0.15)
                 .overlay(alignment: .leading) {
                     HStack(spacing: 6) {
-                        ForEach(["sidebar.left", "rectangle.portrait.badge.plus", "questionmark.circle", "sidebar.right"], id: \.self) { symbol in
-                            Image(systemName: symbol)
-                                .font(.system(size: 10, weight: .semibold))
-                                .foregroundStyle(.secondary)
-                                .frame(width: 20, height: 20)
-                                .background(RoundedRectangle(cornerRadius: 5).fill(Color(nsColor: .controlColor).opacity(0.55)))
-                        }
+                        toolbarIcon("sidebar.left")
+                        workspaceButton("Proj1", selected: true)
+                        workspaceButton("Proj2", selected: false)
+                        toolbarIcon("rectangle.portrait.badge.plus")
+
+                        Spacer(minLength: 8)
+
+                        toolbarIcon("questionmark.circle")
+                        toolbarIcon("sidebar.right")
                     }
-                    .padding(.leading, 12)
+                    .padding(.horizontal, 12)
+                    .frame(maxWidth: .infinity)
                 }
 
             Rectangle()
@@ -120,13 +123,13 @@ private struct WindowWireframeView: View {
                 .offset(y: rect.height * 0.15)
 
             Rectangle()
-                .fill(Color(cormacHex: "#30312B"))
+                .fill(Color(cormacHex: "#23303A"))
                 .frame(width: rect.width * 0.20, height: rect.height * 0.72)
                 .offset(x: rect.width * 0.80, y: rect.height * 0.15)
 
             HStack(spacing: 8) {
                 cardTile(title: "Terminal", color: Color(cormacHex: "#1D252C"))
-                cardTile(title: "Editor", color: Color(cormacHex: "#23262F"))
+                aiCardTile()
             }
             .frame(width: rect.width * 0.54, height: rect.height * 0.46)
             .offset(x: rect.width * 0.24, y: rect.height * 0.22)
@@ -139,8 +142,8 @@ private struct WindowWireframeView: View {
                         .foregroundStyle(Color(cormacHex: "#D0E8D2"))
                         .padding(.leading, 10)
                 }
-                .frame(width: rect.width * 0.54, height: rect.height * 0.14)
-                .offset(x: rect.width * 0.24, y: rect.height * 0.70)
+                .frame(width: rect.width * 0.54, height: rect.height * 0.13)
+                .offset(x: rect.width * 0.24, y: rect.height * 0.79)
 
             Rectangle()
                 .fill(Color(nsColor: .separatorColor).opacity(0.45))
@@ -149,6 +152,29 @@ private struct WindowWireframeView: View {
         }
         .frame(width: rect.width, height: rect.height)
         .position(x: rect.midX, y: rect.midY)
+    }
+
+    private func toolbarIcon(_ symbol: String) -> some View {
+        Image(systemName: symbol)
+            .font(.system(size: 10, weight: .semibold))
+            .foregroundStyle(.secondary)
+            .frame(width: 20, height: 20)
+            .background(RoundedRectangle(cornerRadius: 5).fill(Color(nsColor: .controlColor).opacity(0.55)))
+    }
+
+    private func workspaceButton(_ title: String, selected: Bool) -> some View {
+        Text(title)
+            .font(.system(size: 8, weight: .semibold))
+            .foregroundStyle(selected ? Color.primary : Color.secondary)
+            .frame(width: 34, height: 20)
+            .background(
+                RoundedRectangle(cornerRadius: 5)
+                    .fill(selected ? Color.accentColor.opacity(0.20) : Color(nsColor: .controlColor).opacity(0.55))
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 5)
+                    .stroke(selected ? Color.accentColor.opacity(0.55) : Color.clear, lineWidth: 1)
+            )
     }
 
     private func cardTile(title: String, color: Color) -> some View {
@@ -176,6 +202,45 @@ private struct WindowWireframeView: View {
         }
         .clipShape(RoundedRectangle(cornerRadius: 7))
         .overlay(RoundedRectangle(cornerRadius: 7).stroke(Color(nsColor: .separatorColor).opacity(0.65), lineWidth: 1))
+    }
+
+    private func aiCardTile() -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Rectangle()
+                .fill(Color(nsColor: .controlBackgroundColor).opacity(0.75))
+                .frame(height: 22)
+                .overlay(alignment: .leading) {
+                    Text("AI")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(.secondary)
+                        .padding(.leading, 8)
+                }
+            Color(cormacHex: "#23262F")
+                .overlay(alignment: .topLeading) {
+                    VStack(spacing: 7) {
+                        chatBubble(width: 58, isReply: false, opacity: 0.24)
+                        chatBubble(width: 76, isReply: true, opacity: 0.34)
+                        chatBubble(width: 48, isReply: false, opacity: 0.20)
+                    }
+                    .padding(10)
+                }
+        }
+        .clipShape(RoundedRectangle(cornerRadius: 7))
+        .overlay(RoundedRectangle(cornerRadius: 7).stroke(Color(nsColor: .separatorColor).opacity(0.65), lineWidth: 1))
+    }
+
+    private func chatBubble(width: CGFloat, isReply: Bool, opacity: Double) -> some View {
+        HStack {
+            if isReply {
+                Spacer(minLength: 0)
+            }
+            RoundedRectangle(cornerRadius: 7)
+                .fill((isReply ? Color.accentColor : Color.white).opacity(opacity))
+                .frame(width: width, height: 14)
+            if !isReply {
+                Spacer(minLength: 0)
+            }
+        }
     }
 
     private func calloutLabel(_ placement: WireframeCalloutPlacement) -> some View {
@@ -317,7 +382,7 @@ private struct WireframeLayout {
         case .cards:
             return CGPoint(x: windowRect.minX + windowRect.width * 0.56, y: windowRect.minY + windowRect.height * 0.48)
         case .quickTerminal:
-            return CGPoint(x: windowRect.minX + windowRect.width * 0.50, y: windowRect.minY + windowRect.height * 0.76)
+            return CGPoint(x: windowRect.minX + windowRect.width * 0.50, y: windowRect.minY + windowRect.height * 0.86)
         }
     }
 
