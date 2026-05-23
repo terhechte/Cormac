@@ -70,6 +70,7 @@
 		BD59E5112FFAF9C308BF5450 /* MaximizedEntryOverlay.swift in Sources */ = {isa = PBXBuildFile; fileRef = E62E9CB20658F1FB7563714A /* MaximizedEntryOverlay.swift */; };
 		C6DAB3E5135995A529CDB07D /* WorkspaceWindowController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 31EB38063A3244EC81E2E544 /* WorkspaceWindowController.swift */; };
 		C72881250D6494E8C1A37DBC /* MinimapView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F2150CE5CFE204BD4AC96A2A /* MinimapView.swift */; };
+		C0D0A0010000000000000001 /* OnboardingWizardController.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0D0A0010000000000000002 /* OnboardingWizardController.swift */; };
 		CD2C11D329E34E303CBECD5D /* ghostty in Resources */ = {isa = PBXBuildFile; fileRef = E87F9447E8996A74284A42FA /* ghostty */; };
 		D0F3638A3D4D42871B415A85 /* EntryStripContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0794E0B2543DDE2BD636F202 /* EntryStripContentView.swift */; };
 		D3A58F02A1C87AF06F642C35 /* SplitTreeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 382FA2500FC484BC83070E4C /* SplitTreeView.swift */; };
@@ -162,6 +163,7 @@
 		BDA2BDB9E9A71D486669885F /* EntryResizeHandle.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EntryResizeHandle.swift; sourceTree = "<group>"; };
 		C0159157C465D95532C9A0AD /* RecentFolders.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecentFolders.swift; sourceTree = "<group>"; };
 		C154B3168658C835D4FB3617 /* EntryHeaderView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EntryHeaderView.swift; sourceTree = "<group>"; };
+		C0D0A0010000000000000002 /* OnboardingWizardController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OnboardingWizardController.swift; sourceTree = "<group>"; };
 		C8B487BA0D6F33DD716E20C5 /* UserNotifications.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = UserNotifications.framework; path = System/Library/Frameworks/UserNotifications.framework; sourceTree = SDKROOT; };
 		CEFD79249F0E0C54DF4088DF /* CormacAgentHook */ = {isa = PBXFileReference; includeInIndex = 0; path = CormacAgentHook; sourceTree = BUILT_PRODUCTS_DIR; };
 		D54D9BD5DFA338290DF508E4 /* IndexingStatus.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IndexingStatus.swift; sourceTree = "<group>"; };
@@ -247,6 +249,7 @@
 				5665607CE7DFDDFB6F4F9B75 /* Composer */,
 				D354F3915670928A477F986E /* Content */,
 				A27EA8E241F93F39E3F3DE43 /* Minimap */,
+				C0D0A0010000000000000003 /* Onboarding */,
 				1DD99F7F8D7A6F8BEB7F2E34 /* Overlay */,
 				56CB075340C7BEF6A5A80FE7 /* Palette */,
 				4A0B6CCA2C66BCA7C1B2E101 /* QuickTerminal */,
@@ -270,6 +273,14 @@
 				62CE460AC61797E30E7231AE /* WorkspaceOverlayHost.swift */,
 			);
 			path = Overlay;
+			sourceTree = "<group>";
+		};
+		C0D0A0010000000000000003 /* Onboarding */ = {
+			isa = PBXGroup;
+			children = (
+				C0D0A0010000000000000002 /* OnboardingWizardController.swift */,
+			);
+			path = Onboarding;
 			sourceTree = "<group>";
 		};
 		21FCD05FE35B308F528DEEC3 /* ghostty */ = {
@@ -756,6 +767,7 @@
 				BA896753D52F8FC88A4489A8 /* MinimapOverlayView.swift in Sources */,
 				C72881250D6494E8C1A37DBC /* MinimapView.swift in Sources */,
 				F08E207AF10B015F5D3CAED2 /* NoWorkspacesEmptyStateView.swift in Sources */,
+				C0D0A0010000000000000001 /* OnboardingWizardController.swift in Sources */,
 				A79C1134BFECAE75BBDD7273 /* PaneHistory.swift in Sources */,
 				38F29D24E86E3E1321FF9176 /* PaneHistoryWindowController.swift in Sources */,
 				80A2DEC02A1EDD99F6BEFC40 /* QuickTerminalPanel.swift in Sources */,
@@ -815,6 +827,7 @@
 				COMBINE_HIDPI_IMAGES = YES;
 				CURRENT_PROJECT_VERSION = 1;
 				ENABLE_DEBUG_DYLIB = YES;
+				"EXCLUDED_ARCHS[sdk=macosx*]" = x86_64;
 				FRAMEWORK_SEARCH_PATHS = (
 					"$(inherited)",
 					"$(SRCROOT)/Vendor/ghostty/macos",

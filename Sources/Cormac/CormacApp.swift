@@ -52,6 +52,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate
     private let fileSearch = FileSearchController()
     private let agentControlCenter = AgentControlCenterController()
     private let clipboardRing = ClipboardRingController()
+    private let onboardingWizard = OnboardingWizardController()
     private lazy var remoteActionController = RemoteActionController(
         appActions: RemoteActionController.AppActions(
             controller: { [weak self] request in
@@ -415,6 +416,21 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate
         }
 
         controller.showWindow()
+        presentOnboardingIfNeeded(attachedTo: controller)
+    }
+
+    private func presentOnboardingIfNeeded(attachedTo controller: WorkspaceWindowController) {
+        guard options.outputPath == nil,
+              options.screenshotOverlay == nil,
+              !AppPreferences.shared.onboardingCompleted else {
+            return
+        }
+
+        DispatchQueue.main.async { [weak self, weak controller] in
+            MainActor.assumeIsolated {
+                self?.onboardingWizard.present(attachedTo: controller?.window)
+            }
+        }
     }
 
     private func activeController() -> WorkspaceWindowController? {

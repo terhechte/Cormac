@@ -30,6 +30,10 @@ public final class ACPClientStore {
         clients.first { $0.id == id }
     }
 
+    public func client(registryID: String) -> ACPClientConfiguration? {
+        clients.first { $0.registryID == registryID }
+    }
+
     public var preferredClient: ACPClientConfiguration? {
         if let lastSelectedClientID,
            let client = client(id: lastSelectedClientID) {
@@ -56,6 +60,25 @@ public final class ACPClientStore {
             lastSelectedClientID = client.id
             persistLastSelectedClientID()
         }
+        save()
+    }
+
+    public func upsertRegistryClient(_ client: ACPClientConfiguration) {
+        guard let registryID = client.registryID else {
+            upsert(client)
+            return
+        }
+
+        if let index = clients.firstIndex(where: { $0.registryID == registryID }) {
+            var updated = client
+            updated.id = clients[index].id
+            clients[index] = updated
+            lastSelectedClientID = updated.id
+        } else {
+            clients.append(client)
+            lastSelectedClientID = client.id
+        }
+        persistLastSelectedClientID()
         save()
     }
 

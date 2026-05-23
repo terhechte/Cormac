@@ -194,9 +194,10 @@ public final class ACPClientsSettingsViewController: NSViewController, NSTableVi
                     name: installed.name,
                     executablePath: installed.executablePath,
                     arguments: installed.arguments,
-                    environment: installed.environment
+                    environment: installed.environment,
+                    registryID: installed.id
                 )
-                store.upsert(client)
+                store.upsertRegistryClient(client)
                 refresh()
                 statusLabel.stringValue = "Installed \(installed.name)."
             } catch {

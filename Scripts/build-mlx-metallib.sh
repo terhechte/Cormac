@@ -12,8 +12,9 @@
 #
 #   2. Xcode build phase (Cormac target)
 #      - BUILD_DIR / BUILT_PRODUCTS_DIR / UNLOCALIZED_RESOURCES_FOLDER_PATH
-#        are set; checkouts live under
-#        ${BUILD_DIR}/../../SourcePackages/checkouts.
+#        are set. Xcode normal builds and archive builds place BUILD_DIR at
+#        different depths, so we walk upward until we find
+#        SourcePackages/checkouts.
 #      - We write the metallib into the .app's Resources/ only —
 #        anything inside Contents/MacOS/ has to be a signed Mach-O,
 #        and codesign rejects an unsigned metallib there. Resources/
@@ -24,9 +25,27 @@ set -euo pipefail
 SCRIPT_DIR=${0:A:h}
 ROOT_DIR=${SCRIPT_DIR:h}
 
+find_xcode_checkouts_dir() {
+  local dir="${1:A}"
+
+  while [[ "${dir}" != "/" ]]; do
+    local candidate="${dir}/SourcePackages/checkouts"
+    if [[ -d "${candidate}/mlx-swift" ]]; then
+      echo "${candidate}"
+      return 0
+    fi
+    dir="${dir:h}"
+  done
+
+  return 1
+}
+
 if [[ -n "${BUILD_DIR:-}" ]]; then
   # Inside an Xcode build phase.
-  CHECKOUTS_DIR="${BUILD_DIR}/../../SourcePackages/checkouts"
+  if ! CHECKOUTS_DIR=$(find_xcode_checkouts_dir "${BUILD_DIR}"); then
+    echo "Unable to locate Xcode SourcePackages/checkouts from BUILD_DIR=${BUILD_DIR}" >&2
+    exit 1
+  fi
 else
   CONFIGURATION=${1:-debug}
   BIN_DIR=$(swift build --configuration "${CONFIGURATION}" --show-bin-path --package-path "${ROOT_DIR}")

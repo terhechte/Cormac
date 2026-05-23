@@ -51,6 +51,7 @@ final class AppPreferences {
     }
 
     enum Key: String {
+        case onboardingCompleted = "Cormac.preferences.onboardingCompleted"
         case entryDefaultWidth = "Cormac.preferences.entryDefaultWidth"
         case quickTerminalDefaultHeight = "Cormac.preferences.quickTerminalDefaultHeight"
         case terminalFontSize = "Cormac.preferences.terminalFontSize"
@@ -63,12 +64,56 @@ final class AppPreferences {
         case cliAgentNotificationHooksAutoInstall = "Cormac.preferences.cliAgentNotificationHooksAutoInstall"
         case agentBrowserSkillAutoInstall = "Cormac.preferences.agentBrowserSkillAutoInstall"
         case agentCustomNotificationsEnabled = "Cormac.preferences.agentCustomNotificationsEnabled"
+        case globalCLIInstallDirectory = "Cormac.preferences.globalCLIInstallDirectory"
+        case globalCLIInstallDate = "Cormac.preferences.globalCLIInstallDate"
     }
 
     private let defaults: UserDefaults
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
+    }
+
+    // MARK: - Onboarding
+
+    nonisolated static func defaultGlobalCLIInstallDirectory() -> URL {
+        FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent(".local", isDirectory: true)
+            .appendingPathComponent("bin", isDirectory: true)
+    }
+
+    var onboardingCompleted: Bool {
+        get { defaults.bool(forKey: Key.onboardingCompleted.rawValue) }
+        set {
+            defaults.set(newValue, forKey: Key.onboardingCompleted.rawValue)
+            post(.onboardingCompleted)
+        }
+    }
+
+    var globalCLIInstallDirectory: URL {
+        get {
+            guard let path = defaults.string(forKey: Key.globalCLIInstallDirectory.rawValue),
+                  !path.isEmpty else {
+                return Self.defaultGlobalCLIInstallDirectory()
+            }
+            return URL(fileURLWithPath: path, isDirectory: true)
+        }
+        set {
+            defaults.set(newValue.path, forKey: Key.globalCLIInstallDirectory.rawValue)
+            post(.globalCLIInstallDirectory)
+        }
+    }
+
+    var globalCLIInstallDate: Date? {
+        get { defaults.object(forKey: Key.globalCLIInstallDate.rawValue) as? Date }
+        set {
+            if let newValue {
+                defaults.set(newValue, forKey: Key.globalCLIInstallDate.rawValue)
+            } else {
+                defaults.removeObject(forKey: Key.globalCLIInstallDate.rawValue)
+            }
+            post(.globalCLIInstallDate)
+        }
     }
 
     // MARK: - Entry default width
