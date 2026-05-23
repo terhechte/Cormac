@@ -72,6 +72,10 @@ cedit Sources/App.swift
 | Toggle Quick Terminal | `Cmd+\``, View menu, palette | `WorkspaceWindowController.toggleQuickTerminal(_:)` |
 | Resize Quick Terminal | Drag quick-terminal handle | `Sources/Cormac/UI/QuickTerminal/QuickTerminalPanel.swift` - resize handler callbacks |
 | Close Quick Terminal | Close button on quick-terminal panel | `QuickTerminalPanel.closeButtonPressed(_:)` |
+| Toggle Quick Terminal from status bar | Click trailing Terminal status item | `WorkspaceStatusBarView.onTerminalClick` -> `WorkspaceWindowController.toggleQuickTerminal(_:)` |
+| Status bar path Finder menu | Click status bar path | `WorkspaceStatusBarView.onPathClick` -> `WorkspaceWindowController.showStatusBarPathMenu(anchor:)` -> `openStatusBarPathInFinder(_:)` |
+| Status bar branch Git menu | Click status bar branch | `WorkspaceStatusBarView.onBranchClick` -> `WorkspaceWindowController.showStatusBarBranchMenu(anchor:)`; git commands open terminal cards prefilled at the repo root |
+| Status bar changes diff | Click status bar changes or branch menu Changes | `WorkspaceStatusBarView.onChangesClick` / `openStatusBarChangesFromMenu(_:)` -> `insertNewGitDiffEntry(repositoryURL:position:)` |
 | Command Palette | `Cmd+K`, View menu | `CormacApp.showCommandPalette()` |
 | Shortcut Overview | `Cmd+?`, View menu, toolbar `?` | `WorkspaceWindowController.showShortcutOverview()` / `toggleShortcutOverview()` |
 | Workspace Search | `Cmd+F`, View menu, palette | `CormacApp.showWorkspaceSearch()` |
@@ -295,7 +299,6 @@ cedit Sources/App.swift
 | Activate card from minimap | Click tile | `Sources/Cormac/UI/Minimap/MinimapView.swift` - tile `.onTapGesture` -> `model.onSelect` -> `WorkspaceWindowController` focus entry |
 | Activate workspace from workspace minimap | Click workspace header in row | `MinimapView.swift` - workspace row `.onTapGesture` -> `onSelectWorkspace` -> `WorkspaceWindowController.activateWorkspace(...)` |
 | Activate card from workspace minimap | Click tile in workspace row | `MinimapView.swift` - tile `.onTapGesture` -> `onSelectEntry` -> `WorkspaceWindowController` activate + focus entry |
-| Track minimap hover (auto-hide) | Mouse enter/exit minimap region | `Sources/Cormac/UI/Minimap/MinimapOverlayView.swift` - `mouseEntered(with:)` / `mouseExited(with:)` -> `onMouseInside?(...)` |
 | Pinned minimap letter selection | Press letter key (a-z) while pinned | `MinimapOverlayView.swift` - `keyDown(with:)` -> `onKey(_:)` callback |
 | Pinned minimap digit selection | Press digit key (1-9, 0) while pinned | `MinimapOverlayView.swift` - `keyDown(with:)` -> `onKey(_:)` callback |
 | Dismiss pinned minimap | Escape | `MinimapOverlayView.swift` - `cancelOperation(_:)` / `keyDown(with:)` Escape handling |

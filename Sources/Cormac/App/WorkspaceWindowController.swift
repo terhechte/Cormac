@@ -138,6 +138,8 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NST
     private var indexingObserverToken: UUID?
     private var statusBarRefreshTask: Task<Void, Never>?
     private var statusBarRefreshGeneration = 0
+    private var statusBarWorkingDirectory: URL?
+    private var statusBarGitSummary: WorkspaceStatusBarGitSummary?
 
     private var storeObserverToken: WorkspaceStore.ChangeToken?
     private var displayedWorkspaceID: Workspace.ID?
@@ -181,7 +183,6 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NST
 
     private let minimapOverlay = MinimapOverlayView()
     private let workspaceMinimapOverlay = WorkspaceMinimapOverlayView()
-    private let minimapHoverEdge = MinimapHoverEdgeView()
     private var minimapRefreshTimer: Timer?
     private var minimapPinned = false
     private var workspaceMinimapPinned = false
@@ -285,6 +286,7 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NST
             action: #selector(toggleWorkNotesSidebar(_:))
         )
         configureToolbar()
+        configureStatusBarActions()
         window.firstResponderDidChange = { [weak self] responder in
             self?.handleFirstResponderChange(responder)
         }
@@ -4056,20 +4058,48 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NST
         }
     }
 
+    private func configureStatusBarActions() {
+        statusBarView.onPathClick = { [weak self] anchor in
+            self?.showStatusBarPathMenu(anchor: anchor)
+        }
+        statusBarView.onBranchClick = { [weak self] anchor in
+            self?.showStatusBarBranchMenu(anchor: anchor)
+        }
+        statusBarView.onChangesClick = { [weak self] in
+            self?.openStatusBarChanges()
+        }
+        statusBarView.onTerminalClick = { [weak self] in
+            self?.toggleQuickTerminal(nil)
+        }
+    }
+
     private func refreshStatusBar() {
         statusBarRefreshGeneration += 1
         let generation = statusBarRefreshGeneration
         statusBarRefreshTask?.cancel()
+        statusBarGitSummary = nil
 
         guard let workspaceID = store.activeWorkspaceID else {
-            statusBarView.configure(path: Self.shortenedPath(URL(fileURLWithPath: FileManager.default.currentDirectoryPath).path), git: nil)
+            let workingDirectory = URL(fileURLWithPath: FileManager.default.currentDirectoryPath, isDirectory: true).standardizedFileURL
+            statusBarWorkingDirectory = workingDirectory
+            statusBarView.configure(
+                path: Self.shortenedPath(workingDirectory.path),
+                git: nil,
+                quickTerminalOpen: false
+            )
             return
         }
 
         let workingDirectory = workspaceWorkingDirectory(for: workspaceID).standardizedFileURL
-        statusBarView.configure(path: Self.shortenedPath(workingDirectory.path), git: nil)
+        statusBarWorkingDirectory = workingDirectory
+        let quickTerminalOpen = store.workspace(with: workspaceID)?.quickTerminal.isOpen ?? false
+        statusBarView.configure(
+            path: Self.shortenedPath(workingDirectory.path),
+            git: nil,
+            quickTerminalOpen: quickTerminalOpen
+        )
 
-        statusBarRefreshTask = Task { [weak self, workingDirectory, generation] in
+        statusBarRefreshTask = Task { [weak self, workspaceID, workingDirectory, generation] in
             let git = await Task.detached(priority: .utility) {
                 WorkspaceStatusBarGitSummary.load(workingDirectory: workingDirectory)
             }.value
@@ -4077,9 +4107,107 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NST
             guard !Task.isCancelled else { return }
             await MainActor.run {
                 guard let self, self.statusBarRefreshGeneration == generation else { return }
-                self.statusBarView.configure(path: Self.shortenedPath(workingDirectory.path), git: git)
+                self.statusBarGitSummary = git
+                let quickTerminalOpen = self.store.workspace(with: workspaceID)?.quickTerminal.isOpen ?? false
+                self.statusBarView.configure(
+                    path: Self.shortenedPath(workingDirectory.path),
+                    git: git,
+                    quickTerminalOpen: quickTerminalOpen
+                )
             }
         }
+    }
+
+    private func showStatusBarPathMenu(anchor: NSView) {
+        guard let url = statusBarWorkingDirectory else {
+            NSSound.beep()
+            return
+        }
+
+        let menu = NSMenu(title: "Workspace Path")
+        let openItem = NSMenuItem(title: "Open in Finder", action: #selector(openStatusBarPathInFinder(_:)), keyEquivalent: "")
+        openItem.target = self
+        openItem.representedObject = url
+        menu.addItem(openItem)
+        menu.popUp(positioning: openItem, at: NSPoint(x: 0, y: anchor.bounds.height + 2), in: anchor)
+    }
+
+    private func showStatusBarBranchMenu(anchor: NSView) {
+        guard let git = statusBarGitSummary else {
+            NSSound.beep()
+            return
+        }
+
+        let menu = NSMenu(title: "Git")
+        addGitCommandMenuItem(
+            title: "Switch Branch...",
+            command: "git switch ",
+            repositoryURL: git.repositoryURL,
+            to: menu
+        )
+        addGitCommandMenuItem(
+            title: "Commit...",
+            command: "git commit -m ",
+            repositoryURL: git.repositoryURL,
+            to: menu
+        )
+        addGitCommandMenuItem(
+            title: "Push...",
+            command: "git push ",
+            repositoryURL: git.repositoryURL,
+            to: menu
+        )
+        menu.addItem(NSMenuItem.separator())
+        let changesItem = NSMenuItem(title: "Changes", action: #selector(openStatusBarChangesFromMenu(_:)), keyEquivalent: "")
+        changesItem.target = self
+        changesItem.representedObject = git.repositoryURL
+        menu.addItem(changesItem)
+        menu.popUp(positioning: nil, at: NSPoint(x: 0, y: anchor.bounds.height + 2), in: anchor)
+    }
+
+    private func addGitCommandMenuItem(
+        title: String,
+        command: String,
+        repositoryURL: URL,
+        to menu: NSMenu
+    ) {
+        let item = NSMenuItem(title: title, action: #selector(openStatusBarGitCommandFromMenu(_:)), keyEquivalent: "")
+        item.target = self
+        item.representedObject = StatusBarGitCommandMenuPayload(repositoryURL: repositoryURL, command: command)
+        menu.addItem(item)
+    }
+
+    @objc private func openStatusBarPathInFinder(_ sender: NSMenuItem) {
+        guard let url = sender.representedObject as? URL else { return }
+        NSWorkspace.shared.activateFileViewerSelecting([url])
+    }
+
+    @objc private func openStatusBarGitCommandFromMenu(_ sender: NSMenuItem) {
+        guard let payload = sender.representedObject as? StatusBarGitCommandMenuPayload else { return }
+        openGitCommandTerminal(command: payload.command, repositoryURL: payload.repositoryURL)
+    }
+
+    @objc private func openStatusBarChangesFromMenu(_ sender: NSMenuItem) {
+        if let repositoryURL = sender.representedObject as? URL {
+            insertNewGitDiffEntry(repositoryURL: repositoryURL, position: .afterActive)
+        } else {
+            openStatusBarChanges()
+        }
+    }
+
+    private func openStatusBarChanges() {
+        if let repositoryURL = statusBarGitSummary?.repositoryURL {
+            insertNewGitDiffEntry(repositoryURL: repositoryURL, position: .afterActive)
+        } else {
+            openGitDiffEntry(nil)
+        }
+    }
+
+    private func openGitCommandTerminal(command: String, repositoryURL: URL) {
+        var configuration = GhosttySurfaceConfiguration()
+        configuration.workingDirectory = repositoryURL.path
+        configuration.initialInput = command
+        insertNewTerminalEntry(position: .afterActive, inheritedConfiguration: configuration)
     }
 
     private static func shortenedPath(_ path: String) -> String {
@@ -5690,8 +5818,8 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NST
 // MARK: - Minimap
 
 extension WorkspaceWindowController {
-    /// Create the minimap overlay and the invisible bottom-edge hover strip,
-    /// and wire their callbacks. Called once from `installContentView`.
+    /// Create the minimap overlay and wire its callbacks. Called once from
+    /// `installContentView`.
     fileprivate func installMinimap() {
         minimapOverlay.translatesAutoresizingMaskIntoConstraints = false
         minimapOverlay.isHidden = true
@@ -5728,15 +5856,6 @@ extension WorkspaceWindowController {
             workspaceHeightConstraint,
         ])
 
-        minimapHoverEdge.translatesAutoresizingMaskIntoConstraints = false
-        rootContentView.addSubview(minimapHoverEdge, positioned: .above, relativeTo: workspaceViewport)
-        NSLayoutConstraint.activate([
-            minimapHoverEdge.leadingAnchor.constraint(equalTo: workspaceViewport.leadingAnchor),
-            minimapHoverEdge.trailingAnchor.constraint(equalTo: workspaceViewport.trailingAnchor),
-            minimapHoverEdge.bottomAnchor.constraint(equalTo: workspaceViewport.bottomAnchor),
-            minimapHoverEdge.heightAnchor.constraint(equalToConstant: MinimapHoverEdgeView.height),
-        ])
-
         minimapOverlay.onSelect = { [weak self] entryID in
             self?.handleMinimapSelect(entryID)
         }
@@ -5748,12 +5867,6 @@ extension WorkspaceWindowController {
         }
         minimapOverlay.onMouseInside = { [weak self] inside in
             self?.handleMinimapMouseInside(inside)
-        }
-        minimapHoverEdge.onEnter = { [weak self] in
-            self?.showMinimapFromHover()
-        }
-        minimapHoverEdge.onExit = { [weak self] in
-            self?.scheduleMinimapAutoHide()
         }
     }
 
@@ -5791,16 +5904,8 @@ extension WorkspaceWindowController {
         stopMinimapRefreshTimer()
     }
 
-    /// Summoned by the top-edge hover strip. No-op if the minimap is already
-    /// pinned or visible; otherwise opens in auto-hide mode.
-    private func showMinimapFromHover() {
-        if minimapPinned || workspaceMinimapPinned { return }
-        showMinimap()
-    }
-
     /// Cancel any pending auto-hide and schedule a fresh one. Called on
-    /// mouseExit of both the hover strip and the minimap itself; whichever
-    /// fires last wins, so crossing between the two feels continuous.
+    /// mouseExit of the minimap itself while it is in an unpinned state.
     private func scheduleMinimapAutoHide() {
         if minimapPinned { return }
         if minimapOverlay.isHidden { return }
@@ -6357,43 +6462,81 @@ private enum WorkspaceGitFileStatus: Sendable {
     }
 }
 
-private struct WorkspaceStatusBarGitSummary: Sendable {
-    let branch: String
-    let modifiedCount: Int
-    let untrackedCount: Int
+private final class StatusBarGitCommandMenuPayload: NSObject {
+    let repositoryURL: URL
+    let command: String
 
-    static func load(workingDirectory: URL) -> WorkspaceStatusBarGitSummary? {
+    init(repositoryURL: URL, command: String) {
+        self.repositoryURL = repositoryURL
+        self.command = command
+    }
+}
+
+private struct WorkspaceStatusBarGitCommandResult: Sendable {
+    let terminationStatus: Int32
+    let output: String
+
+    var succeeded: Bool { terminationStatus == 0 }
+}
+
+private enum WorkspaceStatusBarGitCommand {
+    static func run(_ arguments: [String], in directory: URL) -> WorkspaceStatusBarGitCommandResult {
         let process = Process()
-        let pipe = Pipe()
+        let outputPipe = Pipe()
+        let errorPipe = Pipe()
         process.executableURL = URL(fileURLWithPath: "/usr/bin/env")
-        process.arguments = [
-            "git",
-            "-C",
-            workingDirectory.path,
-            "status",
-            "--porcelain=v1",
-            "--branch",
-            "--untracked-files=normal",
-        ]
-        process.standardOutput = pipe
-        process.standardError = Pipe()
+        process.arguments = ["git", "-C", directory.path] + arguments
+        process.standardOutput = outputPipe
+        process.standardError = errorPipe
 
         do {
             try process.run()
             process.waitUntilExit()
         } catch {
-            return nil
+            return WorkspaceStatusBarGitCommandResult(
+                terminationStatus: 1,
+                output: error.localizedDescription
+            )
         }
 
-        guard process.terminationStatus == 0 else { return nil }
-        let data = pipe.fileHandleForReading.readDataToEndOfFile()
-        guard let output = String(data: data, encoding: .utf8) else { return nil }
+        let output = outputPipe.fileHandleForReading.readDataToEndOfFile()
+        let error = errorPipe.fileHandleForReading.readDataToEndOfFile()
+        let text = [output, error]
+            .compactMap { String(data: $0, encoding: .utf8) }
+            .joined()
+        return WorkspaceStatusBarGitCommandResult(
+            terminationStatus: process.terminationStatus,
+            output: text
+        )
+    }
+}
+
+private struct WorkspaceStatusBarGitSummary: Sendable {
+    let repositoryURL: URL
+    let branch: String
+    let modifiedCount: Int
+    let untrackedCount: Int
+
+    static func load(workingDirectory: URL) -> WorkspaceStatusBarGitSummary? {
+        let repository = WorkspaceStatusBarGitCommand.run(["rev-parse", "--show-toplevel"], in: workingDirectory)
+        guard repository.succeeded else { return nil }
+        let repositoryPath = repository.output.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !repositoryPath.isEmpty else { return nil }
+        let repositoryURL = URL(fileURLWithPath: repositoryPath, isDirectory: true).standardizedFileURL
+
+        let status = WorkspaceStatusBarGitCommand.run([
+            "status",
+            "--porcelain=v1",
+            "--branch",
+            "--untracked-files=normal",
+        ], in: repositoryURL)
+        guard status.succeeded else { return nil }
 
         var branch = ""
         var modifiedCount = 0
         var untrackedCount = 0
 
-        for rawLine in output.split(separator: "\n", omittingEmptySubsequences: true) {
+        for rawLine in status.output.split(separator: "\n", omittingEmptySubsequences: true) {
             let line = String(rawLine)
             if line.hasPrefix("## ") {
                 branch = branchName(fromStatusHeader: String(line.dropFirst(3)))
@@ -6406,6 +6549,7 @@ private struct WorkspaceStatusBarGitSummary: Sendable {
 
         guard !branch.isEmpty else { return nil }
         return WorkspaceStatusBarGitSummary(
+            repositoryURL: repositoryURL,
             branch: branch,
             modifiedCount: modifiedCount,
             untrackedCount: untrackedCount
@@ -7563,11 +7707,16 @@ private final class WorkspaceNotesSidebarView: NSView {
 @MainActor
 private final class WorkspaceStatusBarView: NSView {
     private let backgroundView = CormacStatusBarChromeView()
-    private let pathLabel = NSTextField.cormacLabel("", style: .caption, color: CormacDesign.Color.statusBarText)
-    private let branchLabel = NSTextField.cormacLabel("", style: .captionMedium, color: CormacDesign.Color.statusBarText)
-    private let modifiedLabel = NSTextField.cormacLabel("", style: .monospaceCaptionSemibold, color: CormacDesign.Color.statusBarText)
-    private let untrackedLabel = NSTextField.cormacLabel("", style: .monospaceCaptionSemibold, color: CormacDesign.Color.statusBarText)
+    private let pathButton = WorkspaceStatusBarTextButton(style: .caption)
+    private let branchButton = WorkspaceStatusBarTextButton(style: .captionMedium)
+    private let changesButton = WorkspaceStatusBarTextButton(style: .monospaceCaptionSemibold)
+    private let terminalButton = WorkspaceStatusBarTextButton(style: .captionMedium)
     private let gitStack = NSStackView()
+
+    var onPathClick: ((NSView) -> Void)?
+    var onBranchClick: ((NSView) -> Void)?
+    var onChangesClick: (() -> Void)?
+    var onTerminalClick: (() -> Void)?
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
@@ -7578,31 +7727,33 @@ private final class WorkspaceStatusBarView: NSView {
         fatalError("init(coder:) has not been implemented")
     }
 
-    func configure(path: String, git: WorkspaceStatusBarGitSummary?) {
+    func configure(path: String, git: WorkspaceStatusBarGitSummary?, quickTerminalOpen: Bool) {
         let displayPath = String.sanitizedForAppKit(path)
-        pathLabel.stringValue = displayPath
-        pathLabel.toolTip = displayPath
+        pathButton.setStatusTitle(displayPath)
+        pathButton.toolTip = displayPath
 
         guard let git else {
             gitStack.isHidden = true
-            branchLabel.stringValue = ""
-            modifiedLabel.stringValue = ""
-            untrackedLabel.stringValue = ""
+            branchButton.setStatusTitle("")
+            changesButton.setStatusTitle("")
+            configureTerminalButton(isOpen: quickTerminalOpen)
             return
         }
 
         gitStack.isHidden = false
-        branchLabel.stringValue = "branch \(String.sanitizedForAppKit(git.branch))"
-        modifiedLabel.stringValue = "M \(git.modifiedCount)"
-        untrackedLabel.stringValue = "? \(git.untrackedCount)"
+        branchButton.setStatusTitle("branch \(String.sanitizedForAppKit(git.branch))")
+        branchButton.toolTip = "Git branch: \(String.sanitizedForAppKit(git.branch))"
+        changesButton.setStatusTitle("changes \(git.modifiedCount + git.untrackedCount)")
+        changesButton.toolTip = "\(git.modifiedCount) modified, \(git.untrackedCount) untracked"
+        configureTerminalButton(isOpen: quickTerminalOpen)
     }
 
     func applyTheme() {
         backgroundView.applyTheme()
-        pathLabel.applyCormacLabelStyle(.caption, color: CormacDesign.Color.statusBarText)
-        branchLabel.applyCormacLabelStyle(.captionMedium, color: CormacDesign.Color.statusBarText)
-        modifiedLabel.applyCormacLabelStyle(.monospaceCaptionSemibold, color: CormacDesign.Color.statusBarText)
-        untrackedLabel.applyCormacLabelStyle(.monospaceCaptionSemibold, color: CormacDesign.Color.statusBarText)
+        pathButton.applyStatusTheme()
+        branchButton.applyStatusTheme()
+        changesButton.applyStatusTheme()
+        terminalButton.applyStatusTheme()
     }
 
     private func setupViews() {
@@ -7610,26 +7761,36 @@ private final class WorkspaceStatusBarView: NSView {
 
         addSubview(backgroundView)
 
-        pathLabel.lineBreakMode = .byTruncatingMiddle
-        pathLabel.translatesAutoresizingMaskIntoConstraints = false
-        pathLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        pathButton.target = self
+        pathButton.action = #selector(pathButtonPressed(_:))
+        pathButton.cell?.lineBreakMode = .byTruncatingMiddle
+        pathButton.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
 
-        branchLabel.lineBreakMode = .byTruncatingMiddle
-        branchLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        branchLabel.widthAnchor.constraint(lessThanOrEqualToConstant: 260).isActive = true
+        branchButton.target = self
+        branchButton.action = #selector(branchButtonPressed(_:))
+        branchButton.cell?.lineBreakMode = .byTruncatingMiddle
+        branchButton.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        branchButton.widthAnchor.constraint(lessThanOrEqualToConstant: 260).isActive = true
+
+        changesButton.target = self
+        changesButton.action = #selector(changesButtonPressed(_:))
+
+        terminalButton.target = self
+        terminalButton.action = #selector(terminalButtonPressed(_:))
+        terminalButton.setStatusImage(symbolName: "terminal", accessibilityDescription: "Quick Terminal")
 
         gitStack.orientation = .horizontal
         gitStack.alignment = .centerY
         gitStack.spacing = CormacDesign.Padding.StatusBar.gitItemGap
         gitStack.translatesAutoresizingMaskIntoConstraints = false
         gitStack.setContentHuggingPriority(.required, for: .horizontal)
-        gitStack.addArrangedSubview(branchLabel)
-        gitStack.addArrangedSubview(modifiedLabel)
-        gitStack.addArrangedSubview(untrackedLabel)
+        gitStack.addArrangedSubview(branchButton)
+        gitStack.addArrangedSubview(changesButton)
         gitStack.isHidden = true
 
-        addSubview(pathLabel)
+        addSubview(pathButton)
         addSubview(gitStack)
+        addSubview(terminalButton)
 
         NSLayoutConstraint.activate([
             backgroundView.leadingAnchor.constraint(equalTo: leadingAnchor),
@@ -7637,14 +7798,106 @@ private final class WorkspaceStatusBarView: NSView {
             backgroundView.topAnchor.constraint(equalTo: topAnchor),
             backgroundView.bottomAnchor.constraint(equalTo: bottomAnchor),
 
-            pathLabel.leadingAnchor.constraint(equalTo: leadingAnchor, constant: CormacDesign.Padding.StatusBar.horizontal),
-            pathLabel.centerYAnchor.constraint(equalTo: centerYAnchor),
-            pathLabel.trailingAnchor.constraint(lessThanOrEqualTo: gitStack.leadingAnchor, constant: -CormacDesign.Padding.StatusBar.pathToGitGap),
-            pathLabel.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -CormacDesign.Padding.StatusBar.horizontal),
+            pathButton.leadingAnchor.constraint(equalTo: leadingAnchor, constant: CormacDesign.Padding.StatusBar.horizontal),
+            pathButton.centerYAnchor.constraint(equalTo: centerYAnchor),
+            pathButton.trailingAnchor.constraint(lessThanOrEqualTo: gitStack.leadingAnchor, constant: -CormacDesign.Padding.StatusBar.pathToGitGap),
+            pathButton.trailingAnchor.constraint(lessThanOrEqualTo: terminalButton.leadingAnchor, constant: -CormacDesign.Padding.StatusBar.pathToGitGap),
 
-            gitStack.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -CormacDesign.Padding.StatusBar.horizontal),
+            gitStack.trailingAnchor.constraint(equalTo: terminalButton.leadingAnchor, constant: -CormacDesign.Padding.StatusBar.gitItemGap),
             gitStack.centerYAnchor.constraint(equalTo: centerYAnchor),
+
+            terminalButton.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -CormacDesign.Padding.StatusBar.horizontal),
+            terminalButton.centerYAnchor.constraint(equalTo: centerYAnchor),
         ])
+    }
+
+    private func configureTerminalButton(isOpen: Bool) {
+        terminalButton.setStatusTitle("Terminal")
+        terminalButton.toolTip = isOpen ? "Close Quick Terminal" : "Open Quick Terminal"
+        terminalButton.setEmphasized(isOpen)
+    }
+
+    @objc private func pathButtonPressed(_ sender: NSButton) {
+        onPathClick?(sender)
+    }
+
+    @objc private func branchButtonPressed(_ sender: NSButton) {
+        onBranchClick?(sender)
+    }
+
+    @objc private func changesButtonPressed(_ sender: NSButton) {
+        onChangesClick?()
+    }
+
+    @objc private func terminalButtonPressed(_ sender: NSButton) {
+        onTerminalClick?()
+    }
+}
+
+private final class WorkspaceStatusBarTextButton: NSButton {
+    private let labelStyle: CormacLabelStyle
+    private var statusTitle = ""
+    private var emphasized = false
+
+    init(style: CormacLabelStyle) {
+        self.labelStyle = style
+        super.init(frame: .zero)
+        configure()
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    func setStatusTitle(_ title: String) {
+        statusTitle = title
+        setAccessibilityLabel(title)
+        applyStatusTheme()
+    }
+
+    func setStatusImage(symbolName: String, accessibilityDescription: String) {
+        image = NSImage(systemSymbolName: symbolName, accessibilityDescription: accessibilityDescription)
+        image?.isTemplate = true
+        imagePosition = .imageLeading
+        imageScaling = .scaleProportionallyDown
+        setAccessibilityLabel(accessibilityDescription)
+        applyStatusTheme()
+    }
+
+    func setEmphasized(_ emphasized: Bool) {
+        self.emphasized = emphasized
+        applyStatusTheme()
+    }
+
+    func applyStatusTheme() {
+        let color = emphasized ? NSColor.controlAccentColor : CormacDesign.Color.statusBarText
+        attributedTitle = NSAttributedString(
+            string: statusTitle,
+            attributes: [
+                .font: labelStyle.font,
+                .foregroundColor: color,
+            ]
+        )
+        contentTintColor = color
+        needsDisplay = true
+    }
+
+    override func resetCursorRects() {
+        super.resetCursorRects()
+        addCursorRect(bounds, cursor: .pointingHand)
+    }
+
+    private func configure() {
+        translatesAutoresizingMaskIntoConstraints = false
+        setButtonType(.momentaryChange)
+        bezelStyle = .inline
+        isBordered = false
+        focusRingType = .none
+        controlSize = .small
+        font = labelStyle.font
+        cell?.lineBreakMode = .byTruncatingTail
+        setContentHuggingPriority(.required, for: .horizontal)
+        setContentCompressionResistancePriority(.required, for: .horizontal)
     }
 }
 

@@ -9,19 +9,14 @@ import SwiftUI
 /// the user can jump to a card by keyboard. Within the active card, each
 /// pane gets a digit badge (1–9, 0) for pane selection.
 ///
-/// Summoned two ways:
-///   1. ⌘. pins the minimap open until toggled off. Pinned mode makes the
-///      overlay first responder so letter/digit keystrokes jump between
-///      cards and panes.
-///   2. Hovering the very bottom of the workspace viewport opens it in
-///      "auto" mode; leaving the combined hover band + minimap collapses
-///      it again after a short grace period. Auto mode doesn't capture
-///      the keyboard — keep typing in your terminal as normal.
+/// Summoned by ⌘., which pins the minimap open until toggled off. Pinned
+/// mode makes the overlay first responder so letter/digit keystrokes jump
+/// between cards and panes.
 ///
 /// The visible content (tiles, recursive split rendering, letter pills,
 /// dividers) is SwiftUI hosted via NSHostingController. This NSView shell
-/// exists for the things SwiftUI can't do well: NSTrackingArea-driven
-/// hover, first-responder gating, and `cancelOperation` belt-and-braces
+/// exists for the things SwiftUI can't do well: panel mouse tracking,
+/// first-responder gating, and `cancelOperation` belt-and-braces
 /// Escape handling.
 @MainActor
 final class MinimapOverlayView: NSView {
@@ -423,35 +418,6 @@ enum MinimapTitleFormatter {
         let head = text.prefix(maxLength - 1)
         return "\(head)…"
     }
-}
-
-/// Invisible tracking strip that hangs along the bottom of the workspace
-/// viewport. Hovering into it triggers the minimap's auto-summon path.
-@MainActor
-final class MinimapHoverEdgeView: NSView {
-    static let height: CGFloat = 8
-    var onEnter: (() -> Void)?
-    var onExit: (() -> Void)?
-    private var trackingArea: NSTrackingArea?
-
-    override func updateTrackingAreas() {
-        super.updateTrackingAreas()
-        if let area = trackingArea { removeTrackingArea(area) }
-        let area = NSTrackingArea(
-            rect: bounds,
-            options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect],
-            owner: self,
-            userInfo: nil
-        )
-        addTrackingArea(area)
-        trackingArea = area
-    }
-
-    override func mouseEntered(with event: NSEvent) { onEnter?() }
-    override func mouseExited(with event: NSEvent) { onExit?() }
-
-    /// Don't swallow clicks — pass them through to whatever's underneath.
-    override func hitTest(_ point: NSPoint) -> NSView? { nil }
 }
 
 // MARK: - Previews

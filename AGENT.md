@@ -108,7 +108,7 @@ CormacApp                        (main entry, parses CLI flags)
               <WorkspaceEntryContent>
                  TerminalContent / WebViewContent / ImageContent / FileListContent / ACPAgentContent
       QuickTerminalPanel         (slide-up ⌘` drawer, per workspace, with ✕ close)
-      MinimapOverlayView         (bottom hover / pinned minimap, keyboard nav)
+      MinimapOverlayView         (pinned minimap, keyboard nav)
       MaximizedEntryOverlay      (⌃Space: single-card full-viewport mode)
       WorkspaceOverlayHost       (dim-scrim container for palette/search)
 ```
@@ -285,7 +285,7 @@ Each subfolder is a self-contained feature; files mostly correspond 1:1 to types
   2. Live WebView text snapshots (same scope options).
   3. GridLinked cached AI-coding-agent sessions.
   Also presents through `WorkspaceOverlayHost`.
-- `Minimap/MinimapOverlayView.swift` — bottom hover / pinned minimap. See § Minimap below.
+- `Minimap/MinimapOverlayView.swift` — pinned minimap. See § Minimap below.
 - `Settings/SettingsWindowController.swift` + `GeneralSettingsViewController` / `TerminalSettingsViewController` / `AgentAlertsSettingsViewController` / `ACPClientsSettingsViewController` / `ShortcutsSettingsViewController` + `KeyRecorderView.swift` — segmented settings window with live key-recording, CLI hook toggles, and ACP client management. **Toolbar delegate is wired before `window.toolbar = toolbar` is assigned** — reversing that order leaves the toolbar empty on first show.
 
 ## Overlay Host (Palette & Search)
@@ -311,9 +311,7 @@ Each subfolder is a self-contained feature; files mostly correspond 1:1 to types
   - Active card → green `cardBody.layer.borderColor` + yellow letter in the pill.
   - Pending card (after user typed a letter for a multi-pane card) → cyan border + cyan letter.
   - Active pane (inside the active card) → `.systemYellow` semibold title. The priority is `isActivePane > !isAlive > default`, because Ghostty's `needs_confirm_quit` (our "alive" proxy) is only true while a foreground command runs, not while the shell idles at a prompt.
-- **Presentation modes**:
-  - **Hover**: `MinimapHoverEdgeView` (an 8 pt invisible strip at the viewport bottom) summons the minimap with a 0.4 s auto-hide grace on mouse-exit. Hover mode does **not** take first responder.
-  - **Pinned** (⌘.): `toggleMinimap()` calls `activateMinimapKeyInput()` → sets `keyInputEnabled=true`, installs the key handler via `onKey`, and makes the overlay first responder (remembers the previous responder in `minimapPreviousResponder` so Escape can hand focus back).
+- **Presentation**: `toggleMinimap()` (⌘.) calls `activateMinimapKeyInput()` → sets `keyInputEnabled=true`, installs the key handler via `onKey`, and makes the overlay first responder (remembers the previous responder in `minimapPreviousResponder` so Escape can hand focus back).
 - **Keyboard jumps** (pinned mode only): `handleMinimapKeyDown` dispatches:
   - Escape → `dismissPinnedMinimap(restoreFocus: true)`.
   - Digit (`1..9`, `0`) → select that pane in the pending entry (or the active entry if no pending), then dismiss.
