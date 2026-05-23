@@ -74,7 +74,7 @@ cedit Sources/App.swift
 | Close Quick Terminal | Close button on quick-terminal panel | `QuickTerminalPanel.closeButtonPressed(_:)` |
 | Toggle Quick Terminal from status bar | Click trailing Terminal status item | `WorkspaceStatusBarView.onTerminalClick` -> `WorkspaceWindowController.toggleQuickTerminal(_:)` |
 | Status bar path Finder menu | Click status bar path | `WorkspaceStatusBarView.onPathClick` -> `WorkspaceWindowController.showStatusBarPathMenu(anchor:)` -> `openStatusBarPathInFinder(_:)` |
-| Status bar branch Git menu | Click status bar branch | `WorkspaceStatusBarView.onBranchClick` -> `WorkspaceWindowController.showStatusBarBranchMenu(anchor:)`; git commands open terminal cards prefilled at the repo root |
+| Status bar branch Git menu | Click status bar branch | `WorkspaceStatusBarView.onBranchClick` -> `WorkspaceWindowController.showStatusBarBranchMenu(anchor:)`; switch branch, commit, and push present in-window Git action dialogs |
 | Status bar changes diff | Click status bar changes or branch menu Changes | `WorkspaceStatusBarView.onChangesClick` / `openStatusBarChangesFromMenu(_:)` -> `insertNewGitDiffEntry(repositoryURL:position:)` |
 | Command Palette | `Cmd+K`, View menu | `CormacApp.showCommandPalette()` |
 | Shortcut Overview | `Cmd+?`, View menu, toolbar `?` | `WorkspaceWindowController.showShortcutOverview()` / `toggleShortcutOverview()` |

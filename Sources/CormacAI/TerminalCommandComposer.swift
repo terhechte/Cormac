@@ -105,6 +105,54 @@ public actor TerminalCommandSuggester: TerminalCommandSuggesting {
         }
     }
 
+    public func generateText(
+        prompt: String,
+        systemPrompt: String,
+        workingDirectory: URL?,
+        configuration: AIModelConfiguration,
+        maxTokens: Int = 240,
+        temperature: Double = 0.2
+    ) async throws -> String {
+        let trimmedPrompt = prompt.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedPrompt.isEmpty else {
+            throw TerminalCommandComposerError.emptyPrompt
+        }
+        let trimmedSystemPrompt = systemPrompt.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedSystemPrompt.isEmpty else {
+            throw TerminalCommandComposerError.emptyPrompt
+        }
+
+        switch configuration {
+        case .local(let modelLocation):
+            return try await generateTextWithLocalModel(
+                prompt: trimmedPrompt,
+                systemPrompt: trimmedSystemPrompt,
+                modelLocation: modelLocation,
+                maxTokens: maxTokens,
+                temperature: temperature
+            )
+        case .appleFoundation:
+            return try await AppleFoundationCommandSuggester().generateText(
+                prompt: trimmedPrompt,
+                systemPrompt: trimmedSystemPrompt,
+                temperature: temperature
+            )
+        case .openAICompatible(let configuration):
+            return try await OpenAICompatibleCommandSuggester(configuration: configuration).generateText(
+                prompt: trimmedPrompt,
+                systemPrompt: trimmedSystemPrompt,
+                maxTokens: maxTokens,
+                temperature: temperature
+            )
+        case .agent(let configuration):
+            return try await CommandLineAgentCommandSuggester(configuration: configuration).generateText(
+                prompt: trimmedPrompt,
+                systemPrompt: trimmedSystemPrompt,
+                workingDirectory: workingDirectory
+            )
+        }
+    }
+
     private func suggestWithLocalModel(
         request: String,
         terminalContext: String,
@@ -120,6 +168,23 @@ public actor TerminalCommandSuggester: TerminalCommandSuggesting {
             to: Self.prompt(request: request, terminalContext: terminalContext)
         )
         return try Self.parseSuggestion(from: response)
+    }
+
+    private func generateTextWithLocalModel(
+        prompt: String,
+        systemPrompt: String,
+        modelLocation: LocalAIModelLocation,
+        maxTokens: Int,
+        temperature: Double
+    ) async throws -> String {
+        let container = try await container(for: modelLocation.url)
+        let session = ChatSession(
+            container,
+            instructions: systemPrompt,
+            generateParameters: GenerateParameters(maxTokens: maxTokens, temperature: Float(temperature))
+        )
+        let response = try await session.respond(to: prompt)
+        return try Self.cleanGeneratedText(response)
     }
 
     private func container(for url: URL) async throws -> ModelContainer {
@@ -205,6 +270,32 @@ EXPLANATION: <one short sentence>
             .trimmingCharacters(in: CharacterSet(charactersIn: "`"))
             .trimmingCharacters(in: .whitespacesAndNewlines)
     }
+
+    static func cleanGeneratedText(_ response: String) throws -> String {
+        var lines = response
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .components(separatedBy: .newlines)
+
+        while let first = lines.first?.trimmingCharacters(in: .whitespacesAndNewlines),
+              first.hasPrefix("```") {
+            lines.removeFirst()
+        }
+        while let last = lines.last?.trimmingCharacters(in: .whitespacesAndNewlines),
+              last.hasPrefix("```") {
+            lines.removeLast()
+        }
+
+        let text = lines
+            .joined(separator: "\n")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .trimmingCharacters(in: CharacterSet(charactersIn: "\""))
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+
+        guard !text.isEmpty else {
+            throw TerminalCommandComposerError.noCommandGenerated
+        }
+        return text
+    }
 }
 
 public typealias MLXTerminalCommandSuggester = TerminalCommandSuggester
@@ -249,6 +340,46 @@ private struct OpenAICompatibleCommandSuggester: Sendable {
         }
         return try TerminalCommandSuggester.parseSuggestion(from: content)
     }
+
+    func generateText(
+        prompt: String,
+        systemPrompt: String,
+        maxTokens: Int,
+        temperature: Double
+    ) async throws -> String {
+        let endpoint = configuration.baseURL
+            .appendingPathComponent("chat")
+            .appendingPathComponent("completions")
+        var urlRequest = URLRequest(url: endpoint)
+        urlRequest.httpMethod = "POST"
+        urlRequest.setValue("Bearer \(configuration.apiKey)", forHTTPHeaderField: "Authorization")
+        urlRequest.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        urlRequest.httpBody = try JSONEncoder().encode(
+            OpenAIChatRequest(
+                model: configuration.model,
+                messages: [
+                    OpenAIChatMessage(role: "system", content: systemPrompt),
+                    OpenAIChatMessage(role: "user", content: prompt),
+                ],
+                temperature: temperature,
+                maxTokens: maxTokens
+            )
+        )
+
+        let (data, response) = try await URLSession.shared.data(for: urlRequest)
+        guard let httpResponse = response as? HTTPURLResponse else {
+            throw TerminalCommandComposerError.requestFailed("The server did not return an HTTP response.")
+        }
+        guard (200..<300).contains(httpResponse.statusCode) else {
+            let body = String(data: data, encoding: .utf8) ?? HTTPURLResponse.localizedString(forStatusCode: httpResponse.statusCode)
+            throw TerminalCommandComposerError.requestFailed("HTTP \(httpResponse.statusCode): \(body)")
+        }
+        let decoded = try JSONDecoder().decode(OpenAIChatResponse.self, from: data)
+        guard let content = decoded.choices.first?.message.content else {
+            throw TerminalCommandComposerError.noCommandGenerated
+        }
+        return try TerminalCommandSuggester.cleanGeneratedText(content)
+    }
 }
 
 private struct OpenAIChatRequest: Encodable {
@@ -289,6 +420,18 @@ private struct CommandLineAgentCommandSuggester: Sendable {
         let prompt = Self.agentPrompt(request: request, terminalContext: terminalContext)
         let output = try await runAgent(prompt: prompt, workingDirectory: workingDirectory)
         return try TerminalCommandSuggester.parseSuggestion(from: output)
+    }
+
+    func generateText(
+        prompt: String,
+        systemPrompt: String,
+        workingDirectory: URL?
+    ) async throws -> String {
+        let output = try await runAgent(
+            prompt: Self.agentTextPrompt(prompt: prompt, systemPrompt: systemPrompt),
+            workingDirectory: workingDirectory
+        )
+        return try TerminalCommandSuggester.cleanGeneratedText(output)
     }
 
     private func runAgent(prompt: String, workingDirectory: URL?) async throws -> String {
@@ -478,6 +621,16 @@ private struct CommandLineAgentCommandSuggester: Sendable {
         """
     }
 
+    private static func agentTextPrompt(prompt: String, systemPrompt: String) -> String {
+        """
+        \(systemPrompt)
+
+        You are being called non-interactively by Cormac. Do not use tools, do not inspect files, and do not execute commands.
+
+        \(prompt)
+        """
+    }
+
     private static func directoryExists(_ url: URL) -> Bool {
         var isDirectory: ObjCBool = false
         return FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirectory)
@@ -506,6 +659,23 @@ private struct AppleFoundationCommandSuggester: Sendable {
         throw TerminalCommandComposerError.providerUnavailable("Apple Foundation Models require macOS 26 or newer.")
     }
 
+    func generateText(
+        prompt: String,
+        systemPrompt: String,
+        temperature: Double
+    ) async throws -> String {
+        #if canImport(FoundationModels)
+        if #available(macOS 26, *) {
+            return try await generateTextWithFoundationModels(
+                prompt: prompt,
+                systemPrompt: systemPrompt,
+                temperature: temperature
+            )
+        }
+        #endif
+        throw TerminalCommandComposerError.providerUnavailable("Apple Foundation Models require macOS 26 or newer.")
+    }
+
     #if canImport(FoundationModels)
     @available(macOS 26, *)
     private func suggestWithFoundationModels(request: String, terminalContext: String) async throws -> TerminalCommandSuggestion {
@@ -525,6 +695,33 @@ private struct AppleFoundationCommandSuggester: Sendable {
                 options: GenerationOptions(temperature: 0.2)
             )
             return try TerminalCommandSuggester.parseSuggestion(from: response.content)
+        } catch {
+            throw TerminalCommandComposerError.requestFailed(error.localizedDescription)
+        }
+    }
+
+    @available(macOS 26, *)
+    private func generateTextWithFoundationModels(
+        prompt: String,
+        systemPrompt: String,
+        temperature: Double
+    ) async throws -> String {
+        let model = SystemLanguageModel.default
+        guard case .available = model.availability else {
+            throw TerminalCommandComposerError.providerUnavailable(
+                "Apple Foundation Model is unavailable: \(description(for: model.availability))"
+            )
+        }
+        let session = LanguageModelSession(
+            model: model,
+            instructions: systemPrompt
+        )
+        do {
+            let response = try await session.respond(
+                to: prompt,
+                options: GenerationOptions(temperature: temperature)
+            )
+            return try TerminalCommandSuggester.cleanGeneratedText(response.content)
         } catch {
             throw TerminalCommandComposerError.requestFailed(error.localizedDescription)
         }

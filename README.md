@@ -1,48 +1,138 @@
 # Cormac
 
-`Cormac` is a Swift package AppKit terminal host that embeds `libghostty` via a locally built `GhosttyKit.xcframework`.
+`Cormac` is a macOS AppKit terminal host that embeds `libghostty` via a locally built `GhosttyKit.xcframework`.
 
 ## Project Layout
 
 - `Vendor/ghostty`: source checkout of [ghostty-org/ghostty](https://github.com/ghostty-org/ghostty)
 - `Vendor/ghostty/macos/GhosttyKit.xcframework`: native macOS Ghostty binary built from that source
+- `Cormac.xcodeproj`: canonical development project for the macOS app, signing, and SwiftUI previews
 - `Sources/Cormac`: the minimal AppKit host application
 - `Sources/CormacACP`: Agent Client Protocol card support
 - `Sources/CormacAgentHook`: helper used by terminal-agent notification hooks
+- `RighterKit`: local Swift package that wraps checked-in Git LFS static archives
 - `Scripts/build-ghosttykit.sh`: helper to rebuild the local Ghostty xcframework
+- `Scripts/build-mlx-metallib.sh`: helper used by Xcode and the SwiftPM bundler to build `mlx.metallib`
 - `Scripts/make-app-bundle.sh`: packages the SwiftPM executable as `Build/Cormac.app` with Ghostty resources
 
-## Build
+## Development Build Setup
 
-After cloning, fetch the vendored Ghostty source (tracked as a git submodule):
+Cormac is currently set up for Apple Silicon macOS development. The project targets macOS 14.0 and `Package.swift` uses Swift tools 6.2, so use an Xcode release that includes the Swift 6.2 toolchain.
+
+### Prerequisites
+
+Install the external tools used by the checked-in project and build scripts:
+
+```bash
+brew install git-lfs libgit2 zig@0.15
+git lfs install
+```
+
+- **Xcode**: install the full Xcode app, not only the Command Line Tools. Make sure `xcode-select` points at it:
+
+```bash
+sudo xcode-select -s /Applications/Xcode.app/Contents/Developer
+```
+
+- **Metal Toolchain**: Ghostty and MLX both compile Metal sources. If `xcrun -sdk macosx metal --version` fails, install the component:
+
+```bash
+xcodebuild -downloadComponent MetalToolchain
+```
+
+- **Git LFS**: required for the static archives in `RighterKit/RighterKitFFI.xcframework`. Without LFS, the linker will see pointer files instead of real `.a` archives.
+- **libgit2**: `Package.swift` and `Cormac.xcodeproj` link `-lgit2` from `/opt/homebrew/opt/libgit2/lib`. If Homebrew is installed somewhere else, update the library search paths in both places.
+- **Zig**: Ghostty requires Zig 0.15.2 or newer. `Scripts/build-ghosttykit.sh` automatically prefers `/opt/homebrew/opt/zig@0.15/bin/zig`; set `ZIG_BIN=/path/to/zig` if you need a different install.
+
+Rust is not needed for normal Cormac development. `RighterKit`'s generated Swift wrapper and binary xcframework are checked into this repository; Rust is only needed if you regenerate that package from its upstream source.
+
+### First Checkout
+
+Clone with submodules, then pull the Git LFS archives:
+
+```bash
+git clone --recurse-submodules <repo-url>
+cd Cormac
+git lfs pull
+```
+
+If you already cloned without submodules or LFS, fix the checkout in place:
 
 ```bash
 git submodule update --init --recursive
+git lfs pull
 ```
 
-If you forgot `--recurse-submodules` on the original clone, the command above populates `Vendor/ghostty` in place.
+`Vendor/ghostty` is the only top-level git submodule. SwiftPM dependencies such as MLX, Swift ACP, Markdown UI, and Hugging Face Transformers are resolved later by Xcode or `swift build`.
 
-1. Build `GhosttyKit.xcframework`:
+### Build GhosttyKit
+
+Build the native Ghostty library before opening or building Cormac:
 
 ```bash
 ./Scripts/build-ghosttykit.sh
 ```
 
-2. Build or run the app package:
+This runs Ghostty's Zig build with:
 
 ```bash
-swift build
-SHELL=fish swift run Cormac
+zig build -Demit-xcframework=true -Demit-macos-app=false -Dxcframework-target=native -Doptimize=ReleaseFast
 ```
 
-3. Create a macOS app bundle with Ghostty resources:
+The script also checks that Zig is new enough and that Xcode's Metal compiler is available. The important outputs for Cormac are:
+
+- `Vendor/ghostty/macos/GhosttyKit.xcframework`
+- `Vendor/ghostty/zig-out/share/terminfo`
+- `Vendor/ghostty/zig-out/share/ghostty`
+
+Re-run this script when `Vendor/ghostty` changes or when you need to rebuild the embedded Ghostty binary. You do not need to run it for every Swift edit.
+
+### Xcode Build
+
+The preferred development flow is Xcode:
+
+```bash
+open Cormac.xcodeproj
+```
+
+Use the `Cormac` scheme to build, run, archive, or open SwiftUI previews. Xcode resolves Swift package dependencies into DerivedData automatically on first build.
+
+The Xcode app target has two important run script phases:
+
+- **Embed CormacAgentHook helper**: builds/copies the helper into `Cormac.app/Contents/MacOS/`.
+- **Build and embed mlx.metallib**: runs `Scripts/build-mlx-metallib.sh` and writes `mlx.metallib` into the app resources.
+
+So for Xcode builds, you do not manually compile the MLX Metal library. Let the build phase do it. The first build after package resolution can take longer because it has to compile the MLX kernels; incremental builds skip the work when the existing `mlx.metallib` is newer than the kernel sources.
+
+### SwiftPM Build
+
+SwiftPM is useful for command-line builds, tests, and local bundling:
+
+```bash
+./Scripts/build-ghosttykit.sh
+swift build
+swift test
+```
+
+Bare `swift build` compiles the Swift products, but it does not produce a complete `.app` bundle with Ghostty resources. To create a runnable development bundle, use:
 
 ```bash
 ./Scripts/make-app-bundle.sh
 open Build/Cormac.app
 ```
 
+`make-app-bundle.sh` builds `Cormac`, builds `CormacAgentHook`, invokes `Scripts/build-mlx-metallib.sh`, and copies Ghostty's `terminfo` and shell-integration resources into the app bundle.
+
 Running the bundled app gives Ghostty access to its `terminfo` database and shell-integration resources. The package intentionally starts as a single-window, single-surface terminal so it stays small and easy to customize. The host runtime and surface view live in `Sources/Cormac/GhosttyRuntime.swift` and `Sources/Cormac/GhosttySurfaceView.swift`.
+
+### Troubleshooting Build Setup
+
+- `ld: library 'git2' not found`: install libgit2 with `brew install libgit2`, or update the project/package library search paths if your Homebrew prefix is not `/opt/homebrew`.
+- `Ghostty checkout not found`: run `git submodule update --init --recursive`.
+- `zig ... is missing, broken, or older than 0.15.2`: run `brew install zig@0.15`, or set `ZIG_BIN` to a Zig 0.15.2+ binary.
+- `cannot execute tool 'metal' due to missing Metal Toolchain`: run `xcodebuild -downloadComponent MetalToolchain`.
+- `MLX Metal kernels not found`: let Xcode resolve packages once, or run `swift build` before calling `Scripts/build-mlx-metallib.sh` directly.
+- Linker errors from `RighterKitFFI.xcframework` archives: run `git lfs pull` and verify the `.a` files are real archives, not Git LFS pointer files.
 
 ## Agent Integration
 

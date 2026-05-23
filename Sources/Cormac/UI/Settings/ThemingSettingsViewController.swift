@@ -181,54 +181,54 @@ final class ThemingSettingsViewController: NSViewController, NSTextFieldDelegate
         title.translatesAutoresizingMaskIntoConstraints = false
         container.addSubview(title)
 
-        let presetLabel = CormacSettingsControls.label("Preset:", alignment: .right)
+        let presetLabel = CormacSettingsControls.label("Preset:", alignment: .left)
         presetLabel.translatesAutoresizingMaskIntoConstraints = false
-        container.addSubview(presetLabel)
 
         presetPopup.applyCormacPopupStyle(fontSize: 12)
         presetPopup.target = self
         presetPopup.action = #selector(presetChanged(_:))
         presetPopup.translatesAutoresizingMaskIntoConstraints = false
-        presetPopup.widthAnchor.constraint(equalToConstant: 220).isActive = true
-        container.addSubview(presetPopup)
         populatePresetPopup()
 
         let importButton = CormacSettingsControls.resetButton(title: "Import JSON...", target: self, action: #selector(importTheme(_:)))
         importButton.translatesAutoresizingMaskIntoConstraints = false
-        container.addSubview(importButton)
 
         let exportButton = CormacSettingsControls.resetButton(title: "Export JSON...", target: self, action: #selector(exportTheme(_:)))
         exportButton.translatesAutoresizingMaskIntoConstraints = false
-        container.addSubview(exportButton)
 
         let resetButton = CormacSettingsControls.resetButton(title: "Reset All", target: self, action: #selector(resetAll(_:)))
         resetButton.translatesAutoresizingMaskIntoConstraints = false
         container.addSubview(resetButton)
 
+        let controlsRow = NSStackView(views: [
+            presetLabel,
+            presetPopup,
+            importButton,
+            exportButton,
+        ])
+        controlsRow.orientation = .horizontal
+        controlsRow.alignment = .centerY
+        controlsRow.spacing = CormacDesign.Padding.medium
+        controlsRow.translatesAutoresizingMaskIntoConstraints = false
+        container.addSubview(controlsRow)
+
         NSLayoutConstraint.activate([
             title.leadingAnchor.constraint(equalTo: container.leadingAnchor),
             title.topAnchor.constraint(equalTo: container.topAnchor),
-            title.bottomAnchor.constraint(equalTo: container.bottomAnchor),
 
             resetButton.trailingAnchor.constraint(equalTo: container.trailingAnchor),
             resetButton.centerYAnchor.constraint(equalTo: title.centerYAnchor),
 
-            presetLabel.leadingAnchor.constraint(equalTo: container.leadingAnchor),
-            presetLabel.centerYAnchor.constraint(equalTo: presetPopup.centerYAnchor),
+            controlsRow.leadingAnchor.constraint(equalTo: container.leadingAnchor),
+            controlsRow.topAnchor.constraint(equalTo: title.bottomAnchor, constant: CormacDesign.Padding.xlarge),
+            controlsRow.trailingAnchor.constraint(lessThanOrEqualTo: container.trailingAnchor),
+            controlsRow.bottomAnchor.constraint(equalTo: container.bottomAnchor),
+
             presetLabel.widthAnchor.constraint(equalToConstant: 58),
-
-            presetPopup.leadingAnchor.constraint(equalTo: presetLabel.trailingAnchor, constant: CormacDesign.Padding.medium),
-            presetPopup.topAnchor.constraint(equalTo: title.bottomAnchor, constant: CormacDesign.Padding.large),
-            presetPopup.bottomAnchor.constraint(equalTo: container.bottomAnchor),
-
-            importButton.leadingAnchor.constraint(equalTo: presetPopup.trailingAnchor, constant: CormacDesign.Padding.medium),
-            importButton.centerYAnchor.constraint(equalTo: presetPopup.centerYAnchor),
-
-            exportButton.leadingAnchor.constraint(equalTo: importButton.trailingAnchor, constant: CormacDesign.Padding.small),
-            exportButton.centerYAnchor.constraint(equalTo: presetPopup.centerYAnchor),
-            exportButton.trailingAnchor.constraint(lessThanOrEqualTo: container.trailingAnchor),
+            presetPopup.widthAnchor.constraint(equalToConstant: 260),
 
             container.widthAnchor.constraint(greaterThanOrEqualToConstant: 600),
+            container.heightAnchor.constraint(equalToConstant: 68),
         ])
 
         return container

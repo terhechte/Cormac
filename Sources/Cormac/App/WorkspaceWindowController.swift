@@ -4139,24 +4139,21 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NST
         }
 
         let menu = NSMenu(title: "Git")
-        addGitCommandMenuItem(
-            title: "Switch Branch...",
-            command: "git switch ",
-            repositoryURL: git.repositoryURL,
-            to: menu
-        )
-        addGitCommandMenuItem(
-            title: "Commit...",
-            command: "git commit -m ",
-            repositoryURL: git.repositoryURL,
-            to: menu
-        )
-        addGitCommandMenuItem(
-            title: "Push...",
-            command: "git push ",
-            repositoryURL: git.repositoryURL,
-            to: menu
-        )
+        let switchItem = NSMenuItem(title: "Switch Branch...", action: #selector(openStatusBarSwitchBranchDialogFromMenu(_:)), keyEquivalent: "")
+        switchItem.target = self
+        switchItem.representedObject = git
+        menu.addItem(switchItem)
+
+        let commitItem = NSMenuItem(title: "Commit...", action: #selector(openStatusBarCommitDialogFromMenu(_:)), keyEquivalent: "")
+        commitItem.target = self
+        commitItem.representedObject = git
+        menu.addItem(commitItem)
+
+        let pushItem = NSMenuItem(title: "Push...", action: #selector(openStatusBarPushDialogFromMenu(_:)), keyEquivalent: "")
+        pushItem.target = self
+        pushItem.representedObject = git
+        menu.addItem(pushItem)
+
         menu.addItem(NSMenuItem.separator())
         let changesItem = NSMenuItem(title: "Changes", action: #selector(openStatusBarChangesFromMenu(_:)), keyEquivalent: "")
         changesItem.target = self
@@ -4165,26 +4162,24 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NST
         menu.popUp(positioning: nil, at: NSPoint(x: 0, y: anchor.bounds.height + 2), in: anchor)
     }
 
-    private func addGitCommandMenuItem(
-        title: String,
-        command: String,
-        repositoryURL: URL,
-        to menu: NSMenu
-    ) {
-        let item = NSMenuItem(title: title, action: #selector(openStatusBarGitCommandFromMenu(_:)), keyEquivalent: "")
-        item.target = self
-        item.representedObject = StatusBarGitCommandMenuPayload(repositoryURL: repositoryURL, command: command)
-        menu.addItem(item)
-    }
-
     @objc private func openStatusBarPathInFinder(_ sender: NSMenuItem) {
         guard let url = sender.representedObject as? URL else { return }
         NSWorkspace.shared.activateFileViewerSelecting([url])
     }
 
-    @objc private func openStatusBarGitCommandFromMenu(_ sender: NSMenuItem) {
-        guard let payload = sender.representedObject as? StatusBarGitCommandMenuPayload else { return }
-        openGitCommandTerminal(command: payload.command, repositoryURL: payload.repositoryURL)
+    @objc private func openStatusBarSwitchBranchDialogFromMenu(_ sender: NSMenuItem) {
+        guard let git = sender.representedObject as? WorkspaceStatusBarGitSummary else { return }
+        showGitSwitchBranchDialog(git: git)
+    }
+
+    @objc private func openStatusBarCommitDialogFromMenu(_ sender: NSMenuItem) {
+        guard let git = sender.representedObject as? WorkspaceStatusBarGitSummary else { return }
+        showGitCommitDialog(git: git)
+    }
+
+    @objc private func openStatusBarPushDialogFromMenu(_ sender: NSMenuItem) {
+        guard let git = sender.representedObject as? WorkspaceStatusBarGitSummary else { return }
+        showGitPushDialog(git: git)
     }
 
     @objc private func openStatusBarChangesFromMenu(_ sender: NSMenuItem) {
@@ -4203,11 +4198,55 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NST
         }
     }
 
-    private func openGitCommandTerminal(command: String, repositoryURL: URL) {
-        var configuration = GhosttySurfaceConfiguration()
-        configuration.workingDirectory = repositoryURL.path
-        configuration.initialInput = command
-        insertNewTerminalEntry(position: .afterActive, inheritedConfiguration: configuration)
+    private func showGitSwitchBranchDialog(git: WorkspaceStatusBarGitSummary) {
+        let model = WorkspaceGitSwitchBranchModel(
+            repositoryURL: git.repositoryURL,
+            currentBranch: git.branch,
+            onClose: { [weak self] in self?.dismissGitActionOverlay() },
+            onComplete: { [weak self] in self?.gitStatusActionDidComplete() }
+        )
+        let hostingView = NSHostingView(rootView: WorkspaceGitSwitchBranchDialog(model: model))
+        overlayHost.onDismiss = { model.cancel() }
+        overlayHost.present(hostingView, width: 520, height: 320)
+        overlayHost.window?.makeFirstResponder(hostingView)
+    }
+
+    private func showGitCommitDialog(git: WorkspaceStatusBarGitSummary) {
+        let model = WorkspaceGitCommitModel(
+            repositoryURL: git.repositoryURL,
+            currentBranch: git.branch,
+            composerConfiguration: LocalAIModelSettings.shared.resolvedConfiguration(),
+            acpClients: ACPClientStore.shared.clients,
+            onClose: { [weak self] in self?.dismissGitActionOverlay() },
+            onComplete: { [weak self] in self?.gitStatusActionDidComplete() }
+        )
+        let hostingView = NSHostingView(rootView: WorkspaceGitCommitDialog(model: model))
+        overlayHost.onDismiss = { model.cancel() }
+        overlayHost.present(hostingView, width: 640, height: 500)
+        overlayHost.window?.makeFirstResponder(hostingView)
+    }
+
+    private func showGitPushDialog(git: WorkspaceStatusBarGitSummary) {
+        let model = WorkspaceGitPushModel(
+            repositoryURL: git.repositoryURL,
+            currentBranch: git.branch,
+            onClose: { [weak self] in self?.dismissGitActionOverlay() },
+            onComplete: { [weak self] in self?.gitStatusActionDidComplete() }
+        )
+        let hostingView = NSHostingView(rootView: WorkspaceGitPushDialog(model: model))
+        overlayHost.onDismiss = { model.cancel() }
+        overlayHost.present(hostingView, width: 520, height: 320)
+        overlayHost.window?.makeFirstResponder(hostingView)
+    }
+
+    private func gitStatusActionDidComplete() {
+        refreshStatusBar()
+        refreshSidebarsForActiveWorkspace()
+    }
+
+    private func dismissGitActionOverlay() {
+        overlayHost.onDismiss = nil
+        overlayHost.dismiss()
     }
 
     private static func shortenedPath(_ path: String) -> String {
@@ -6462,16 +6501,6 @@ private enum WorkspaceGitFileStatus: Sendable {
     }
 }
 
-private final class StatusBarGitCommandMenuPayload: NSObject {
-    let repositoryURL: URL
-    let command: String
-
-    init(repositoryURL: URL, command: String) {
-        self.repositoryURL = repositoryURL
-        self.command = command
-    }
-}
-
 private struct WorkspaceStatusBarGitCommandResult: Sendable {
     let terminationStatus: Int32
     let output: String
@@ -7898,6 +7927,1214 @@ private final class WorkspaceStatusBarTextButton: NSButton {
         cell?.lineBreakMode = .byTruncatingTail
         setContentHuggingPriority(.required, for: .horizontal)
         setContentCompressionResistancePriority(.required, for: .horizontal)
+    }
+}
+
+private enum WorkspaceGitActionError: LocalizedError, Sendable {
+    case git(String)
+    case noChanges
+    case noStagedChanges
+    case noAIProvider
+    case acpTimeout(String)
+    case acpPermission(String)
+
+    var errorDescription: String? {
+        switch self {
+        case .git(let output):
+            let trimmed = output.trimmingCharacters(in: .whitespacesAndNewlines)
+            return trimmed.isEmpty ? "Git did not return a result." : trimmed
+        case .noChanges:
+            return "There are no changes to commit."
+        case .noStagedChanges:
+            return "There are no staged changes to commit."
+        case .noAIProvider:
+            return "Choose a configured Composer AI provider or ACP client first."
+        case .acpTimeout(let name):
+            return "\(name) did not return a commit message in time."
+        case .acpPermission(let name):
+            return "\(name) requested tool permission, so Cormac stopped commit message generation."
+        }
+    }
+}
+
+private struct WorkspaceStatusBarGitChangeSummary: Sendable {
+    let fileCount: Int
+    let insertions: Int
+    let deletions: Int
+    let stagedFileCount: Int
+    let unstagedFileCount: Int
+    let untrackedFileCount: Int
+
+    static let empty = WorkspaceStatusBarGitChangeSummary(
+        fileCount: 0,
+        insertions: 0,
+        deletions: 0,
+        stagedFileCount: 0,
+        unstagedFileCount: 0,
+        untrackedFileCount: 0
+    )
+
+    var hasAnyChanges: Bool {
+        stagedFileCount + unstagedFileCount + untrackedFileCount > 0
+    }
+
+    var hasStagedChanges: Bool {
+        stagedFileCount > 0
+    }
+
+    static func load(repositoryURL: URL, includeUnstaged: Bool) -> WorkspaceStatusBarGitChangeSummary {
+        let status = WorkspaceStatusBarGitCommand.run([
+            "status",
+            "--porcelain=v1",
+            "--untracked-files=normal",
+        ], in: repositoryURL)
+        guard status.succeeded else { return .empty }
+
+        var trackedFileCount = 0
+        var stagedFileCount = 0
+        var unstagedFileCount = 0
+        var untrackedFileCount = 0
+
+        for rawLine in status.output.split(separator: "\n", omittingEmptySubsequences: true) {
+            let line = String(rawLine)
+            if line.hasPrefix("?? ") {
+                untrackedFileCount += 1
+                continue
+            }
+            guard line.count >= 2 else { continue }
+            let xIndex = line.startIndex
+            let yIndex = line.index(after: xIndex)
+            let hasStaged = line[xIndex] != " "
+            let hasUnstaged = line[yIndex] != " "
+            if hasStaged {
+                stagedFileCount += 1
+            }
+            if hasUnstaged {
+                unstagedFileCount += 1
+            }
+            if includeUnstaged || hasStaged {
+                trackedFileCount += 1
+            }
+        }
+
+        var insertions = 0
+        var deletions = 0
+        accumulateNumstat(
+            WorkspaceStatusBarGitCommand.run(["diff", "--cached", "--numstat"], in: repositoryURL).output,
+            insertions: &insertions,
+            deletions: &deletions
+        )
+        if includeUnstaged {
+            accumulateNumstat(
+                WorkspaceStatusBarGitCommand.run(["diff", "--numstat"], in: repositoryURL).output,
+                insertions: &insertions,
+                deletions: &deletions
+            )
+        }
+
+        return WorkspaceStatusBarGitChangeSummary(
+            fileCount: trackedFileCount + (includeUnstaged ? untrackedFileCount : 0),
+            insertions: insertions,
+            deletions: deletions,
+            stagedFileCount: stagedFileCount,
+            unstagedFileCount: unstagedFileCount,
+            untrackedFileCount: untrackedFileCount
+        )
+    }
+
+    private static func accumulateNumstat(_ output: String, insertions: inout Int, deletions: inout Int) {
+        for rawLine in output.split(separator: "\n", omittingEmptySubsequences: true) {
+            let parts = rawLine.split(separator: "\t", maxSplits: 2, omittingEmptySubsequences: false)
+            guard parts.count >= 2 else { continue }
+            insertions += Int(parts[0]) ?? 0
+            deletions += Int(parts[1]) ?? 0
+        }
+    }
+}
+
+private struct WorkspaceStatusBarGitCommitContext: Sendable {
+    let status: String
+    let diff: String
+    let untrackedFiles: String
+
+    static func load(repositoryURL: URL, includeUnstaged: Bool) throws -> WorkspaceStatusBarGitCommitContext {
+        let status = WorkspaceStatusBarGitCommand.run([
+            "status",
+            "--short",
+            "--untracked-files=normal",
+        ], in: repositoryURL)
+        guard status.succeeded else {
+            throw WorkspaceGitActionError.git(status.output)
+        }
+        let trimmedStatus = status.output.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedStatus.isEmpty else {
+            throw WorkspaceGitActionError.noChanges
+        }
+
+        var diffParts: [String] = []
+        let cachedDiff = WorkspaceStatusBarGitCommand.run(["diff", "--cached", "--"], in: repositoryURL)
+        guard cachedDiff.succeeded else {
+            throw WorkspaceGitActionError.git(cachedDiff.output)
+        }
+        if !cachedDiff.output.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            diffParts.append("Staged diff:\n\(cachedDiff.output)")
+        }
+
+        if includeUnstaged {
+            let unstagedDiff = WorkspaceStatusBarGitCommand.run(["diff", "--"], in: repositoryURL)
+            guard unstagedDiff.succeeded else {
+                throw WorkspaceGitActionError.git(unstagedDiff.output)
+            }
+            if !unstagedDiff.output.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                diffParts.append("Unstaged diff:\n\(unstagedDiff.output)")
+            }
+        }
+
+        let untrackedFiles: String
+        if includeUnstaged {
+            let untracked = WorkspaceStatusBarGitCommand.run([
+                "ls-files",
+                "--others",
+                "--exclude-standard",
+            ], in: repositoryURL)
+            untrackedFiles = untracked.succeeded ? untracked.output.trimmingCharacters(in: .whitespacesAndNewlines) : ""
+        } else {
+            untrackedFiles = ""
+        }
+
+        return WorkspaceStatusBarGitCommitContext(
+            status: trimmedStatus,
+            diff: truncate(diffParts.joined(separator: "\n\n"), limit: 24_000),
+            untrackedFiles: truncate(untrackedFiles, limit: 4_000)
+        )
+    }
+
+    private static func truncate(_ text: String, limit: Int) -> String {
+        guard text.count > limit else { return text }
+        let end = text.index(text.startIndex, offsetBy: limit)
+        return String(text[..<end]) + "\n\n[diff truncated]"
+    }
+}
+
+private enum WorkspaceGitCommitAIProvider: Sendable {
+    case composer(AIModelConfiguration)
+    case acp(ACPClientConfiguration)
+}
+
+private struct WorkspaceGitCommitAIOption: Identifiable, Sendable {
+    let id: String
+    let title: String
+    let subtitle: String
+    let provider: WorkspaceGitCommitAIProvider
+}
+
+@MainActor
+private final class WorkspaceGitSwitchBranchModel: ObservableObject {
+    let repositoryURL: URL
+    let currentBranch: String
+    let onClose: () -> Void
+    let onComplete: () -> Void
+
+    @Published var branches: [String] = []
+    @Published var branchName: String
+    @Published var createBranch = false
+    @Published var isLoading = false
+    @Published var isRunning = false
+    @Published var errorMessage: String?
+
+    private var task: Task<Void, Never>?
+
+    init(
+        repositoryURL: URL,
+        currentBranch: String,
+        onClose: @escaping () -> Void,
+        onComplete: @escaping () -> Void
+    ) {
+        self.repositoryURL = repositoryURL
+        self.currentBranch = currentBranch
+        self.branchName = currentBranch == "detached" ? "" : currentBranch
+        self.onClose = onClose
+        self.onComplete = onComplete
+        loadBranches()
+    }
+
+    var canSwitch: Bool {
+        !branchName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !isRunning
+    }
+
+    func close() {
+        cancel()
+        onClose()
+    }
+
+    func cancel() {
+        task?.cancel()
+        task = nil
+    }
+
+    func loadBranches() {
+        task?.cancel()
+        isLoading = true
+        errorMessage = nil
+        let repositoryURL = repositoryURL
+        task = Task { [weak self] in
+            let result = await Task.detached(priority: .utility) {
+                WorkspaceStatusBarGitCommand.run(["branch", "--format=%(refname:short)"], in: repositoryURL)
+            }.value
+            guard !Task.isCancelled else { return }
+            guard let self else { return }
+            self.isLoading = false
+            if result.succeeded {
+                let names = result.output
+                    .split(separator: "\n", omittingEmptySubsequences: true)
+                    .map { String($0).trimmingCharacters(in: .whitespacesAndNewlines) }
+                    .filter { !$0.isEmpty }
+                self.branches = names
+                if self.branchName.isEmpty {
+                    self.branchName = names.first ?? ""
+                }
+            } else {
+                self.errorMessage = result.output
+            }
+        }
+    }
+
+    func switchBranch() {
+        let branch = branchName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !branch.isEmpty else { return }
+        isRunning = true
+        errorMessage = nil
+        let repositoryURL = repositoryURL
+        let args = createBranch ? ["switch", "-c", branch] : ["switch", branch]
+        task = Task { [weak self] in
+            let result = await Task.detached(priority: .userInitiated) {
+                WorkspaceStatusBarGitCommand.run(args, in: repositoryURL)
+            }.value
+            guard !Task.isCancelled else { return }
+            guard let self else { return }
+            self.isRunning = false
+            if result.succeeded {
+                self.onComplete()
+                self.onClose()
+            } else {
+                self.errorMessage = result.output
+            }
+        }
+    }
+}
+
+@MainActor
+private final class WorkspaceGitPushModel: ObservableObject {
+    let repositoryURL: URL
+    let currentBranch: String
+    let onClose: () -> Void
+    let onComplete: () -> Void
+
+    @Published var remotes: [String] = []
+    @Published var selectedRemote = ""
+    @Published var branchName: String
+    @Published var hasUpstream = false
+    @Published var setUpstream = false
+    @Published var isLoading = false
+    @Published var isRunning = false
+    @Published var errorMessage: String?
+    @Published var outputMessage: String?
+
+    private var task: Task<Void, Never>?
+
+    init(
+        repositoryURL: URL,
+        currentBranch: String,
+        onClose: @escaping () -> Void,
+        onComplete: @escaping () -> Void
+    ) {
+        self.repositoryURL = repositoryURL
+        self.currentBranch = currentBranch
+        self.branchName = currentBranch == "detached" ? "" : currentBranch
+        self.onClose = onClose
+        self.onComplete = onComplete
+        loadRemotes()
+    }
+
+    var canPush: Bool {
+        !selectedRemote.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            && !branchName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            && !isRunning
+    }
+
+    func close() {
+        cancel()
+        onClose()
+    }
+
+    func cancel() {
+        task?.cancel()
+        task = nil
+    }
+
+    func loadRemotes() {
+        task?.cancel()
+        isLoading = true
+        errorMessage = nil
+        let repositoryURL = repositoryURL
+        task = Task { [weak self] in
+            let result = await Task.detached(priority: .utility) {
+                let remotes = WorkspaceStatusBarGitCommand.run(["remote"], in: repositoryURL)
+                let upstream = WorkspaceStatusBarGitCommand.run([
+                    "rev-parse",
+                    "--abbrev-ref",
+                    "--symbolic-full-name",
+                    "@{u}",
+                ], in: repositoryURL)
+                return (remotes: remotes, upstream: upstream)
+            }.value
+            guard !Task.isCancelled else { return }
+            guard let self else { return }
+            self.isLoading = false
+            if result.remotes.succeeded {
+                let names = result.remotes.output
+                    .split(separator: "\n", omittingEmptySubsequences: true)
+                    .map { String($0).trimmingCharacters(in: .whitespacesAndNewlines) }
+                    .filter { !$0.isEmpty }
+                self.remotes = names
+                self.selectedRemote = names.first(where: { $0 == "origin" }) ?? names.first ?? ""
+            } else {
+                self.errorMessage = result.remotes.output
+            }
+
+            if result.upstream.succeeded {
+                self.hasUpstream = true
+                self.setUpstream = false
+                let upstream = result.upstream.output.trimmingCharacters(in: .whitespacesAndNewlines)
+                if let separator = upstream.firstIndex(of: "/") {
+                    let remote = String(upstream[..<separator])
+                    let branch = String(upstream[upstream.index(after: separator)...])
+                    if !remote.isEmpty {
+                        self.selectedRemote = remote
+                    }
+                    if !branch.isEmpty {
+                        self.branchName = branch
+                    }
+                }
+            } else {
+                self.hasUpstream = false
+                self.setUpstream = true
+            }
+        }
+    }
+
+    func push() {
+        let remote = selectedRemote.trimmingCharacters(in: .whitespacesAndNewlines)
+        let branch = branchName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !remote.isEmpty, !branch.isEmpty else { return }
+        isRunning = true
+        errorMessage = nil
+        outputMessage = nil
+        let repositoryURL = repositoryURL
+        let args = setUpstream || !hasUpstream ? ["push", "-u", remote, branch] : ["push"]
+        task = Task { [weak self] in
+            let result = await Task.detached(priority: .userInitiated) {
+                WorkspaceStatusBarGitCommand.run(args, in: repositoryURL)
+            }.value
+            guard !Task.isCancelled else { return }
+            guard let self else { return }
+            self.isRunning = false
+            if result.succeeded {
+                let output = result.output.trimmingCharacters(in: .whitespacesAndNewlines)
+                self.outputMessage = output.isEmpty ? "Pushed successfully." : output
+                self.onComplete()
+            } else {
+                self.errorMessage = result.output
+            }
+        }
+    }
+}
+
+@MainActor
+private final class WorkspaceGitCommitModel: ObservableObject {
+    let repositoryURL: URL
+    let currentBranch: String
+    let onClose: () -> Void
+    let onComplete: () -> Void
+
+    @Published var summary: WorkspaceStatusBarGitChangeSummary = .empty
+    @Published var includeUnstaged = true {
+        didSet { loadSummary() }
+    }
+    @Published var commitMessage = ""
+    @Published var customInstructions = ""
+    @Published var aiOptions: [WorkspaceGitCommitAIOption]
+    @Published var selectedAIOptionID: String
+    @Published var isGenerating = false
+    @Published var isCommitting = false
+    @Published var errorMessage: String?
+
+    private var summaryTask: Task<Void, Never>?
+    private var actionTask: Task<Void, Never>?
+
+    init(
+        repositoryURL: URL,
+        currentBranch: String,
+        composerConfiguration: AIModelConfiguration?,
+        acpClients: [ACPClientConfiguration],
+        onClose: @escaping () -> Void,
+        onComplete: @escaping () -> Void
+    ) {
+        self.repositoryURL = repositoryURL
+        self.currentBranch = currentBranch
+        self.onClose = onClose
+        self.onComplete = onComplete
+
+        var options: [WorkspaceGitCommitAIOption] = []
+        if let composerConfiguration {
+            options.append(
+                WorkspaceGitCommitAIOption(
+                    id: "composer",
+                    title: "Composer AI",
+                    subtitle: Self.composerSubtitle(for: composerConfiguration),
+                    provider: .composer(composerConfiguration)
+                )
+            )
+        }
+        options.append(contentsOf: acpClients.map { client in
+            WorkspaceGitCommitAIOption(
+                id: "acp-\(client.id.uuidString)",
+                title: client.name,
+                subtitle: "ACP AI",
+                provider: .acp(client)
+            )
+        })
+        self.aiOptions = options
+        self.selectedAIOptionID = options.first?.id ?? ""
+        loadSummary()
+    }
+
+    var selectedAIOption: WorkspaceGitCommitAIOption? {
+        aiOptions.first { $0.id == selectedAIOptionID }
+    }
+
+    var canGenerate: Bool {
+        selectedAIOption != nil && !isGenerating && !isCommitting && summary.hasAnyChanges
+    }
+
+    var canCommit: Bool {
+        !isGenerating && !isCommitting && summary.hasAnyChanges
+    }
+
+    func close() {
+        cancel()
+        onClose()
+    }
+
+    func cancel() {
+        summaryTask?.cancel()
+        summaryTask = nil
+        actionTask?.cancel()
+        actionTask = nil
+    }
+
+    func loadSummary() {
+        let repositoryURL = repositoryURL
+        let includeUnstaged = includeUnstaged
+        summaryTask?.cancel()
+        summaryTask = Task { [weak self] in
+            let summary = await Task.detached(priority: .utility) {
+                WorkspaceStatusBarGitChangeSummary.load(
+                    repositoryURL: repositoryURL,
+                    includeUnstaged: includeUnstaged
+                )
+            }.value
+            guard !Task.isCancelled else { return }
+            self?.summary = summary
+        }
+    }
+
+    func generateMessage() {
+        guard canGenerate else { return }
+        actionTask?.cancel()
+        actionTask = Task { [weak self] in
+            guard let self else { return }
+            self.isGenerating = true
+            self.errorMessage = nil
+            defer { self.isGenerating = false }
+            do {
+                self.commitMessage = try await self.generateMessageText()
+            } catch {
+                self.errorMessage = error.localizedDescription
+            }
+        }
+    }
+
+    func commit() {
+        guard canCommit else { return }
+        actionTask?.cancel()
+        actionTask = Task { [weak self] in
+            guard let self else { return }
+            self.errorMessage = nil
+            self.isCommitting = true
+            defer { self.isCommitting = false }
+            do {
+                var message = self.commitMessage.trimmingCharacters(in: .whitespacesAndNewlines)
+                if message.isEmpty {
+                    self.isGenerating = true
+                    message = try await self.generateMessageText()
+                    self.commitMessage = message
+                    self.isGenerating = false
+                }
+                try await Self.runCommit(
+                    repositoryURL: self.repositoryURL,
+                    message: message,
+                    includeUnstaged: self.includeUnstaged
+                )
+                self.onComplete()
+                self.onClose()
+            } catch {
+                self.isGenerating = false
+                self.errorMessage = error.localizedDescription
+            }
+        }
+    }
+
+    private func generateMessageText() async throws -> String {
+        guard let selectedAIOption else {
+            throw WorkspaceGitActionError.noAIProvider
+        }
+        let repositoryURL = repositoryURL
+        let currentBranch = currentBranch
+        let includeUnstaged = includeUnstaged
+        let instructions = customInstructions
+        let context = try await Task.detached(priority: .userInitiated) {
+            try WorkspaceStatusBarGitCommitContext.load(
+                repositoryURL: repositoryURL,
+                includeUnstaged: includeUnstaged
+            )
+        }.value
+        let prompt = Self.commitPrompt(
+            repositoryURL: repositoryURL,
+            branch: currentBranch,
+            includeUnstaged: includeUnstaged,
+            instructions: instructions,
+            context: context
+        )
+        let rawMessage: String
+        switch selectedAIOption.provider {
+        case .composer(let configuration):
+            rawMessage = try await TerminalCommandSuggester.shared.generateText(
+                prompt: prompt,
+                systemPrompt: Self.commitSystemPrompt,
+                workingDirectory: repositoryURL,
+                configuration: configuration,
+                maxTokens: 220,
+                temperature: 0.2
+            )
+        case .acp(let client):
+            rawMessage = try await Self.generateCommitMessageWithACP(
+                client: client,
+                repositoryURL: repositoryURL,
+                prompt: "\(Self.commitSystemPrompt)\n\n\(prompt)"
+            )
+        }
+        return Self.cleanCommitMessage(rawMessage)
+    }
+
+    private static func runCommit(repositoryURL: URL, message: String, includeUnstaged: Bool) async throws {
+        try await Task.detached(priority: .userInitiated) {
+            let summary = WorkspaceStatusBarGitChangeSummary.load(
+                repositoryURL: repositoryURL,
+                includeUnstaged: true
+            )
+            guard summary.hasAnyChanges else {
+                throw WorkspaceGitActionError.noChanges
+            }
+            if includeUnstaged {
+                let add = WorkspaceStatusBarGitCommand.run(["add", "-A"], in: repositoryURL)
+                guard add.succeeded else {
+                    throw WorkspaceGitActionError.git(add.output)
+                }
+            } else if !summary.hasStagedChanges {
+                throw WorkspaceGitActionError.noStagedChanges
+            }
+
+            let tempURL = FileManager.default.temporaryDirectory
+                .appendingPathComponent("CormacCommitMessage-\(UUID().uuidString).txt")
+            try message.write(to: tempURL, atomically: true, encoding: .utf8)
+            defer { try? FileManager.default.removeItem(at: tempURL) }
+
+            let commit = WorkspaceStatusBarGitCommand.run(["commit", "-F", tempURL.path], in: repositoryURL)
+            guard commit.succeeded else {
+                throw WorkspaceGitActionError.git(commit.output)
+            }
+        }.value
+    }
+
+    private static func generateCommitMessageWithACP(
+        client: ACPClientConfiguration,
+        repositoryURL: URL,
+        prompt: String
+    ) async throws -> String {
+        let collector = WorkspaceACPCommitMessageCollector(clientName: client.name)
+        let session = ACPAgentSessionController(
+            configuration: ACPAgentEntryConfiguration(client: client),
+            workingDirectory: repositoryURL.path,
+            eventSink: { event in
+                Task {
+                    await collector.record(event)
+                }
+            }
+        )
+
+        do {
+            await session.start()
+            let sendTask = Task {
+                await session.send(prompt)
+            }
+            let deadline = Date().addingTimeInterval(120)
+            var lastText = ""
+            var stableSince = Date()
+
+            while Date() < deadline {
+                try Task.checkCancellation()
+                if let error = await collector.error {
+                    throw error
+                }
+                let text = await collector.text
+                let sawBusy = await collector.sawBusy
+                let isBusy = await collector.isBusy
+                let canFinish = sawBusy && !isBusy
+                if canFinish && !text.isEmpty {
+                    if text == lastText {
+                        if Date().timeIntervalSince(stableSince) > 0.8 {
+                            await sendTask.value
+                            await session.close()
+                            return text
+                        }
+                    } else {
+                        lastText = text
+                        stableSince = Date()
+                    }
+                }
+                try await Task.sleep(nanoseconds: 200_000_000)
+            }
+
+            await session.close()
+            throw WorkspaceGitActionError.acpTimeout(client.name)
+        } catch {
+            await session.close()
+            throw error
+        }
+    }
+
+    private static let commitSystemPrompt = """
+    You write high-quality git commit messages. Return only the commit message. Use an imperative subject line of at most 72 characters. Add a short body only when it adds useful context. Do not include Markdown, quotes, or labels.
+    """
+
+    private static func commitPrompt(
+        repositoryURL: URL,
+        branch: String,
+        includeUnstaged: Bool,
+        instructions: String,
+        context: WorkspaceStatusBarGitCommitContext
+    ) -> String {
+        let trimmedInstructions = instructions.trimmingCharacters(in: .whitespacesAndNewlines)
+        return """
+        Repository: \(repositoryURL.path)
+        Branch: \(branch)
+        Include unstaged changes: \(includeUnstaged ? "yes" : "no")
+
+        Git status:
+        \(context.status)
+
+        Untracked files:
+        \(context.untrackedFiles.isEmpty ? "None" : context.untrackedFiles)
+
+        Custom instructions:
+        \(trimmedInstructions.isEmpty ? "None" : trimmedInstructions)
+
+        Diff:
+        \(context.diff.isEmpty ? "No textual diff available." : context.diff)
+        """
+    }
+
+    private static func cleanCommitMessage(_ message: String) -> String {
+        var lines = message
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .components(separatedBy: .newlines)
+        while let first = lines.first?.trimmingCharacters(in: .whitespacesAndNewlines),
+              first.hasPrefix("```") || first.lowercased().hasPrefix("commit message:") {
+            lines.removeFirst()
+        }
+        while let last = lines.last?.trimmingCharacters(in: .whitespacesAndNewlines),
+              last.hasPrefix("```") {
+            lines.removeLast()
+        }
+        return lines
+            .joined(separator: "\n")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .trimmingCharacters(in: CharacterSet(charactersIn: "\""))
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private static func composerSubtitle(for configuration: AIModelConfiguration) -> String {
+        switch configuration {
+        case .local:
+            return "Local model"
+        case .appleFoundation:
+            return "Apple Foundation Models"
+        case .openAICompatible:
+            return "OpenAI-compatible"
+        case .agent(let agent):
+            return agent.client.displayName
+        }
+    }
+}
+
+private actor WorkspaceACPCommitMessageCollector {
+    let clientName: String
+    private(set) var text = ""
+    private(set) var error: WorkspaceGitActionError?
+    private(set) var isBusy = false
+    private(set) var sawBusy = false
+
+    init(clientName: String) {
+        self.clientName = clientName
+    }
+
+    func record(_ event: ACPAgentEvent) {
+        switch event {
+        case .agentText(let chunk):
+            text += chunk
+        case .busy(let busy):
+            isBusy = busy
+            if busy {
+                sawBusy = true
+            }
+        case .permissionRequest:
+            error = WorkspaceGitActionError.acpPermission(clientName)
+        case .error(let message):
+            if !message.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                error = WorkspaceGitActionError.git(message)
+            }
+        default:
+            break
+        }
+    }
+}
+
+private struct WorkspaceGitSwitchBranchDialog: View {
+    @StateObject var model: WorkspaceGitSwitchBranchModel
+
+    init(model: WorkspaceGitSwitchBranchModel) {
+        _model = StateObject(wrappedValue: model)
+    }
+
+    var body: some View {
+        WorkspaceGitActionCard(title: "Switch branch", symbolName: "arrow.left.arrow.right", onClose: model.close) {
+            VStack(alignment: .leading, spacing: CormacDesign.Spacing.xlarge) {
+                WorkspaceGitKeyValueRow(title: "Current") {
+                    Text(model.currentBranch)
+                        .font(.cormac(.captionMedium))
+                        .foregroundStyle(Color(nsColor: CormacDesign.Color.composerPrimaryText))
+                }
+
+                VStack(alignment: .leading, spacing: CormacDesign.Spacing.small) {
+                    Text("Branch")
+                        .font(.cormac(.captionMedium))
+                        .foregroundStyle(Color(nsColor: CormacDesign.Color.composerPrimaryText))
+                    HStack(spacing: CormacDesign.Spacing.medium) {
+                        Picker("", selection: $model.branchName) {
+                            ForEach(model.branches, id: \.self) { branch in
+                                Text(branch).tag(branch)
+                            }
+                        }
+                        .labelsHidden()
+                        .controlSize(.small)
+                        .frame(width: 190)
+                        .disabled(model.branches.isEmpty || model.createBranch)
+
+                        TextField("Branch name", text: $model.branchName)
+                            .textFieldStyle(.roundedBorder)
+                            .controlSize(.small)
+                    }
+                }
+
+                Toggle("Create new branch", isOn: $model.createBranch)
+                    .toggleStyle(.switch)
+                    .controlSize(.small)
+                    .font(.cormac(.caption))
+                    .foregroundStyle(Color(nsColor: CormacDesign.Color.composerPrimaryText))
+
+                WorkspaceGitStatusLine(error: model.errorMessage, output: nil)
+
+                Spacer()
+
+                HStack {
+                    Spacer()
+                    Button("Cancel", action: model.close)
+                        .buttonStyle(WorkspaceGitButtonStyle(primary: false))
+                    Button {
+                        model.switchBranch()
+                    } label: {
+                        WorkspaceGitProgressButtonLabel(title: "Switch", isRunning: model.isRunning)
+                    }
+                    .keyboardShortcut(.defaultAction)
+                    .buttonStyle(WorkspaceGitButtonStyle(primary: true))
+                    .disabled(!model.canSwitch)
+                }
+            }
+        }
+    }
+}
+
+private struct WorkspaceGitPushDialog: View {
+    @StateObject var model: WorkspaceGitPushModel
+
+    init(model: WorkspaceGitPushModel) {
+        _model = StateObject(wrappedValue: model)
+    }
+
+    var body: some View {
+        WorkspaceGitActionCard(title: "Push branch", symbolName: "arrow.up.circle", onClose: model.close) {
+            VStack(alignment: .leading, spacing: CormacDesign.Spacing.xlarge) {
+                WorkspaceGitKeyValueRow(title: "Branch") {
+                    TextField("Branch", text: $model.branchName)
+                        .textFieldStyle(.roundedBorder)
+                        .controlSize(.small)
+                        .frame(width: 230)
+                }
+
+                WorkspaceGitKeyValueRow(title: "Remote") {
+                    if model.remotes.isEmpty {
+                        TextField("Remote", text: $model.selectedRemote)
+                            .textFieldStyle(.roundedBorder)
+                            .controlSize(.small)
+                            .frame(width: 230)
+                    } else {
+                        Picker("", selection: $model.selectedRemote) {
+                            ForEach(model.remotes, id: \.self) { remote in
+                                Text(remote).tag(remote)
+                            }
+                        }
+                        .labelsHidden()
+                        .controlSize(.small)
+                        .frame(width: 230)
+                    }
+                }
+
+                Toggle("Set upstream", isOn: $model.setUpstream)
+                    .toggleStyle(.switch)
+                    .controlSize(.small)
+                    .font(.cormac(.caption))
+                    .foregroundStyle(Color(nsColor: CormacDesign.Color.composerPrimaryText))
+
+                WorkspaceGitStatusLine(error: model.errorMessage, output: model.outputMessage)
+
+                Spacer()
+
+                HStack {
+                    Spacer()
+                    Button("Close", action: model.close)
+                        .buttonStyle(WorkspaceGitButtonStyle(primary: false))
+                    Button {
+                        model.push()
+                    } label: {
+                        WorkspaceGitProgressButtonLabel(title: "Push", isRunning: model.isRunning)
+                    }
+                    .keyboardShortcut(.defaultAction)
+                    .buttonStyle(WorkspaceGitButtonStyle(primary: true))
+                    .disabled(!model.canPush)
+                }
+            }
+        }
+    }
+}
+
+private struct WorkspaceGitCommitDialog: View {
+    @StateObject var model: WorkspaceGitCommitModel
+
+    init(model: WorkspaceGitCommitModel) {
+        _model = StateObject(wrappedValue: model)
+    }
+
+    var body: some View {
+        WorkspaceGitActionCard(title: "Commit your changes", symbolName: "checkmark.circle", onClose: model.close) {
+            VStack(alignment: .leading, spacing: CormacDesign.Spacing.xlarge) {
+                WorkspaceGitKeyValueRow(title: "Branch") {
+                    HStack(spacing: 8) {
+                        Image(systemName: "arrow.triangle.branch")
+                        Text(model.currentBranch)
+                    }
+                    .font(.cormac(.captionMedium))
+                    .foregroundStyle(Color(nsColor: CormacDesign.Color.composerPrimaryText))
+                }
+
+                WorkspaceGitKeyValueRow(title: "Changes") {
+                    HStack(spacing: CormacDesign.Spacing.medium) {
+                        Text("\(model.summary.fileCount) \(model.summary.fileCount == 1 ? "file" : "files")")
+                            .foregroundStyle(Color(nsColor: CormacDesign.Color.composerSecondaryText))
+                        Text("+\(model.summary.insertions)")
+                            .foregroundStyle(.green)
+                        Text("-\(model.summary.deletions)")
+                            .foregroundStyle(.red)
+                    }
+                    .font(.cormac(.monospaceCaptionSemibold))
+                }
+
+                Toggle("Include unstaged", isOn: $model.includeUnstaged)
+                    .toggleStyle(.switch)
+                    .controlSize(.small)
+                    .font(.cormac(.caption))
+                    .foregroundStyle(Color(nsColor: CormacDesign.Color.composerPrimaryText))
+
+                WorkspaceGitKeyValueRow(title: "AI") {
+                    if model.aiOptions.isEmpty {
+                        Text("No AI configured")
+                            .font(.cormac(.caption))
+                            .foregroundStyle(Color(nsColor: CormacDesign.Color.composerSecondaryText))
+                    } else {
+                        Picker("", selection: $model.selectedAIOptionID) {
+                            ForEach(model.aiOptions) { option in
+                                Text(option.title).tag(option.id)
+                            }
+                        }
+                        .labelsHidden()
+                        .controlSize(.small)
+                        .frame(width: 230)
+                    }
+                }
+
+                HStack(alignment: .firstTextBaseline) {
+                    Text("Commit message")
+                        .font(.cormac(.captionMedium))
+                        .foregroundStyle(Color(nsColor: CormacDesign.Color.composerPrimaryText))
+                    Spacer()
+                    TextField("Custom instructions", text: $model.customInstructions)
+                        .textFieldStyle(.roundedBorder)
+                        .controlSize(.small)
+                        .frame(width: 230)
+                }
+
+                ZStack(alignment: .topLeading) {
+                    TextEditor(text: $model.commitMessage)
+                        .font(.cormac(.body))
+                        .foregroundStyle(Color(nsColor: CormacDesign.Color.composerPrimaryText))
+                        .frame(height: 80)
+                        .padding(CormacDesign.Padding.small)
+                    if model.commitMessage.isEmpty {
+                        Text("Leave blank to autogenerate a commit message")
+                            .foregroundStyle(Color(nsColor: CormacDesign.Color.composerSecondaryText))
+                            .font(.cormac(.body))
+                            .padding(.horizontal, CormacDesign.Padding.xlarge)
+                            .padding(.vertical, CormacDesign.Padding.xlarge)
+                            .allowsHitTesting(false)
+                    }
+                }
+                .background(Color(nsColor: CormacDesign.Color.composerResponseBackground))
+                .clipShape(RoundedRectangle(cornerRadius: CormacDesign.CornerRadius.control, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: CormacDesign.CornerRadius.control, style: .continuous)
+                        .stroke(Color(nsColor: CormacDesign.Color.composerButtonBorder), lineWidth: 1)
+                )
+
+                WorkspaceGitStatusLine(error: model.errorMessage, output: nil)
+
+                Spacer()
+
+                HStack(spacing: 12) {
+                    Spacer()
+                    Button {
+                        model.generateMessage()
+                    } label: {
+                        WorkspaceGitProgressButtonLabel(title: "Generate", isRunning: model.isGenerating)
+                    }
+                    .buttonStyle(WorkspaceGitButtonStyle(primary: false))
+                    .disabled(!model.canGenerate)
+
+                    Button {
+                        model.commit()
+                    } label: {
+                        WorkspaceGitProgressButtonLabel(title: "Commit", isRunning: model.isCommitting)
+                    }
+                    .keyboardShortcut(.defaultAction)
+                    .buttonStyle(WorkspaceGitButtonStyle(primary: true))
+                    .disabled(!model.canCommit)
+                }
+            }
+        }
+    }
+}
+
+private struct WorkspaceGitActionCard<Content: View>: View {
+    let title: String
+    let symbolName: String
+    let onClose: () -> Void
+    let content: Content
+
+    init(title: String, symbolName: String, onClose: @escaping () -> Void, @ViewBuilder content: () -> Content) {
+        self.title = title
+        self.symbolName = symbolName
+        self.onClose = onClose
+        self.content = content()
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .center, spacing: CormacDesign.Spacing.medium) {
+                Image(systemName: symbolName)
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(Color(nsColor: CormacDesign.Color.composerSecondaryText))
+                    .frame(width: 28, height: 28)
+                    .background(Color(nsColor: CormacDesign.Color.composerButtonBackground))
+                    .clipShape(RoundedRectangle(cornerRadius: CormacDesign.CornerRadius.control, style: .continuous))
+
+                Text(title)
+                    .font(.cormac(.titleSmall))
+                    .foregroundStyle(Color(nsColor: CormacDesign.Color.composerPrimaryText))
+                    .lineLimit(1)
+
+                Spacer(minLength: 0)
+
+                Button(action: onClose) {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundStyle(Color(nsColor: CormacDesign.Color.composerSecondaryText))
+                        .frame(width: 28, height: 28)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help("Close")
+            }
+            .padding(.leading, CormacDesign.Padding.panel)
+            .padding(.trailing, CormacDesign.Padding.medium)
+            .frame(height: 44)
+
+            Rectangle()
+                .fill(Color(nsColor: CormacDesign.Color.composerBorder).opacity(0.55))
+                .frame(height: 1)
+
+            content
+                .padding(CormacDesign.Padding.panel)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(Color(nsColor: CormacDesign.Color.composerBackground))
+        .overlay(
+            RoundedRectangle(cornerRadius: shellCornerRadius, style: .continuous)
+                .stroke(Color(nsColor: CormacDesign.Color.composerBorder), lineWidth: 1)
+        )
+        .clipShape(RoundedRectangle(cornerRadius: shellCornerRadius, style: .continuous))
+        .shadow(color: Color(nsColor: CormacDesign.Color.composerShadow), radius: 18, y: -4)
+    }
+
+    private var shellCornerRadius: CGFloat {
+        min(CormacDesign.CornerRadius.overlay, 8)
+    }
+}
+
+private struct WorkspaceGitKeyValueRow<Trailing: View>: View {
+    let title: String
+    let trailing: Trailing
+
+    init(title: String, @ViewBuilder trailing: () -> Trailing) {
+        self.title = title
+        self.trailing = trailing()
+    }
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline) {
+            Text(title)
+                .font(.cormac(.captionMedium))
+                .foregroundStyle(Color(nsColor: CormacDesign.Color.composerPrimaryText))
+            Spacer()
+            trailing
+        }
+    }
+}
+
+private struct WorkspaceGitStatusLine: View {
+    let error: String?
+    let output: String?
+
+    var body: some View {
+        Group {
+            if let error, !error.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                Text(error)
+                    .foregroundStyle(.red)
+                    .lineLimit(3)
+            } else if let output, !output.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                Text(output)
+                    .foregroundStyle(Color(nsColor: CormacDesign.Color.composerSecondaryText))
+                    .lineLimit(3)
+            } else {
+                Text(" ")
+                    .foregroundStyle(.clear)
+            }
+        }
+        .font(.cormac(.caption))
+        .frame(minHeight: 30, alignment: .topLeading)
+    }
+}
+
+private struct WorkspaceGitProgressButtonLabel: View {
+    let title: String
+    let isRunning: Bool
+
+    var body: some View {
+        HStack(spacing: CormacDesign.Spacing.small) {
+            if isRunning {
+                ProgressView()
+                    .controlSize(.small)
+                    .scaleEffect(0.75)
+            }
+            Text(title)
+                .frame(minWidth: 58)
+        }
+    }
+}
+
+private struct WorkspaceGitButtonStyle: ButtonStyle {
+    let primary: Bool
+    @Environment(\.isEnabled) private var isEnabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.cormac(.captionMedium))
+            .foregroundStyle(foregroundColor)
+            .padding(.horizontal, CormacDesign.Padding.xlarge)
+            .frame(height: 26)
+            .background(
+                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    .fill(backgroundColor)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    .stroke(borderColor, lineWidth: 1)
+            )
+            .opacity(isEnabled ? (configuration.isPressed ? 0.82 : 1.0) : 0.45)
+            .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+    }
+
+    private var backgroundColor: Color {
+        Color(nsColor: primary
+              ? CormacDesign.Color.composerPrimaryButtonBackground
+              : CormacDesign.Color.composerButtonBackground)
+    }
+
+    private var foregroundColor: Color {
+        Color(nsColor: primary
+              ? CormacDesign.Color.composerPrimaryButtonForeground
+              : CormacDesign.Color.composerButtonForeground)
+    }
+
+    private var borderColor: Color {
+        Color(nsColor: primary
+              ? CormacDesign.Color.composerPrimaryButtonBorder
+              : CormacDesign.Color.composerButtonBorder)
+    }
+}
+
+private extension Font {
+    static func cormac(_ style: CormacLabelStyle) -> Font {
+        Font(style.font)
     }
 }
 
