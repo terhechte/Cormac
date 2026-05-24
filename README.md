@@ -134,6 +134,16 @@ Running the bundled app gives Ghostty access to its `terminfo` database and shel
 - `MLX Metal kernels not found`: let Xcode resolve packages once, or run `swift build` before calling `Scripts/build-mlx-metallib.sh` directly.
 - Linker errors from `RighterKitFFI.xcframework` archives: run `git lfs pull` and verify the `.a` files are real archives, not Git LFS pointer files.
 
+## GitHub Release Build
+
+`Scripts/release-github.sh` archives the Xcode app, extracts `Cormac.app`, signs it with a Developer ID Application identity, notarizes and staples it, zips the final app, and uploads the zip to a GitHub release with `gh`.
+
+```bash
+NOTARY_PROFILE=cormac-notary Scripts/release-github.sh v0.1.0 --draft
+```
+
+The script auto-selects the first valid `Developer ID Application` identity in the Keychain unless `SIGNING_IDENTITY` is set, then infers `DEVELOPMENT_TEAM` from that identity for the Xcode archive step. `NOTARY_PROFILE` must name a `notarytool` keychain profile unless `--skip-notarize` is used. Use `--skip-upload` to stop after creating `Build/Release/Cormac-<tag>.zip`.
+
 ## Agent Integration
 
 Cormac supports two different ways to work with AI coding agents.

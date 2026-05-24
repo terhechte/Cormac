@@ -1,0 +1,130 @@
+{
+  "activeWorkspaceID": "11111111-1111-4111-8111-111111111111",
+  "version": 1,
+  "workspaces": [
+    {
+      "accentColor": {
+        "alpha": 1,
+        "blue": 0.52,
+        "green": 0.7,
+        "red": 0.16
+      },
+      "activeEntryID": "22222222-2222-4222-8222-222222222222",
+      "activePaneID": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+      "entries": [
+        {
+          "id": "22222222-2222-4222-8222-222222222222",
+          "kind": {
+            "terminal": {}
+          },
+          "splitTree": {
+            "leaf": {
+              "_0": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+            }
+          },
+          "title": "Release Console",
+          "width": 540
+        },
+        {
+          "id": "33333333-3333-4333-8333-333333333333",
+          "kind": {
+            "codingAgent": {
+              "_0": {
+                "client": {
+                  "arguments": [
+                    "-lc",
+                    "ls -la >/dev/null; sleep 30"
+                  ],
+                  "environment": {},
+                  "executablePath": "/bin/zsh",
+                  "id": "77777777-7777-4777-8777-777777777777",
+                  "name": "Codex"
+                }
+              }
+            }
+          },
+          "splitTree": {
+            "leaf": {
+              "_0": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
+            }
+          },
+          "title": "Codex",
+          "width": 620
+        },
+        {
+          "id": "44444444-4444-4444-8444-444444444444",
+          "kind": {
+            "fileList": {
+              "_0": "file:///Users/terhechte/Developer/Swift/Cormac/Sources/Cormac/"
+            }
+          },
+          "splitTree": {
+            "leaf": {
+              "_0": "cccccccc-cccc-4ccc-8ccc-cccccccccccc"
+            }
+          },
+          "title": "Sources",
+          "width": 420
+        },
+        {
+          "id": "55555555-5555-4555-8555-555555555555",
+          "kind": {
+            "editor": {
+              "_0": "file:///Users/terhechte/Developer/Swift/Cormac/AGENT.md"
+            }
+          },
+          "splitTree": {
+            "leaf": {
+              "_0": "dddddddd-dddd-4ddd-8ddd-dddddddddddd"
+            }
+          },
+          "title": "AGENT.md",
+          "width": 560
+        }
+      ],
+      "id": "11111111-1111-4111-8111-111111111111",
+      "paneHistories": [],
+      "quickTerminal": {
+        "height": 220,
+        "isOpen": false
+      },
+      "recentDocumentURLs": [],
+      "rootFolder": "file:///Users/terhechte/Developer/Swift/Cormac/",
+      "title": "Launch Review"
+    },
+    {
+      "accentColor": {
+        "alpha": 1,
+        "blue": 0.94,
+        "green": 0.54,
+        "red": 0.18
+      },
+      "activeEntryID": "66666666-6666-4666-8666-666666666666",
+      "activePaneID": "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee",
+      "entries": [
+        {
+          "id": "66666666-6666-4666-8666-666666666666",
+          "kind": {
+            "terminal": {}
+          },
+          "splitTree": {
+            "leaf": {
+              "_0": "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee"
+            }
+          },
+          "title": "Indexing",
+          "width": 640
+        }
+      ],
+      "id": "99999999-9999-4999-8999-999999999999",
+      "paneHistories": [],
+      "quickTerminal": {
+        "height": 180,
+        "isOpen": false
+      },
+      "recentDocumentURLs": [],
+      "rootFolder": "file:///Users/terhechte/Developer/Swift/Cormac/",
+      "title": "Docs"
+    }
+  ]
+}
