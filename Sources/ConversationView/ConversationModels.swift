@@ -425,6 +425,7 @@ public struct ConversationViewState: Hashable, Sendable {
     public var composerText: String
     public var composerFocusRequestID: UUID?
     public var composerPlaceholder: String
+    public var isComposerVimEnabled: Bool
     public var attachments: [ConversationAttachment]
     public var mentionSuggestions: [ConversationPathMentionSuggestion]
     public var isMentionAutocompleteActive: Bool
@@ -459,6 +460,7 @@ public struct ConversationViewState: Hashable, Sendable {
         composerText: String = "",
         composerFocusRequestID: UUID? = nil,
         composerPlaceholder: String = "Message your agent…",
+        isComposerVimEnabled: Bool = false,
         attachments: [ConversationAttachment] = [],
         mentionSuggestions: [ConversationPathMentionSuggestion] = [],
         isMentionAutocompleteActive: Bool = false,
@@ -492,6 +494,7 @@ public struct ConversationViewState: Hashable, Sendable {
         self.composerText = composerText
         self.composerFocusRequestID = composerFocusRequestID
         self.composerPlaceholder = composerPlaceholder
+        self.isComposerVimEnabled = isComposerVimEnabled
         self.attachments = attachments
         self.mentionSuggestions = mentionSuggestions
         self.isMentionAutocompleteActive = isMentionAutocompleteActive

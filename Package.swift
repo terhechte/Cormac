@@ -117,6 +117,7 @@ let package = Package(
             dependencies: [
                 "CormacDesignSystem",
                 .product(name: "MarkdownUI", package: "swift-markdown-ui"),
+                .product(name: "VikerKit", package: "VikerKit"),
             ]
         ),
         .target(

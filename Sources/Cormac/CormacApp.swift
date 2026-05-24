@@ -597,15 +597,24 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate
                 menu.addItem(.separator())
             }
 
-            let binding = cardMenuShortcutBinding(for: action.action)
-            let item = NSMenuItem(
-                title: action.action.title,
-                action: #selector(handleCardMenuItem(_:)),
-                keyEquivalent: binding?.keyEquivalent ?? ""
-            )
-            item.target = self
-            item.keyEquivalentModifierMask = binding?.modifiers ?? []
-            item.representedObject = action
+            let item: NSMenuItem
+            if action.action == .terminalCommandComposer {
+                item = shortcutManager.menuItem(
+                    for: .composeTerminalCommand,
+                    target: self,
+                    action: #selector(handleShortcutMenuItem(_:))
+                )
+            } else {
+                let binding = cardMenuShortcutBinding(for: action.action)
+                item = NSMenuItem(
+                    title: action.action.title,
+                    action: #selector(handleCardMenuItem(_:)),
+                    keyEquivalent: binding?.keyEquivalent ?? ""
+                )
+                item.target = self
+                item.keyEquivalentModifierMask = binding?.modifiers ?? []
+                item.representedObject = action
+            }
             item.isEnabled = action.isEnabled
             menu.addItem(item)
             lastGroup = action.group
@@ -748,6 +757,8 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate
             return index < count
         }
         switch command {
+        case .composeTerminalCommand:
+            return activeController()?.canPerformCardMenuAction(.terminalCommandComposer) == true
         case .zoomImageIn, .zoomImageOut, .zoomImageReset:
             return activeController()?.activePaneContent() is ImageContent
         default:

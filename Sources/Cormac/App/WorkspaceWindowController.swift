@@ -53,7 +53,7 @@ enum CardMenuAction: String, CaseIterable {
         switch self {
         case .copy: return "Copy"
         case .paste: return "Paste"
-        case .terminalCommandComposer: return "Command Composer..."
+        case .terminalCommandComposer: return "Command Composer…"
         case .markScrollbackPosition: return "Mark Scrollback Position"
         case .previousScrollbackBookmark: return "Previous Scrollback Bookmark"
         case .nextScrollbackBookmark: return "Next Scrollback Bookmark"
@@ -304,6 +304,7 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NST
                 return
             }
             MainActor.assumeIsolated {
+                self?.applyComposerVimPreferenceToCodingAgents()
                 self?.syncVimTargetForActiveCard()
             }
         }
@@ -3110,6 +3111,17 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NST
             return false
         }
 
+        if let acpContent = activePaneContent() as? ACPAgentContent,
+           acpContent.containsResponder(window?.firstResponder) {
+            activeVimTargetID = nil
+            visibleVimHelpEntryID = nil
+            if vimEngine.mode != .insert {
+                _ = vimEngine.reset(to: .insert)
+            }
+            updateVimModeIndicators()
+            return false
+        }
+
         if workNotesSidebar.containsResponder(window?.firstResponder) {
             activeVimTargetID = nil
             visibleVimHelpEntryID = nil
@@ -4859,7 +4871,11 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NST
                 terminalRole: "coding-agent"
             )
         ) { _, new in new }
-        let content = ACPAgentContent(configuration: configuration, workingDirectory: workingDirectory)
+        let content = ACPAgentContent(
+            configuration: configuration,
+            workingDirectory: workingDirectory,
+            isVimBindingsEnabled: AppPreferences.shared.vimBindingsEnabled
+        )
         content.onTitleChange = { [weak self] newTitle in
             self?.handleEntryTitleChange(newTitle, entryID: entryID, in: workspaceID)
         }
@@ -5181,6 +5197,15 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NST
             for entry in workspace.entries {
                 guard let container = containersByWorkspace[workspace.id]?[entry.id] else { continue }
                 configureCodingAgentPicker(for: entry, in: workspace.id, container: container)
+            }
+        }
+    }
+
+    private func applyComposerVimPreferenceToCodingAgents() {
+        let enabled = AppPreferences.shared.vimBindingsEnabled
+        for contents in paneContentsByWorkspace.values {
+            for content in contents.values {
+                (content as? ACPAgentContent)?.setComposerVimBindingsEnabled(enabled)
             }
         }
     }

@@ -2,6 +2,7 @@ import AppKit
 import CormacDesignSystem
 import SwiftUI
 import UniformTypeIdentifiers
+import VikerKit
 
 public struct ConversationView: View {
     @Binding private var state: ConversationViewState
@@ -199,6 +200,7 @@ public struct ConversationView: View {
                     text: $state.composerText,
                     placeholder: state.composerPlaceholder,
                     fontSize: tokens.typography.bodySize + 1,
+                    vimEnabled: state.isComposerVimEnabled,
                     focusRequestID: composerFocusRequestID,
                     onSubmit: actions.submit
                 )
@@ -783,6 +785,7 @@ private struct ConversationComposerTextInput: NSViewRepresentable {
     @Binding var text: String
     let placeholder: String
     let fontSize: CGFloat
+    let vimEnabled: Bool
     let focusRequestID: UUID?
     let onSubmit: () -> Void
 
@@ -798,6 +801,7 @@ private struct ConversationComposerTextInput: NSViewRepresentable {
             text: text,
             placeholder: placeholder,
             font: .systemFont(ofSize: fontSize),
+            vimEnabled: vimEnabled,
             onSubmit: onSubmit
         )
         view.focusIfNeeded(requestID: focusRequestID)
@@ -852,13 +856,15 @@ private final class ConversationComposerTextInputView: NSView, NSTextViewDelegat
         }
     }
 
-    func configure(text: String, placeholder: String, font: NSFont, onSubmit: @escaping () -> Void) {
+    func configure(text: String, placeholder: String, font: NSFont, vimEnabled: Bool, onSubmit: @escaping () -> Void) {
         textView.submit = onSubmit
+        textView.isVimBindingsEnabled = vimEnabled
         textView.font = font
         placeholderLabel.font = font
         placeholderLabel.stringValue = placeholder
         if textView.string != text {
             textView.string = text
+            textView.syncVimEditorTextIfNeeded()
             updatePlaceholderVisibility()
             invalidateIntrinsicContentSize()
         }
@@ -869,11 +875,13 @@ private final class ConversationComposerTextInputView: NSView, NSTextViewDelegat
         lastFocusRequestID = requestID
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
+            self.textView.prepareForFocusedEditing()
             self.window?.makeFirstResponder(self.textView)
         }
     }
 
     func textDidChange(_ notification: Notification) {
+        textView.syncVimEditorTextIfNeeded()
         updatePlaceholderVisibility()
         invalidateIntrinsicContentSize()
         onTextChange?(textView.string)
@@ -922,11 +930,30 @@ private final class ConversationComposerTextInputView: NSView, NSTextViewDelegat
 private final class ConversationComposerTextView: NSTextView {
     var submit: (() -> Void)?
 
+    var isVimBindingsEnabled = false {
+        didSet {
+            guard isVimBindingsEnabled != oldValue else { return }
+            if isVimBindingsEnabled {
+                resetVimEditor(text: string)
+                enterVimInsertModeIfNeeded()
+            } else {
+                vimEditor = nil
+            }
+        }
+    }
+
+    private var vimEditor: VikerEditor?
+    private var isApplyingVimSnapshot = false
+
     override func keyDown(with event: NSEvent) {
         let isReturn = event.keyCode == 36 || event.keyCode == 76
         if isReturn {
             if event.modifierFlags.contains(.shift) {
-                insertNewlineIgnoringFieldEditor(self)
+                if isVimBindingsEnabled {
+                    _ = processVimKey(event)
+                } else {
+                    insertNewlineIgnoringFieldEditor(self)
+                }
                 return
             }
             if event.modifierFlags.intersection([.control, .option]).isEmpty {
@@ -934,7 +961,233 @@ private final class ConversationComposerTextView: NSTextView {
                 return
             }
         }
+
+        if event.modifierFlags.intersection([.command]).contains(.command) {
+            super.keyDown(with: event)
+            return
+        }
+
+        if isVimBindingsEnabled, processVimKey(event) {
+            return
+        }
+
         super.keyDown(with: event)
+    }
+
+    override func paste(_ sender: Any?) {
+        guard isVimBindingsEnabled,
+              let text = NSPasteboard.general.string(forType: .string),
+              !text.isEmpty else {
+            super.paste(sender)
+            return
+        }
+        syncVimEditorFromTextView()
+        do {
+            _ = try vimEditor?.inputText(text: text)
+            applyVimSnapshot()
+        } catch {
+            super.paste(sender)
+        }
+    }
+
+    func syncVimEditorTextIfNeeded() {
+        guard isVimBindingsEnabled, !isApplyingVimSnapshot else { return }
+        syncVimEditorFromTextView()
+    }
+
+    func prepareForFocusedEditing() {
+        guard isVimBindingsEnabled else { return }
+        syncVimEditorFromTextView()
+        enterVimInsertModeIfNeeded()
+    }
+
+    private func processVimKey(_ event: NSEvent) -> Bool {
+        syncVimEditorFromTextView()
+
+        if isVimModeToggle(event) {
+            processVimModeToggle()
+            return true
+        }
+
+        guard let keyEvent = Self.vikerKeyEvent(from: event) else { return false }
+        do {
+            _ = try vimEditor?.processKey(event: keyEvent)
+            applyVimSnapshot()
+        } catch {
+            return false
+        }
+        return true
+    }
+
+    private func syncVimEditorFromTextView() {
+        if vimEditor == nil {
+            resetVimEditor(text: string)
+        }
+        guard let vimEditor else { return }
+        do {
+            if (try? vimEditor.text()) != string {
+                try vimEditor.setText(text: string)
+            }
+            let position = Self.position(in: string, forUTF16Offset: selectedRange().location)
+            _ = try vimEditor.setCursor(row: position.row, column: position.column)
+        } catch {
+            resetVimEditor(text: string)
+        }
+    }
+
+    private func resetVimEditor(text: String) {
+        vimEditor = VikerEditor.fromText(text: text)
+    }
+
+    private func enterVimInsertModeIfNeeded() {
+        guard let vimEditor,
+              let snapshot = try? vimEditor.snapshot(),
+              snapshot.mode != .insert,
+              snapshot.mode != .replace else {
+            return
+        }
+        if snapshot.mode != .normal {
+            let escape = VikerKeyEvent(key: .escape, text: nil, ctrl: false, alt: false)
+            _ = try? vimEditor.processKey(event: escape)
+        }
+        let insert = VikerKeyEvent(key: .character, text: "i", ctrl: false, alt: false)
+        _ = try? vimEditor.processKey(event: insert)
+        applyVimSnapshot()
+    }
+
+    private func processVimModeToggle() {
+        guard let mode = try? vimEditor?.snapshot().mode else { return }
+        switch mode {
+        case .insert, .replace:
+            let escape = VikerKeyEvent(key: .escape, text: nil, ctrl: false, alt: false)
+            _ = try? vimEditor?.processKey(event: escape)
+        case .normal:
+            let insert = VikerKeyEvent(key: .character, text: "i", ctrl: false, alt: false)
+            _ = try? vimEditor?.processKey(event: insert)
+        default:
+            let escape = VikerKeyEvent(key: .escape, text: nil, ctrl: false, alt: false)
+            _ = try? vimEditor?.processKey(event: escape)
+            let insert = VikerKeyEvent(key: .character, text: "i", ctrl: false, alt: false)
+            _ = try? vimEditor?.processKey(event: insert)
+        }
+        applyVimSnapshot()
+    }
+
+    private func applyVimSnapshot() {
+        guard let snapshot = try? vimEditor?.snapshot() else { return }
+        isApplyingVimSnapshot = true
+        if string != snapshot.text {
+            string = snapshot.text
+        }
+        setSelectedRange(Self.selectedRange(in: snapshot.text, snapshot: snapshot))
+        isApplyingVimSnapshot = false
+        didChangeText()
+    }
+
+    private func isVimModeToggle(_ event: NSEvent) -> Bool {
+        let relevantModifiers = event.modifierFlags.intersection([.command, .control, .option, .shift])
+        return relevantModifiers == [.control]
+            && (event.charactersIgnoringModifiers == ";" || event.keyCode == 41)
+    }
+
+    private static func vikerKeyEvent(from event: NSEvent) -> VikerKeyEvent? {
+        let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+        let ctrl = flags.contains(.control)
+        let alt = flags.contains(.option)
+        let shift = flags.contains(.shift)
+
+        let key: VikerKey
+        let text: String?
+
+        switch event.keyCode {
+        case 36, 76:
+            key = .enter
+            text = nil
+        case 48:
+            key = shift ? .backtab : .tab
+            text = nil
+        case 51:
+            key = .backspace
+            text = nil
+        case 53:
+            key = .escape
+            text = nil
+        case 123:
+            key = .left
+            text = nil
+        case 124:
+            key = .right
+            text = nil
+        case 125:
+            key = .down
+            text = nil
+        case 126:
+            key = .up
+            text = nil
+        default:
+            let characters = (ctrl || alt) ? event.charactersIgnoringModifiers : event.characters
+            guard let characters, !characters.isEmpty else { return nil }
+            key = .character
+            text = characters
+        }
+
+        return VikerKeyEvent(key: key, text: text, ctrl: ctrl, alt: alt)
+    }
+
+    private static func position(in text: String, forUTF16Offset offset: Int) -> VikerPosition {
+        var row: UInt64 = 0
+        var column: UInt64 = 0
+        var currentOffset = 0
+
+        for character in text {
+            guard currentOffset < offset else { break }
+            currentOffset += String(character).utf16.count
+            if character == "\n" {
+                row += 1
+                column = 0
+            } else {
+                column += 1
+            }
+        }
+
+        return VikerPosition(row: row, column: column)
+    }
+
+    private static func selectedRange(in text: String, snapshot: VikerSnapshot) -> NSRange {
+        let cursorOffset = utf16Offset(in: text, row: snapshot.cursor.row, column: snapshot.cursor.column)
+        guard let anchor = snapshot.visualAnchor else {
+            return NSRange(location: cursorOffset, length: 0)
+        }
+
+        let anchorOffset = utf16Offset(in: text, row: anchor.row, column: anchor.column)
+        let lower = min(anchorOffset, cursorOffset)
+        let upper = max(anchorOffset, cursorOffset)
+        return NSRange(location: lower, length: upper - lower)
+    }
+
+    private static func utf16Offset(in text: String, row targetRow: UInt64, column targetColumn: UInt64) -> Int {
+        var row: UInt64 = 0
+        var column: UInt64 = 0
+        var offset = 0
+
+        for character in text {
+            if row == targetRow && column >= targetColumn {
+                return offset
+            }
+
+            offset += String(character).utf16.count
+            if character == "\n" {
+                row += 1
+                column = 0
+                if row > targetRow {
+                    return offset
+                }
+            } else {
+                column += 1
+            }
+        }
+
+        return offset
     }
 }
 

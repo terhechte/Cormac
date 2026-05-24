@@ -38,7 +38,11 @@ public final class ACPAgentContent: NSObject, WorkspaceEntryContent {
     private var currentSessionID: String?
     private var pendingAgentResponseText = ""
 
-    public init(configuration: ACPAgentEntryConfiguration, workingDirectory: String) {
+    public init(
+        configuration: ACPAgentEntryConfiguration,
+        workingDirectory: String,
+        isVimBindingsEnabled: Bool = false
+    ) {
         self.configuration = configuration
         self.workingDirectory = workingDirectory
         self.mentionCompleter = ConversationPathMentionCompleter(
@@ -48,6 +52,7 @@ public final class ACPAgentContent: NSObject, WorkspaceEntryContent {
             state: ConversationViewState(
                 surface: .loading,
                 composerPlaceholder: "Message \(configuration.client.name)...",
+                isComposerVimEnabled: isVimBindingsEnabled,
                 selectedModelID: "",
                 selectedModelDisplayName: "",
                 featuredModelIDs: [],
@@ -98,6 +103,14 @@ public final class ACPAgentContent: NSObject, WorkspaceEntryContent {
     public func makeFirstResponder() {
         rootView.window?.makeFirstResponder(rootView)
         store.state.composerFocusRequestID = UUID()
+    }
+
+    public func setComposerVimBindingsEnabled(_ enabled: Bool) {
+        store.state.isComposerVimEnabled = enabled
+    }
+
+    public func containsResponder(_ responder: NSResponder?) -> Bool {
+        rootView.containsResponder(responder)
     }
 
     public func willClose() {
@@ -814,6 +827,15 @@ public final class ACPAgentRootView: NSView {
     var onActivate: (() -> Void)?
 
     public override var acceptsFirstResponder: Bool { true }
+
+    public func containsResponder(_ responder: NSResponder?) -> Bool {
+        var view = responder as? NSView
+        while let current = view {
+            if current === self { return true }
+            view = current.superview
+        }
+        return false
+    }
 
     public override func becomeFirstResponder() -> Bool {
         onActivate?()
