@@ -7583,6 +7583,9 @@ private struct ACPClientMatcher {
 @MainActor
 private final class WorkspaceNotesSidebarView: NSView {
     private let backgroundView = CormacSidebarBackgroundView()
+    private let headerView = NSView()
+    private let titleLabel = NSTextField.cormacLabel("Notes", style: .captionMedium, color: CormacDesign.Color.sidebarSecondaryText)
+    private let menuButton = NSButton()
     private let contentContainer = NSView()
     private let placeholderLabel = NSTextField.cormacLabel("", style: .caption, color: CormacDesign.Color.sidebarSecondaryText)
 
@@ -7602,6 +7605,7 @@ private final class WorkspaceNotesSidebarView: NSView {
         guard let rootURL = workspace?.rootFolder?.standardizedFileURL else {
             closeEditor()
             representedNotesURL = nil
+            updateMenuButton()
             showPlaceholder("No project folder")
             return
         }
@@ -7617,6 +7621,7 @@ private final class WorkspaceNotesSidebarView: NSView {
 
         do {
             try Self.ensureNotesFile(at: notesURL)
+            updateMenuButton()
             let content = try EditorContent(
                 url: notesURL,
                 showsToolbar: false,
@@ -7626,6 +7631,7 @@ private final class WorkspaceNotesSidebarView: NSView {
             content.setWorkspaceRoot(rootURL)
             installEditor(content)
         } catch {
+            updateMenuButton()
             showPlaceholder("Notes unavailable\n\(error.localizedDescription)")
         }
     }
@@ -7643,6 +7649,8 @@ private final class WorkspaceNotesSidebarView: NSView {
     }
 
     func applyTheme() {
+        titleLabel.applyCormacLabelStyle(.captionMedium, color: CormacDesign.Color.sidebarSecondaryText)
+        menuButton.contentTintColor = CormacDesign.Color.sidebarControlInactive
         placeholderLabel.applyCormacLabelStyle(.caption, color: CormacDesign.Color.sidebarSecondaryText)
         needsDisplay = true
     }
@@ -7661,6 +7669,24 @@ private final class WorkspaceNotesSidebarView: NSView {
 
         addSubview(backgroundView)
 
+        headerView.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(headerView)
+
+        titleLabel.lineBreakMode = .byTruncatingTail
+        titleLabel.translatesAutoresizingMaskIntoConstraints = false
+        headerView.addSubview(titleLabel)
+
+        menuButton.applyCormacIconButtonStyle(
+            symbolName: "ellipsis",
+            accessibilityLabel: "Notes Menu",
+            target: self,
+            action: #selector(showNotesMenu(_:)),
+            style: .sidebarControl
+        )
+        menuButton.constrainToCormacIconButtonSize(.sidebarControl)
+        menuButton.isEnabled = false
+        headerView.addSubview(menuButton)
+
         contentContainer.translatesAutoresizingMaskIntoConstraints = false
         addSubview(contentContainer)
 
@@ -7678,8 +7704,20 @@ private final class WorkspaceNotesSidebarView: NSView {
 
             contentContainer.leadingAnchor.constraint(equalTo: leadingAnchor),
             contentContainer.trailingAnchor.constraint(equalTo: trailingAnchor),
-            contentContainer.topAnchor.constraint(equalTo: topAnchor),
+            contentContainer.topAnchor.constraint(equalTo: headerView.bottomAnchor),
             contentContainer.bottomAnchor.constraint(equalTo: bottomAnchor),
+
+            headerView.leadingAnchor.constraint(equalTo: leadingAnchor),
+            headerView.trailingAnchor.constraint(equalTo: trailingAnchor),
+            headerView.topAnchor.constraint(equalTo: topAnchor),
+            headerView.heightAnchor.constraint(equalToConstant: 30),
+
+            titleLabel.leadingAnchor.constraint(equalTo: headerView.leadingAnchor, constant: 10),
+            titleLabel.trailingAnchor.constraint(lessThanOrEqualTo: menuButton.leadingAnchor, constant: -8),
+            titleLabel.centerYAnchor.constraint(equalTo: headerView.centerYAnchor),
+
+            menuButton.trailingAnchor.constraint(equalTo: headerView.trailingAnchor, constant: -8),
+            menuButton.centerYAnchor.constraint(equalTo: headerView.centerYAnchor),
 
             placeholderLabel.centerXAnchor.constraint(equalTo: contentContainer.centerXAnchor),
             placeholderLabel.centerYAnchor.constraint(equalTo: contentContainer.centerYAnchor),
@@ -7713,6 +7751,34 @@ private final class WorkspaceNotesSidebarView: NSView {
     private func showPlaceholder(_ text: String) {
         placeholderLabel.stringValue = text
         placeholderLabel.isHidden = false
+    }
+
+    @objc private func showNotesMenu(_ sender: NSButton) {
+        let menu = NSMenu(title: "Notes")
+        menu.autoenablesItems = false
+
+        let finderItem = NSMenuItem(title: "Show Notes in Finder", action: #selector(showNotesInFinder(_:)), keyEquivalent: "")
+        finderItem.target = self
+        finderItem.representedObject = representedNotesURL
+        finderItem.isEnabled = notesFileExists
+        menu.addItem(finderItem)
+
+        menu.popUp(positioning: finderItem, at: NSPoint(x: 0, y: sender.bounds.height + 2), in: sender)
+    }
+
+    @objc private func showNotesInFinder(_ sender: NSMenuItem) {
+        guard let url = sender.representedObject as? URL,
+              FileManager.default.fileExists(atPath: url.path) else { return }
+        NSWorkspace.shared.activateFileViewerSelecting([url])
+    }
+
+    private func updateMenuButton() {
+        menuButton.isEnabled = notesFileExists
+    }
+
+    private var notesFileExists: Bool {
+        guard let representedNotesURL else { return false }
+        return FileManager.default.fileExists(atPath: representedNotesURL.path)
     }
 
     private static func notesURL(for rootURL: URL) -> URL {
