@@ -195,9 +195,7 @@ public struct CodexConnector: SessionConnector {
         guard !messages.isEmpty else { return nil }
         reindex(&messages)
 
-        let title = messages.first(where: { $0.role == "user" })
-            .map { titleFrom($0.content) }
-            ?? messages.first.map { titleFrom($0.content) }
+        let title = Self.title(from: messages)
 
         let externalID = Self.resumeID(file: file, parsedSessionID: sessionID, sessionsDir: sessionsDir)
 
@@ -229,6 +227,30 @@ public struct CodexConnector: SessionConnector {
             return (rel as NSString).deletingPathExtension
         }
         return stem
+    }
+
+    private static func title(from messages: [Message]) -> String? {
+        if let userTitle = messages.lazy
+            .filter({ $0.role == "user" })
+            .compactMap({ titleCandidate(from: $0.content) })
+            .first
+        {
+            return userTitle
+        }
+        return messages.lazy
+            .compactMap({ titleCandidate(from: $0.content) })
+            .first
+            ?? messages.first.map { titleFrom($0.content) }
+    }
+
+    private static func titleCandidate(from content: String) -> String? {
+        var trimmed = content.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.hasPrefix("<environment_context>"),
+           let close = trimmed.range(of: "</environment_context>") {
+            trimmed = String(trimmed[close.upperBound...]).trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        guard !trimmed.isEmpty else { return nil }
+        return titleFrom(trimmed)
     }
 
     private func parseJSONL(

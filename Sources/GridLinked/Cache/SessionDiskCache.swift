@@ -46,7 +46,7 @@ public actor SessionDiskCache {
     /// Bump this any time `CacheFile` / `CacheEntry` shape changes. A version
     /// mismatch is treated as "empty cache" so stale entries are ignored and
     /// rewritten on the next successful scan.
-    public static let currentVersion = 2
+    public static let currentVersion = 3
 
     public struct Stats: Sendable {
         public var hits: Int = 0

@@ -78,6 +78,30 @@ final class SessionConnectorTests: XCTestCase {
         XCTAssertEqual(conversations[0].externalID, sessionID)
     }
 
+    func testCodexTitleSkipsSyntheticEnvironmentContext() throws {
+        let temp = try makeTemporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: temp) }
+
+        let sessionID = "019a48f1-1a92-7461-ad59-20d131625798"
+        let sessions = temp.appendingPathComponent("sessions", isDirectory: true)
+        try FileManager.default.createDirectory(at: sessions, withIntermediateDirectories: true)
+
+        let file = sessions.appendingPathComponent("rollout-2026-05-24T10-00-00-\(sessionID).jsonl")
+        try write(
+            """
+            {"timestamp":"2026-05-24T10:00:00Z","type":"session_meta","payload":{"id":"\(sessionID)","cwd":"/Users/terhechte/Developer/Swift/Cormac"}}
+            {"timestamp":"2026-05-24T10:00:01Z","type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"<environment_context>\\n  <cwd>/Users/terhechte/Developer/Swift/Cormac</cwd>\\n</environment_context>"}]}}
+            {"timestamp":"2026-05-24T10:00:02Z","type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"Fix the sidebar title for Codex history"}]}}
+            """,
+            to: file
+        )
+
+        let conversations = try CodexConnector().scan(ScanContext(scanRoots: [ScanRoot(path: temp)]))
+
+        XCTAssertEqual(conversations.count, 1)
+        XCTAssertEqual(conversations[0].title, "Fix the sidebar title for Codex history")
+    }
+
     private func makeTemporaryDirectory() throws -> URL {
         let url = FileManager.default.temporaryDirectory
             .appendingPathComponent("GridLinkedTests-\(UUID().uuidString)", isDirectory: true)
