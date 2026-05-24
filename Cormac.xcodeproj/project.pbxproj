@@ -76,6 +76,7 @@
 		C0D0A0010000000000000001 /* OnboardingWizardController.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0D0A0010000000000000002 /* OnboardingWizardController.swift */; };
 		C0D0A0020000000000000001 /* OnboardingTourView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0D0A0020000000000000002 /* OnboardingTourView.swift */; };
 		C0D0A0030000000000000001 /* wizard-attention.png in Resources */ = {isa = PBXBuildFile; fileRef = C0D0A0030000000000000002 /* wizard-attention.png */; };
+		C0D0A0040000000000000001 /* new-icon.icon in Resources */ = {isa = PBXBuildFile; fileRef = C0D0A0040000000000000002 /* new-icon.icon */; };
 		C0DEFACE0C0A000000000002 /* ConversationView in Frameworks */ = {isa = PBXBuildFile; productRef = C0DEFACE0C0A000000000001 /* ConversationView */; };
 		C3BAE12CDDD44982B1298623 /* RighterKit in Frameworks */ = {isa = PBXBuildFile; productRef = C21053F2085B4050AF1C9BFA /* RighterKit */; };
 		C6DAB3E5135995A529CDB07D /* WorkspaceWindowController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 31EB38063A3244EC81E2E544 /* WorkspaceWindowController.swift */; };
@@ -95,7 +96,6 @@
 		F1E9FC66E436531407B8F270 /* CormacShellIntegration.swift in Sources */ = {isa = PBXBuildFile; fileRef = F98725B9064D198177D35DD7 /* CormacShellIntegration.swift */; };
 		F5949114AA1543F4D8242F0B /* ImageContent.swift in Sources */ = {isa = PBXBuildFile; fileRef = 24DCD9A59AB08578056200B1 /* ImageContent.swift */; };
 		FDFB4D7A8CB746449712D1F5 /* Themes in Resources */ = {isa = PBXBuildFile; fileRef = 45E9831CC7534F82944BE17D /* Themes */; };
-		FE212EE235294769A7EC13D0 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = F74F04EB807A47179EFD941D /* Assets.xcassets */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -170,6 +170,7 @@
 		C0D0A0010000000000000002 /* OnboardingWizardController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OnboardingWizardController.swift; sourceTree = "<group>"; };
 		C0D0A0020000000000000002 /* OnboardingTourView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OnboardingTourView.swift; sourceTree = "<group>"; };
 		C0D0A0030000000000000002 /* wizard-attention.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "wizard-attention.png"; sourceTree = "<group>"; };
+		C0D0A0040000000000000002 /* new-icon.icon */ = {isa = PBXFileReference; lastKnownFileType = folder.iconcomposer.icon; path = "new-icon.icon"; sourceTree = "<group>"; };
 		C154B3168658C835D4FB3617 /* EntryHeaderView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EntryHeaderView.swift; sourceTree = "<group>"; };
 		C8B487BA0D6F33DD716E20C5 /* UserNotifications.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = UserNotifications.framework; path = System/Library/Frameworks/UserNotifications.framework; sourceTree = SDKROOT; };
 		CEFD79249F0E0C54DF4088DF /* CormacAgentHook */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = "compiled.mach-o.executable"; path = CormacAgentHook; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -389,6 +390,7 @@
 		625571FBC616459A8758547F /* App */ = {
 			isa = PBXGroup;
 			children = (
+				C0D0A0040000000000000002 /* new-icon.icon */,
 				F74F04EB807A47179EFD941D /* Assets.xcassets */,
 				45E9831CC7534F82944BE17D /* Themes */,
 			);
@@ -687,7 +689,7 @@
 				CD2C11D329E34E303CBECD5D /* ghostty in Resources */,
 				5E520D56F8B1A783991B136B /* terminfo in Resources */,
 				FDFB4D7A8CB746449712D1F5 /* Themes in Resources */,
-				FE212EE235294769A7EC13D0 /* Assets.xcassets in Resources */,
+				C0D0A0040000000000000001 /* new-icon.icon in Resources */,
 				C0D0A0030000000000000001 /* wizard-attention.png in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -837,7 +839,7 @@
 		288E7D266FC8ECD95128827E /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
-				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_APPICON_NAME = "new-icon";
 				CODE_SIGN_ENTITLEMENTS = App/Cormac.entitlements;
 				COMBINE_HIDPI_IMAGES = YES;
 				CURRENT_PROJECT_VERSION = 1;
@@ -881,7 +883,7 @@
 		593F639F5F70009735786E1A /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
-				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_APPICON_NAME = "new-icon";
 				CODE_SIGN_ENTITLEMENTS = App/Cormac.entitlements;
 				COMBINE_HIDPI_IMAGES = YES;
 				CURRENT_PROJECT_VERSION = 1;
