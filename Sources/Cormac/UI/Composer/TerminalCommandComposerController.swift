@@ -1,4 +1,5 @@
 import AppKit
+import ConversationView
 import CormacAI
 import CormacDesignSystem
 import SwiftUI
@@ -741,7 +742,7 @@ final class TerminalCommandPromptTextView: NSTextView {
         }
 
         index.pointee = 0
-        return PathMentionCompleter(baseDirectory: pathCompletionBaseDirectory)
+        return ConversationPathMentionCompleter(baseDirectory: pathCompletionBaseDirectory)
             .completions(for: token.text)
     }
 
@@ -781,129 +782,6 @@ final class TerminalCommandPromptTextView: NSTextView {
     }
 }
 
-// MARK: - Path completion plumbing
-
-private struct PathMentionCompleter {
-    private static let maxCompletions = 80
-
-    let baseDirectory: URL?
-
-    func completions(for token: String) -> [String] {
-        guard token.hasPrefix("@") else { return [] }
-        let query = String(token.dropFirst())
-        let resolved = resolve(query: query)
-        guard let directory = resolved.directory else { return [] }
-
-        guard let contents = try? FileManager.default.contentsOfDirectory(
-            at: directory,
-            includingPropertiesForKeys: [.isDirectoryKey],
-            options: [.skipsPackageDescendants]
-        ) else {
-            return []
-        }
-
-        let showHidden = resolved.partialName.hasPrefix(".")
-        let matches = contents.compactMap { url -> PathCompletionCandidate? in
-            let name = url.lastPathComponent
-            guard showHidden || !name.hasPrefix(".") else { return nil }
-            guard resolved.partialName.isEmpty || name.localizedCaseInsensitiveContainsPrefix(resolved.partialName) else {
-                return nil
-            }
-            let isDirectory = ((try? url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) ?? false)
-            return PathCompletionCandidate(name: name, isDirectory: isDirectory)
-        }
-
-        return matches
-            .sorted()
-            .prefix(Self.maxCompletions)
-            .map { candidate in
-                resolved.replacementPrefix + candidate.name + (candidate.isDirectory ? "/" : "")
-            }
-    }
-
-    private func resolve(query: String) -> PathCompletionQuery {
-        if query.hasPrefix("/") {
-            return resolveAbsolute(query)
-        }
-        if query.hasPrefix("~") {
-            return resolveHome(query)
-        }
-        return resolveRelative(query)
-    }
-
-    private func resolveAbsolute(_ query: String) -> PathCompletionQuery {
-        let split = splitPath(query)
-        let directoryPath = split.parent.isEmpty ? "/" : split.parent
-        return PathCompletionQuery(
-            directory: URL(fileURLWithPath: directoryPath, isDirectory: true),
-            partialName: split.partial,
-            replacementPrefix: "@\(split.prefix)"
-        )
-    }
-
-    private func resolveHome(_ query: String) -> PathCompletionQuery {
-        let home = FileManager.default.homeDirectoryForCurrentUser
-        let rawRelative = String(query.dropFirst())
-        let relative = rawRelative.hasPrefix("/") ? String(rawRelative.dropFirst()) : rawRelative
-        let split = splitPath(relative)
-        let directory = split.parent.isEmpty
-            ? home
-            : home.appendingPathComponent(split.parent, isDirectory: true)
-        let replacementPrefix = rawRelative.hasPrefix("/")
-            ? "@~/\(split.prefix)"
-            : "@~\(split.prefix)"
-        return PathCompletionQuery(
-            directory: directory,
-            partialName: split.partial,
-            replacementPrefix: replacementPrefix
-        )
-    }
-
-    private func resolveRelative(_ query: String) -> PathCompletionQuery {
-        let base = baseDirectory ?? URL(fileURLWithPath: FileManager.default.currentDirectoryPath, isDirectory: true)
-        let split = splitPath(query)
-        let directory = split.parent.isEmpty
-            ? base
-            : base.appendingPathComponent(split.parent, isDirectory: true)
-        return PathCompletionQuery(
-            directory: directory,
-            partialName: split.partial,
-            replacementPrefix: "@\(split.prefix)"
-        )
-    }
-
-    private func splitPath(_ path: String) -> (parent: String, partial: String, prefix: String) {
-        guard !path.isEmpty else { return ("", "", "") }
-        if path.hasSuffix("/") {
-            return (String(path.dropLast()), "", path)
-        }
-        let nsPath = path as NSString
-        let parent = nsPath.deletingLastPathComponent
-        let partial = nsPath.lastPathComponent
-        let normalizedParent = parent == "." ? "" : parent
-        let prefix = normalizedParent.isEmpty ? "" : "\(normalizedParent)/"
-        return (normalizedParent, partial, prefix)
-    }
-}
-
-private struct PathCompletionQuery {
-    let directory: URL?
-    let partialName: String
-    let replacementPrefix: String
-}
-
-private struct PathCompletionCandidate: Comparable {
-    let name: String
-    let isDirectory: Bool
-
-    static func < (lhs: PathCompletionCandidate, rhs: PathCompletionCandidate) -> Bool {
-        if lhs.isDirectory != rhs.isDirectory {
-            return lhs.isDirectory && !rhs.isDirectory
-        }
-        return lhs.name.localizedCaseInsensitiveCompare(rhs.name) == .orderedAscending
-    }
-}
-
 /// Bubbles the natural height of the result body up from inside the
 /// ScrollView so the parent view can size itself just-tall-enough (and the
 /// AppKit container can resize its height constraint to match).
@@ -923,9 +801,6 @@ private extension String {
         }
     }
 
-    func localizedCaseInsensitiveContainsPrefix(_ prefix: String) -> Bool {
-        range(of: prefix, options: [.caseInsensitive, .anchored, .diacriticInsensitive]) != nil
-    }
 }
 
 // MARK: - SwiftUI Previews

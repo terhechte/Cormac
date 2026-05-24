@@ -7,6 +7,7 @@ final class GeneralSettingsViewController: NSViewController {
     private let widthStepper = NSStepper()
     private let heightField = NSTextField()
     private let heightStepper = NSStepper()
+    private let folderWorkspaceInitialCardPopup = NSPopUpButton(frame: .zero, pullsDown: false)
     private let skipConfirmCheckbox = NSButton(
         checkboxWithTitle: "Close cards and terminals without confirming",
         target: nil,
@@ -69,6 +70,12 @@ final class GeneralSettingsViewController: NSViewController {
             horizontalStack([heightField, heightStepper, makeUnitLabel("pt"), heightReset])
         ])
 
+        configureFolderWorkspaceInitialCardPopup()
+        grid.addRow(with: [
+            makeLabel("Folder workspaces:"),
+            folderWorkspaceInitialCardPopup
+        ])
+
         skipConfirmCheckbox.state = AppPreferences.shared.skipCloseConfirmation ? .on : .off
         skipConfirmCheckbox.target = self
         skipConfirmCheckbox.action = #selector(skipConfirmChanged(_:))
@@ -85,9 +92,9 @@ final class GeneralSettingsViewController: NSViewController {
             vimBindingsCheckbox
         ])
 
-        let note = NSTextField(labelWithString: "Width applies to newly created entries. Height applies the next time the quick terminal is opened in a workspace. Vim bindings use ⌃; to switch between Insert and Normal mode, and never apply to terminal cards.")
+        let note = NSTextField(labelWithString: "Width applies to newly created entries. Height applies the next time the quick terminal is opened in a workspace. Folder workspaces use the selected first card when created from a folder. Vim bindings use ⌃; to switch between Insert and Normal mode, and never apply to terminal cards.")
         note.applyCormacLabelStyle(.caption, color: .secondaryLabelColor)
-        note.maximumNumberOfLines = 4
+        note.maximumNumberOfLines = 0
         note.lineBreakMode = .byWordWrapping
         note.preferredMaxLayoutWidth = 480
         note.translatesAutoresizingMaskIntoConstraints = false
@@ -139,6 +146,29 @@ final class GeneralSettingsViewController: NSViewController {
         )
     }
 
+    private func configureFolderWorkspaceInitialCardPopup() {
+        folderWorkspaceInitialCardPopup.removeAllItems()
+        for option in AppPreferences.FolderWorkspaceInitialCard.allCases {
+            folderWorkspaceInitialCardPopup.addItem(withTitle: option.title)
+            folderWorkspaceInitialCardPopup.menu?.items.last?.representedObject = option.rawValue
+        }
+        folderWorkspaceInitialCardPopup.applyCormacPopupStyle()
+        folderWorkspaceInitialCardPopup.translatesAutoresizingMaskIntoConstraints = false
+        folderWorkspaceInitialCardPopup.widthAnchor.constraint(equalToConstant: 180).isActive = true
+        folderWorkspaceInitialCardPopup.target = self
+        folderWorkspaceInitialCardPopup.action = #selector(folderWorkspaceInitialCardChanged(_:))
+        selectFolderWorkspaceInitialCard(AppPreferences.shared.folderWorkspaceInitialCard)
+    }
+
+    private func selectFolderWorkspaceInitialCard(_ option: AppPreferences.FolderWorkspaceInitialCard) {
+        guard let item = folderWorkspaceInitialCardPopup.menu?.items.first(where: {
+            ($0.representedObject as? String) == option.rawValue
+        }) else {
+            return
+        }
+        folderWorkspaceInitialCardPopup.select(item)
+    }
+
     // MARK: - Actions
 
     @objc private func widthChanged(_ sender: Any?) {
@@ -163,6 +193,15 @@ final class GeneralSettingsViewController: NSViewController {
             heightStepper.doubleValue = value
         }
         AppPreferences.shared.quickTerminalDefaultHeight = value
+    }
+
+    @objc private func folderWorkspaceInitialCardChanged(_ sender: NSPopUpButton) {
+        guard let raw = sender.selectedItem?.representedObject as? String,
+              let option = AppPreferences.FolderWorkspaceInitialCard(rawValue: raw) else {
+            selectFolderWorkspaceInitialCard(AppPreferences.shared.folderWorkspaceInitialCard)
+            return
+        }
+        AppPreferences.shared.folderWorkspaceInitialCard = option
     }
 
     @objc private func resetWidth(_ sender: Any?) {

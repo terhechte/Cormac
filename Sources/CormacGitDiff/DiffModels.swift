@@ -1,5 +1,5 @@
 import Foundation
-import RighterKit
+import VikerKit
 
 public enum DiffChangeKind: Sendable, Equatable {
     case added
@@ -135,7 +135,7 @@ public struct DiffLine: Identifiable, Sendable, Equatable {
     public let indexInHunk: Int
     public let precedingOldLineNumber: Int
     public let precedingNewLineNumber: Int
-    public let highlights: [RighterGitPatchHighlight]
+    public let highlights: [VikerGitPatchHighlight]
 
     public init(
         type: LineType,
@@ -147,7 +147,7 @@ public struct DiffLine: Identifiable, Sendable, Equatable {
         indexInHunk: Int,
         precedingOldLineNumber: Int,
         precedingNewLineNumber: Int,
-        highlights: [RighterGitPatchHighlight] = []
+        highlights: [VikerGitPatchHighlight] = []
     ) {
         self.type = type
         self.prefix = prefix ?? Self.defaultPrefix(for: type)
@@ -204,19 +204,19 @@ public struct DiffLocation: Hashable, Sendable {
 }
 
 public extension DiffFile {
-    static func files(from diff: RighterGitDiff) -> [DiffFile] {
-        diff.files.map(DiffFile.init(righter:))
+    static func files(from diff: VikerGitDiff) -> [DiffFile] {
+        diff.files.map(DiffFile.init(viker:))
     }
 
-    init(righter file: RighterGitFileDiff) {
-        let change = DiffChangeKind(righter: file.change)
+    init(viker file: VikerGitFileDiff) {
+        let change = DiffChangeKind(viker: file.change)
         let oldPath = file.oldPath ?? (change == .added || change == .untracked ? "/dev/null" : "")
         let newPath = file.newPath ?? (change == .deleted ? "/dev/null" : oldPath)
         self.init(
             oldPath: oldPath,
             newPath: newPath,
             change: change,
-            hunks: file.hunks.map(DiffHunk.init(righter:)),
+            hunks: file.hunks.map(DiffHunk.init(viker:)),
             isBinary: file.binary,
             isRenamed: change == .renamed,
             patchHeaderLines: Self.patchHeaderLines(oldPath: oldPath, newPath: newPath)
@@ -237,14 +237,14 @@ public extension DiffFile {
 }
 
 public extension DiffHunk {
-    init(righter hunk: RighterGitDiffHunk) {
+    init(viker hunk: VikerGitDiffHunk) {
         var lines: [DiffLine] = []
         var rawLines = [hunk.header]
         var precedingOld = Int.clampedFromUInt64(hunk.oldStart) - 1
         var precedingNew = Int.clampedFromUInt64(hunk.newStart) - 1
 
         for line in hunk.lines {
-            let type = DiffLine.LineType(righter: line.kind)
+            let type = DiffLine.LineType(viker: line.kind)
             let prefix = line.prefix.isEmpty ? DiffLine.LineType.defaultPrefix(for: type) : line.prefix
             let oldLine = line.oldLine.map(Int.clampedFromUInt64)
             let newLine = line.newLine.map(Int.clampedFromUInt64)
@@ -284,7 +284,7 @@ public extension DiffHunk {
 }
 
 private extension DiffChangeKind {
-    init(righter change: RighterGitChangeKind) {
+    init(viker change: VikerGitChangeKind) {
         switch change {
         case .added: self = .added
         case .modified: self = .modified
@@ -300,7 +300,7 @@ private extension DiffChangeKind {
 }
 
 private extension DiffLine.LineType {
-    init(righter kind: RighterGitLineKind) {
+    init(viker kind: VikerGitLineKind) {
         switch kind {
         case .addition: self = .added
         case .deletion: self = .removed

@@ -2,7 +2,7 @@ import AppKit
 import CormacDesignSystem
 import CormacVimBindings
 import Foundation
-import RighterKit
+import VikerKit
 
 @MainActor
 public protocol GitDiffViewDelegate: AnyObject {
@@ -1791,7 +1791,7 @@ private final class DiffLineRowView: NSView {
     }
 }
 
-private extension RighterColor {
+private extension VikerColor {
     var nsColor: NSColor {
         NSColor(
             calibratedRed: CGFloat(red) / 255,

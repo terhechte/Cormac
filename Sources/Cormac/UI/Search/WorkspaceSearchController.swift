@@ -1,7 +1,7 @@
 import AppKit
 import CormacDesignSystem
 import GridLinked
-import RighterKit
+import VikerKit
 import SwiftUI
 
 /// Process-wide cache of parsed GridLinked sessions, keyed by workspace. The
@@ -492,7 +492,7 @@ final class FileSearchViewModel {
     @ObservationIgnored var onDismiss: (() -> Void)?
     @ObservationIgnored var onOpen: ((FileSearchOpenRequest) -> Void)?
     @ObservationIgnored private var rootURL: URL?
-    @ObservationIgnored private var backend: FileSearchRighterWorkspace?
+    @ObservationIgnored private var backend: FileSearchVikerWorkspace?
     @ObservationIgnored private var projectItems: [FileSearchItem] = []
     @ObservationIgnored private var loadTask: Task<Void, Never>?
     @ObservationIgnored private var searchTask: Task<Void, Never>?
@@ -588,7 +588,7 @@ final class FileSearchViewModel {
                 updateStatusText(query: trimmed)
                 return
             }
-            runRighterSearch(query: trimmed, mode: mode, generation: currentGeneration)
+            runVikerSearch(query: trimmed, mode: mode, generation: currentGeneration)
         case .contents:
             guard !trimmed.isEmpty else {
                 results = []
@@ -596,7 +596,7 @@ final class FileSearchViewModel {
                 statusText = "Type to search file contents."
                 return
             }
-            runRighterSearch(query: trimmed, mode: mode, generation: currentGeneration)
+            runVikerSearch(query: trimmed, mode: mode, generation: currentGeneration)
         }
     }
 
@@ -635,7 +635,7 @@ final class FileSearchViewModel {
         updateStatusText(query: query)
     }
 
-    private func runRighterSearch(query: String, mode: FileSearchMode, generation: Int) {
+    private func runVikerSearch(query: String, mode: FileSearchMode, generation: Int) {
         guard let backend, let rootURL else {
             statusText = "File search is not ready."
             results = []
@@ -771,34 +771,34 @@ final class FileSearchContentView: CormacOverlayPanelView {
     }
 }
 
-private actor FileSearchRighterWorkspace {
-    private let workspace: RighterLspWorkspace
+private actor FileSearchVikerWorkspace {
+    private let workspace: VikerLspWorkspace
 
     init(rootURL: URL) throws {
-        workspace = try RighterLspWorkspace.open(rootPath: rootURL.standardizedFileURL.path)
+        workspace = try VikerLspWorkspace.open(rootPath: rootURL.standardizedFileURL.path)
     }
 
     func projectFiles() throws -> [String] {
         try workspace.projectFiles()
     }
 
-    func searchFiles(query: String, limit: UInt64) throws -> [RighterFileSearchResult] {
+    func searchFiles(query: String, limit: UInt64) throws -> [VikerFileSearchResult] {
         try workspace.searchFiles(query: query, limit: limit)
     }
 
-    func searchFileContents(query: String, limit: UInt64) throws -> [RighterFileContentSearchResult] {
+    func searchFileContents(query: String, limit: UInt64) throws -> [VikerFileContentSearchResult] {
         try workspace.searchFileContents(query: query, limit: limit)
     }
 }
 
 private struct FileSearchLoadResult: Sendable {
-    let backend: FileSearchRighterWorkspace?
+    let backend: FileSearchVikerWorkspace?
     let items: [FileSearchItem]
     let errorMessage: String?
 
     static func load(rootURL: URL) async -> FileSearchLoadResult {
         do {
-            let backend = try FileSearchRighterWorkspace(rootURL: rootURL)
+            let backend = try FileSearchVikerWorkspace(rootURL: rootURL)
             let paths = try await backend.projectFiles()
             let items = paths.enumerated().map { index, path in
                 FileSearchItem.make(path: path, rootURL: rootURL, idSuffix: "\(index)")
@@ -819,7 +819,7 @@ private struct FileSearchOperationResult: Sendable {
     let errorMessage: String?
 
     static func search(
-        backend: FileSearchRighterWorkspace,
+        backend: FileSearchVikerWorkspace,
         rootURL: URL,
         query: String,
         mode: FileSearchMode,

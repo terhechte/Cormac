@@ -1,6 +1,6 @@
 import AppKit
 import CormacDesignSystem
-import RighterKit
+import VikerKit
 
 @MainActor
 final class EditorContent: NSObject, WorkspaceEntryContent {
@@ -13,7 +13,7 @@ final class EditorContent: NSObject, WorkspaceEntryContent {
     private let pathLabel = NSTextField.cormacLabel("", style: .captionMedium, color: .secondaryLabelColor)
     private let statusLabel = NSTextField.cormacLabel("", style: .caption, color: .secondaryLabelColor)
     private let scrollView = NSScrollView()
-    private let editorView: RighterEditorCanvasView
+    private let editorView: VikerEditorCanvasView
     private let footerStack = NSStackView()
     private let commandLineView = NSView()
     private let commandLineLabel = NSTextField.cormacLabel("", style: .monospaceCaption, color: .secondaryLabelColor)
@@ -21,12 +21,12 @@ final class EditorContent: NSObject, WorkspaceEntryContent {
     private let errorLabel = NSTextField.cormacLabel("", style: .caption, color: .systemRed)
     private let copyErrorButton = NSButton()
 
-    private let editor: RighterEditor
-    private var snapshot: RighterSnapshot
-    private var lspSession: RighterLspWorkspaceSession?
-    private var lspDocument: RighterLspDocument?
-    private var lspServerStatus: RighterLspServerStatus?
-    private var lspDiagnostics: [RighterDiagnostic] = []
+    private let editor: VikerEditor
+    private var snapshot: VikerSnapshot
+    private var lspSession: VikerLspWorkspaceSession?
+    private var lspDocument: VikerLspDocument?
+    private var lspServerStatus: VikerLspServerStatus?
+    private var lspDiagnostics: [VikerDiagnostic] = []
     private var lspMessage: String?
     private var lastLspSyncedText: String?
     private var pendingFormatSaveRequestID: UInt64?
@@ -36,7 +36,7 @@ final class EditorContent: NSObject, WorkspaceEntryContent {
     private var workspaceRootURL: URL?
     private var editorErrors: [EditorErrorSource: String] = [:]
     private var mouseSelectionAnchor: EditorMouseCell?
-    private var mouseSelectionMode: RighterSelectionMode = .character
+    private var mouseSelectionMode: VikerSelectionMode = .character
     private var isExtendingMouseSelection = false
     private let showsToolbar: Bool
     private let autosaves: Bool
@@ -58,10 +58,10 @@ final class EditorContent: NSObject, WorkspaceEntryContent {
         showsToolbar: Bool = true,
         autosaves: Bool = false,
         autosaveDelay: TimeInterval = 0.7,
-        forcedSyntaxLanguage: RighterSyntaxLanguage? = nil
+        forcedSyntaxLanguage: VikerSyntaxLanguage? = nil
     ) throws {
         let standardizedURL = url.standardizedFileURL
-        let openedEditor = try RighterEditor.open(path: standardizedURL.path)
+        let openedEditor = try VikerEditor.open(path: standardizedURL.path)
         if let forcedSyntaxLanguage {
             try openedEditor.setLanguage(language: forcedSyntaxLanguage)
         }
@@ -76,7 +76,7 @@ final class EditorContent: NSObject, WorkspaceEntryContent {
 
         self.editor = openedEditor
         self.snapshot = initialSnapshot
-        self.editorView = RighterEditorCanvasView(renderState: initialRenderState)
+        self.editorView = VikerEditorCanvasView(renderState: initialRenderState)
         self.currentFileURL = initialSnapshot.filePath.map(Self.fileURL(fromPath:)) ?? standardizedURL
         self.title = Self.title(from: initialSnapshot, fallbackURL: standardizedURL)
         self.showsToolbar = showsToolbar
@@ -120,7 +120,7 @@ final class EditorContent: NSObject, WorkspaceEntryContent {
         autosaveNowIfNeeded()
     }
 
-    func attachLspSession(_ session: RighterLspWorkspaceSession) throws {
+    func attachLspSession(_ session: VikerLspWorkspaceSession) throws {
         if lspSession !== session {
             lspSession?.closeDocument(editor: editor, owner: self)
             lspSession = session
@@ -343,7 +343,7 @@ final class EditorContent: NSObject, WorkspaceEntryContent {
             return true
         }
 
-        guard let keyEvent = Self.righterKeyEvent(from: event) else { return false }
+        guard let keyEvent = Self.vikerKeyEvent(from: event) else { return false }
 
         do {
             statusOverride = nil
@@ -439,11 +439,11 @@ final class EditorContent: NSObject, WorkspaceEntryContent {
         }
     }
 
-    private func position(for cell: EditorMouseCell) throws -> RighterPosition {
-        RighterPosition(row: cell.row, column: try bufferColumn(row: cell.row, displayColumn: cell.column))
+    private func position(for cell: EditorMouseCell) throws -> VikerPosition {
+        VikerPosition(row: cell.row, column: try bufferColumn(row: cell.row, displayColumn: cell.column))
     }
 
-    // Righter's ViewCell APIs are viewport-relative. This AppKit canvas renders a
+    // Viker's ViewCell APIs are viewport-relative. This AppKit canvas renders a
     // full scroll view document, so mouse cells are absolute document rows.
     private func bufferColumn(row: UInt64, displayColumn: UInt64) throws -> UInt64 {
         var lineEnd: UInt64 = 0
@@ -558,7 +558,7 @@ final class EditorContent: NSObject, WorkspaceEntryContent {
     }
 
     private func applySnapshot(
-        _ snapshot: RighterSnapshot,
+        _ snapshot: VikerSnapshot,
         notifyTitleChange: Bool,
         notifyFileURLChange: Bool
     ) {
@@ -608,7 +608,7 @@ final class EditorContent: NSObject, WorkspaceEntryContent {
         updateStatusLabel()
     }
 
-    private func applyEffects(_ effects: [RighterEffect]) {
+    private func applyEffects(_ effects: [VikerEffect]) {
         for effect in effects {
             switch effect.kind {
             case .didSave:
@@ -678,7 +678,7 @@ final class EditorContent: NSObject, WorkspaceEntryContent {
         }
     }
 
-    func handleLspWorkspaceEvent(_ event: RighterLspWorkspaceEvent, session: RighterLspWorkspaceSession) {
+    func handleLspWorkspaceEvent(_ event: VikerLspWorkspaceEvent, session: VikerLspWorkspaceSession) {
         guard lspSession === session else { return }
 
         switch event.kind {
@@ -1010,7 +1010,7 @@ final class EditorContent: NSObject, WorkspaceEntryContent {
         updateStatusLabel()
     }
 
-    private func startLsp(language: RighterSyntaxLanguage) {
+    private func startLsp(language: VikerSyntaxLanguage) {
         guard let lspSession else { return }
         do {
             statusOverride = "Starting LSP"
@@ -1073,7 +1073,7 @@ final class EditorContent: NSObject, WorkspaceEntryContent {
         }
     }
 
-    private func presentWorkspaceSymbols(_ symbols: [RighterWorkspaceSymbol]) {
+    private func presentWorkspaceSymbols(_ symbols: [VikerWorkspaceSymbol]) {
         let menu = NSMenu()
         let targets = symbols.compactMap { symbol -> (String, EditorSymbolTarget)? in
             guard let url = Self.fileURL(fromURI: symbol.uri) else { return nil }
@@ -1207,18 +1207,18 @@ final class EditorContent: NSObject, WorkspaceEntryContent {
     }
 
     private static func makeRenderState(
-        editor: RighterEditor,
-        snapshot: RighterSnapshot,
-        diagnostics: [RighterDiagnostic],
+        editor: VikerEditor,
+        snapshot: VikerSnapshot,
+        diagnostics: [VikerDiagnostic],
         renderError: inout String?
     ) throws -> EditorRenderState {
         let lineCount = max(intClamped(snapshot.lineCount), 1)
-        var displayRows: [[RighterDisplayCell]] = []
+        var displayRows: [[VikerDisplayCell]] = []
         displayRows.reserveCapacity(lineCount)
         var lineDisplayWidths: [Int] = []
         lineDisplayWidths.reserveCapacity(lineCount)
-        var highlightRows = Array(repeating: [RighterHighlightSpan](), count: lineCount)
-        var diagnosticRows = Array(repeating: [RighterDiagnostic](), count: lineCount)
+        var highlightRows = Array(repeating: [VikerHighlightSpan](), count: lineCount)
+        var diagnosticRows = Array(repeating: [VikerDiagnostic](), count: lineCount)
 
         for row in 0..<lineCount {
             let rowValue = UInt64(row)
@@ -1279,12 +1279,12 @@ final class EditorContent: NSObject, WorkspaceEntryContent {
     }
 
     private static func viewCell(
-        for position: RighterPosition,
-        displayRows: [[RighterDisplayCell]],
+        for position: VikerPosition,
+        displayRows: [[VikerDisplayCell]],
         lineDisplayWidths: [Int]
-    ) -> RighterViewCell {
+    ) -> VikerViewCell {
         guard !displayRows.isEmpty else {
-            return RighterViewCell(row: position.row, column: 0)
+            return VikerViewCell(row: position.row, column: 0)
         }
 
         let rowIndex = clamped(intClamped(position.row), lowerBound: 0, upperBound: displayRows.count - 1)
@@ -1293,28 +1293,28 @@ final class EditorContent: NSObject, WorkspaceEntryContent {
         for cell in displayRows[rowIndex] {
             let cellWidth = max(cell.cellWidth, 1)
             if position.column <= cell.charStart {
-                return RighterViewCell(row: position.row, column: cell.cellStart)
+                return VikerViewCell(row: position.row, column: cell.cellStart)
             }
 
             if position.column < cell.charEnd {
-                return RighterViewCell(row: position.row, column: cell.cellStart)
+                return VikerViewCell(row: position.row, column: cell.cellStart)
             }
 
             if position.column == cell.charEnd {
-                return RighterViewCell(row: position.row, column: cell.cellStart + cellWidth)
+                return VikerViewCell(row: position.row, column: cell.cellStart + cellWidth)
             }
         }
 
-        return RighterViewCell(row: position.row, column: lineEnd)
+        return VikerViewCell(row: position.row, column: lineEnd)
     }
 
-    private static func righterKeyEvent(from event: NSEvent) -> RighterKeyEvent? {
+    private static func vikerKeyEvent(from event: NSEvent) -> VikerKeyEvent? {
         let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
         let ctrl = flags.contains(.control)
         let alt = flags.contains(.option)
         let shift = flags.contains(.shift)
 
-        let key: RighterKey
+        let key: VikerKey
         let text: String?
 
         switch event.keyCode {
@@ -1354,10 +1354,10 @@ final class EditorContent: NSObject, WorkspaceEntryContent {
             text = characters
         }
 
-        return RighterKeyEvent(key: key, text: text, ctrl: ctrl, alt: alt)
+        return VikerKeyEvent(key: key, text: text, ctrl: ctrl, alt: alt)
     }
 
-    private static func title(from snapshot: RighterSnapshot, fallbackURL: URL?) -> String {
+    private static func title(from snapshot: VikerSnapshot, fallbackURL: URL?) -> String {
         if !snapshot.fileName.isEmpty {
             return snapshot.fileName
         }
@@ -1408,7 +1408,7 @@ final class EditorContent: NSObject, WorkspaceEntryContent {
         return standardized
     }
 
-    private static func label(for mode: RighterMode) -> String {
+    private static func label(for mode: VikerMode) -> String {
         switch mode {
         case .normal: return "NORM"
         case .insert: return "INS"
@@ -1491,14 +1491,14 @@ private struct EditorMouseCell {
 }
 
 private struct EditorRenderState {
-    let snapshot: RighterSnapshot
-    let displayRows: [[RighterDisplayCell]]
+    let snapshot: VikerSnapshot
+    let displayRows: [[VikerDisplayCell]]
     let lineDisplayWidths: [Int]
-    let highlightRows: [[RighterHighlightSpan]]
-    let diagnosticRows: [[RighterDiagnostic]]
-    let syntaxLanguage: RighterSyntaxLanguage?
-    let cursorViewCell: RighterViewCell?
-    let visualAnchorViewCell: RighterViewCell?
+    let highlightRows: [[VikerHighlightSpan]]
+    let diagnosticRows: [[VikerDiagnostic]]
+    let syntaxLanguage: VikerSyntaxLanguage?
+    let cursorViewCell: VikerViewCell?
+    let visualAnchorViewCell: VikerViewCell?
 
     var rowCount: Int {
         max(max(displayRows.count, lineDisplayWidths.count), 1)
@@ -1508,7 +1508,7 @@ private struct EditorRenderState {
         lineDisplayWidths.max() ?? 0
     }
 
-    func displayCells(row: Int) -> [RighterDisplayCell] {
+    func displayCells(row: Int) -> [VikerDisplayCell] {
         guard displayRows.indices.contains(row) else { return [] }
         return displayRows[row]
     }
@@ -1518,19 +1518,19 @@ private struct EditorRenderState {
         return lineDisplayWidths[row]
     }
 
-    func highlightSpans(row: Int) -> [RighterHighlightSpan] {
+    func highlightSpans(row: Int) -> [VikerHighlightSpan] {
         guard highlightRows.indices.contains(row) else { return [] }
         return highlightRows[row]
     }
 
-    func diagnostics(row: Int) -> [RighterDiagnostic] {
+    func diagnostics(row: Int) -> [VikerDiagnostic] {
         guard diagnosticRows.indices.contains(row) else { return [] }
         return diagnosticRows[row]
     }
 }
 
 @MainActor
-private final class RighterEditorCanvasView: NSView {
+private final class VikerEditorCanvasView: NSView {
     var onFocus: (() -> Void)?
     var onKeyDown: ((NSEvent) -> Bool)?
     var onPaste: ((String) -> Void)?
@@ -1699,8 +1699,8 @@ private final class RighterEditorCanvasView: NSView {
         let visible = visibleLineRange(in: dirtyRect)
         guard !visible.isEmpty else { return }
 
-        let start: RighterViewCell
-        let end: RighterViewCell
+        let start: VikerViewCell
+        let end: VikerViewCell
         if Self.precedes(cursor, anchor) {
             start = cursor
             end = anchor
@@ -1739,7 +1739,7 @@ private final class RighterEditorCanvasView: NSView {
         NSRect(x: x, y: y + 2, width: width, height: lineHeight - 4).fill()
     }
 
-    private func drawLine(_ cells: [RighterDisplayCell], row: Int, y: CGFloat) {
+    private func drawLine(_ cells: [VikerDisplayCell], row: Int, y: CGFloat) {
         for cell in cells where !cell.text.isEmpty {
             let glyph = displayText(for: cell)
             let column = Self.intClamped(cell.cellStart)
@@ -1867,7 +1867,7 @@ private final class RighterEditorCanvasView: NSView {
         )
     }
 
-    private func blockSelectionRect(start: RighterViewCell, end: RighterViewCell, row: Int, y: CGFloat) -> NSRect {
+    private func blockSelectionRect(start: VikerViewCell, end: VikerViewCell, row: Int, y: CGFloat) -> NSRect {
         let startColumn = min(Self.intClamped(start.column), Self.intClamped(end.column))
         let endColumn = max(Self.intClamped(start.column), Self.intClamped(end.column))
         return NSRect(
@@ -1879,8 +1879,8 @@ private final class RighterEditorCanvasView: NSView {
     }
 
     private func characterSelectionRect(
-        start: RighterViewCell,
-        end: RighterViewCell,
+        start: VikerViewCell,
+        end: VikerViewCell,
         row: Int,
         y: CGFloat,
         startRow: Int,
@@ -1924,17 +1924,17 @@ private final class RighterEditorCanvasView: NSView {
         return max(column + 1, 1)
     }
 
-    private func displayText(for cell: RighterDisplayCell) -> String {
+    private func displayText(for cell: VikerDisplayCell) -> String {
         if cell.text == "\t" {
             return String(repeating: " ", count: max(Self.intClamped(cell.cellWidth), 1))
         }
         return cell.text
     }
 
-    private func highlightSpan(for cell: RighterDisplayCell, row: Int) -> RighterHighlightSpan? {
+    private func highlightSpan(for cell: VikerDisplayCell, row: Int) -> VikerHighlightSpan? {
         let cellStart = cell.charStart
         let cellEnd = max(cell.charEnd, cell.charStart + 1)
-        var fallbackSpan: RighterHighlightSpan?
+        var fallbackSpan: VikerHighlightSpan?
 
         for span in renderState.highlightSpans(row: row) {
             let spanStart = span.startColumn
@@ -1949,7 +1949,7 @@ private final class RighterEditorCanvasView: NSView {
         return fallbackSpan
     }
 
-    private func diagnosticDisplayRange(_ diagnostic: RighterDiagnostic, row: Int) -> Range<Int>? {
+    private func diagnosticDisplayRange(_ diagnostic: VikerDiagnostic, row: Int) -> Range<Int>? {
         let startLine = Self.intClamped(diagnostic.startLine)
         let endLine = Self.intClamped(diagnostic.endLine)
         guard row >= startLine && row <= endLine else { return nil }
@@ -1994,7 +1994,7 @@ private final class RighterEditorCanvasView: NSView {
         return renderState.lineDisplayWidth(row: row)
     }
 
-    private func diagnosticColor(for diagnostic: RighterDiagnostic) -> NSColor {
+    private func diagnosticColor(for diagnostic: VikerDiagnostic) -> NSColor {
         switch diagnostic.severity {
         case 1:
             return .systemRed
@@ -2020,7 +2020,7 @@ private final class RighterEditorCanvasView: NSView {
         charWidth = (" " as NSString).size(withAttributes: [.font: font]).width
     }
 
-    private func textAttributes(for span: RighterHighlightSpan?) -> [NSAttributedString.Key: Any] {
+    private func textAttributes(for span: VikerHighlightSpan?) -> [NSAttributedString.Key: Any] {
         guard let span else { return textAttributes }
         var attributes = textAttributes
         attributes[.foregroundColor] = syntaxColor(for: span.token)
@@ -2030,12 +2030,12 @@ private final class RighterEditorCanvasView: NSView {
         return attributes
     }
 
-    private func syntaxColor(for token: RighterSyntaxToken) -> NSColor {
+    private func syntaxColor(for token: VikerSyntaxToken) -> NSColor {
         let theme = Self.syntaxTheme(for: token)
         return CormacThemeManager.shared.color(id: theme.id, default: theme.defaultColor)
     }
 
-    private static func syntaxTheme(for token: RighterSyntaxToken) -> (id: String, defaultColor: NSColor) {
+    private static func syntaxTheme(for token: VikerSyntaxToken) -> (id: String, defaultColor: NSColor) {
         switch token {
         case .text:
             return ("color.editorSyntaxText", CormacThemeDefaults.Color.editorSyntaxText)
@@ -2100,7 +2100,7 @@ private final class RighterEditorCanvasView: NSView {
         }
     }
 
-    private static func precedes(_ lhs: RighterViewCell, _ rhs: RighterViewCell) -> Bool {
+    private static func precedes(_ lhs: VikerViewCell, _ rhs: VikerViewCell) -> Bool {
         lhs.row < rhs.row || (lhs.row == rhs.row && lhs.column < rhs.column)
     }
 
@@ -2124,22 +2124,22 @@ struct EditorLocation {
 }
 
 @MainActor
-final class RighterLspWorkspaceSession: NSObject {
+final class VikerLspWorkspaceSession: NSObject {
     let rootURL: URL
 
-    private let workspace: RighterLspWorkspace
-    private var documentByEditorID: [ObjectIdentifier: RighterLspDocument] = [:]
+    private let workspace: VikerLspWorkspace
+    private var documentByEditorID: [ObjectIdentifier: VikerLspDocument] = [:]
     private var ownerByURI: [String: WeakEditorContent] = [:]
     private var pendingOwnerByRequestID: [UInt64: WeakEditorContent] = [:]
     private var pollTimer: Timer?
 
     init(rootURL: URL) throws {
         self.rootURL = rootURL.standardizedFileURL
-        self.workspace = try RighterLspWorkspace.open(rootPath: self.rootURL.path)
+        self.workspace = try VikerLspWorkspace.open(rootPath: self.rootURL.path)
         super.init()
     }
 
-    func openDocument(editor: RighterEditor, owner: EditorContent) throws {
+    func openDocument(editor: VikerEditor, owner: EditorContent) throws {
         let document = try workspace.openDocument(editor: editor)
         documentByEditorID[ObjectIdentifier(editor)] = document
         ownerByURI[document.uri] = WeakEditorContent(owner)
@@ -2149,7 +2149,7 @@ final class RighterLspWorkspaceSession: NSObject {
         }
     }
 
-    func closeDocument(editor: RighterEditor, owner: EditorContent) {
+    func closeDocument(editor: VikerEditor, owner: EditorContent) {
         let editorID = ObjectIdentifier(editor)
         guard let document = documentByEditorID.removeValue(forKey: editorID) else { return }
         ownerByURI.removeValue(forKey: document.uri)
@@ -2161,7 +2161,7 @@ final class RighterLspWorkspaceSession: NSObject {
         }
     }
 
-    func syncDocument(editor: RighterEditor, owner: EditorContent) throws {
+    func syncDocument(editor: VikerEditor, owner: EditorContent) throws {
         if documentByEditorID[ObjectIdentifier(editor)] == nil {
             try openDocument(editor: editor, owner: owner)
             return
@@ -2173,13 +2173,13 @@ final class RighterLspWorkspaceSession: NSObject {
         pollSoon()
     }
 
-    func saveDocument(editor: RighterEditor, owner: EditorContent) throws {
+    func saveDocument(editor: VikerEditor, owner: EditorContent) throws {
         try syncDocument(editor: editor, owner: owner)
         try workspace.saveDocument(editor: editor)
         pollSoon()
     }
 
-    func formatDocumentBeforeSave(editor: RighterEditor, owner: EditorContent) throws -> RighterLspRequest {
+    func formatDocumentBeforeSave(editor: VikerEditor, owner: EditorContent) throws -> VikerLspRequest {
         try syncDocument(editor: editor, owner: owner)
         let request = try workspace.formatDocument(editor: editor)
         if let requestID = request.id {
@@ -2190,10 +2190,10 @@ final class RighterLspWorkspaceSession: NSObject {
     }
 
     func requestWorkspaceSymbols(
-        language: RighterSyntaxLanguage,
+        language: VikerSyntaxLanguage,
         query: String,
         owner: EditorContent
-    ) throws -> RighterLspRequest {
+    ) throws -> VikerLspRequest {
         let request = try workspace.requestWorkspaceSymbols(language: language, query: query)
         if let requestID = request.id {
             pendingOwnerByRequestID[requestID] = WeakEditorContent(owner)
@@ -2203,18 +2203,18 @@ final class RighterLspWorkspaceSession: NSObject {
         return request
     }
 
-    func workspaceSymbols(requestID: UInt64) throws -> [RighterWorkspaceSymbol] {
+    func workspaceSymbols(requestID: UInt64) throws -> [VikerWorkspaceSymbol] {
         try workspace.workspaceSymbols(requestId: requestID)
     }
 
-    func serverInfo(for language: RighterSyntaxLanguage) throws -> RighterLspServerInfo? {
+    func serverInfo(for language: VikerSyntaxLanguage) throws -> VikerLspServerInfo? {
         try workspace.listLspServers().first { $0.language == language }
     }
 
-    func startLsp(language: RighterSyntaxLanguage, owner: EditorContent) throws -> RighterLspServerStatus {
+    func startLsp(language: VikerSyntaxLanguage, owner: EditorContent) throws -> VikerLspServerStatus {
         let status = try workspace.startLsp(language: language)
         ensurePolling()
-        broadcast(RighterLspWorkspaceEvent(
+        broadcast(VikerLspWorkspaceEvent(
             kind: .ready,
             language: language,
             uri: nil,
@@ -2225,9 +2225,9 @@ final class RighterLspWorkspaceSession: NSObject {
         return status
     }
 
-    func stopLsp(language: RighterSyntaxLanguage) throws {
+    func stopLsp(language: VikerSyntaxLanguage) throws {
         try workspace.stopLsp(language: language)
-        broadcast(RighterLspWorkspaceEvent(
+        broadcast(VikerLspWorkspaceEvent(
             kind: .ready,
             language: language,
             uri: nil,
@@ -2237,14 +2237,14 @@ final class RighterLspWorkspaceSession: NSObject {
         pollSoon()
     }
 
-    fileprivate func state(for editor: RighterEditor) throws -> EditorLspState {
+    fileprivate func state(for editor: VikerEditor) throws -> EditorLspState {
         let editorID = ObjectIdentifier(editor)
         let document = documentByEditorID[editorID]
         let status = try workspace.status()
         let serverStatus = document.flatMap { document in
             status.servers.first { $0.language == document.language }
         }
-        let diagnostics: [RighterDiagnostic]
+        let diagnostics: [VikerDiagnostic]
         if document == nil {
             diagnostics = []
         } else {
@@ -2258,7 +2258,7 @@ final class RighterLspWorkspaceSession: NSObject {
         )
     }
 
-    private func isLanguageRunning(_ language: RighterSyntaxLanguage) -> Bool {
+    private func isLanguageRunning(_ language: VikerSyntaxLanguage) -> Bool {
         guard let status = try? workspace.status() else { return false }
         return status.servers.contains { $0.language == language && $0.running }
     }
@@ -2296,7 +2296,7 @@ final class RighterLspWorkspaceSession: NSObject {
                 dispatch(event)
             }
         } catch {
-            let event = RighterLspWorkspaceEvent(
+            let event = VikerLspWorkspaceEvent(
                 kind: .error,
                 language: nil,
                 uri: nil,
@@ -2307,7 +2307,7 @@ final class RighterLspWorkspaceSession: NSObject {
         }
     }
 
-    private func dispatch(_ event: RighterLspWorkspaceEvent) {
+    private func dispatch(_ event: VikerLspWorkspaceEvent) {
         var deliveredOwnerIDs = Set<ObjectIdentifier>()
 
         if let requestID = event.requestId,
@@ -2331,7 +2331,7 @@ final class RighterLspWorkspaceSession: NSObject {
         }
     }
 
-    private func broadcast(_ event: RighterLspWorkspaceEvent) {
+    private func broadcast(_ event: VikerLspWorkspaceEvent) {
         for owner in liveOwners() {
             owner.handleLspWorkspaceEvent(event, session: self)
         }
@@ -2355,7 +2355,7 @@ final class RighterLspWorkspaceSession: NSObject {
         pendingOwnerByRequestID = pendingOwnerByRequestID.filter { $0.value.value != nil }
     }
 
-    private func isTerminalEvent(_ kind: RighterLspEventKind) -> Bool {
+    private func isTerminalEvent(_ kind: VikerLspEventKind) -> Bool {
         switch kind {
         case .completionUpdated, .hoverUpdated, .referencesUpdated, .workspaceSymbolsUpdated, .formattingApplied, .renameApplied, .error:
             return true
@@ -2366,9 +2366,9 @@ final class RighterLspWorkspaceSession: NSObject {
 }
 
 fileprivate struct EditorLspState {
-    let document: RighterLspDocument?
-    let serverStatus: RighterLspServerStatus?
-    let diagnostics: [RighterDiagnostic]
+    let document: VikerLspDocument?
+    let serverStatus: VikerLspServerStatus?
+    let diagnostics: [VikerDiagnostic]
     let message: String?
 }
 
@@ -2393,10 +2393,10 @@ private final class EditorSymbolTarget: NSObject {
 }
 
 private final class EditorLspMenuPayload: NSObject {
-    let language: RighterSyntaxLanguage
-    let serverInfo: RighterLspServerInfo?
+    let language: VikerSyntaxLanguage
+    let serverInfo: VikerLspServerInfo?
 
-    init(language: RighterSyntaxLanguage, serverInfo: RighterLspServerInfo? = nil) {
+    init(language: VikerSyntaxLanguage, serverInfo: VikerLspServerInfo? = nil) {
         self.language = language
         self.serverInfo = serverInfo
     }

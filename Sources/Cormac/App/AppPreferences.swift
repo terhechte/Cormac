@@ -54,6 +54,7 @@ final class AppPreferences {
         case onboardingCompleted = "Cormac.preferences.onboardingCompleted"
         case entryDefaultWidth = "Cormac.preferences.entryDefaultWidth"
         case quickTerminalDefaultHeight = "Cormac.preferences.quickTerminalDefaultHeight"
+        case folderWorkspaceInitialCard = "Cormac.preferences.folderWorkspaceInitialCard"
         case terminalFontSize = "Cormac.preferences.terminalFontSize"
         case useDefaultGhostyConfig = "Cormac.preferences.useDefaultGhostyConfig"
         case ghostyConfigOverridePath = "Cormac.preferences.ghostyConfigOverridePath"
@@ -66,6 +67,20 @@ final class AppPreferences {
         case agentCustomNotificationsEnabled = "Cormac.preferences.agentCustomNotificationsEnabled"
         case globalCLIInstallDirectory = "Cormac.preferences.globalCLIInstallDirectory"
         case globalCLIInstallDate = "Cormac.preferences.globalCLIInstallDate"
+    }
+
+    enum FolderWorkspaceInitialCard: String, CaseIterable {
+        case terminal
+        case codingAgent
+        case fileList
+
+        var title: String {
+            switch self {
+            case .terminal: return "Terminal"
+            case .codingAgent: return "Coding Agent (ACP)"
+            case .fileList: return "File Browser"
+            }
+        }
     }
 
     private let defaults: UserDefaults
@@ -141,6 +156,22 @@ final class AppPreferences {
             let clamped = min(max(newValue, QuickTerminalState.minimumHeight), QuickTerminalState.maximumHeight)
             defaults.set(clamped, forKey: Key.quickTerminalDefaultHeight.rawValue)
             post(.quickTerminalDefaultHeight)
+        }
+    }
+
+    // MARK: - Folder workspace initial card
+
+    var folderWorkspaceInitialCard: FolderWorkspaceInitialCard {
+        get {
+            guard let raw = defaults.string(forKey: Key.folderWorkspaceInitialCard.rawValue),
+                  let value = FolderWorkspaceInitialCard(rawValue: raw) else {
+                return .terminal
+            }
+            return value
+        }
+        set {
+            defaults.set(newValue.rawValue, forKey: Key.folderWorkspaceInitialCard.rawValue)
+            post(.folderWorkspaceInitialCard)
         }
     }
 

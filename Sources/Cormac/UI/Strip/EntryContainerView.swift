@@ -39,6 +39,7 @@ final class EntryContainerView: NSView, NSGestureRecognizerDelegate {
 
     var onResizeCommit: ((CGFloat) -> Void)?
     var onActivate: (() -> Void)?
+    var onRevealRequest: (() -> Void)?
     var onCardDragStart: (() -> Void)?
     var onCardDragChange: ((CGFloat) -> Void)?
     var onCardDragEnd: ((CGFloat) -> Void)?
@@ -193,15 +194,28 @@ final class EntryContainerView: NSView, NSGestureRecognizerDelegate {
     }
 
     override func hitTest(_ point: NSPoint) -> NSView? {
-        // Activate on any click in the header — preserves the AppKit
-        // behaviour of focusing the entry when the user clicks the title
-        // bar, even on a non-button area. The hit view is returned
-        // unchanged so SwiftUI button taps fire normally.
+        // Reveal on mouse selection anywhere in the card, while preserving
+        // header activation and returning the actual hit view unchanged so
+        // content clicks and SwiftUI button taps still flow normally.
         let hit = super.hitTest(point)
-        if hit != nil, headerHostingController.view.frame.contains(point) {
-            onActivate?()
+        if hit != nil {
+            if Self.isMouseDownEvent(NSApp.currentEvent) {
+                onRevealRequest?()
+            }
+            if headerHostingController.view.frame.contains(point) {
+                onActivate?()
+            }
         }
         return hit
+    }
+
+    private static func isMouseDownEvent(_ event: NSEvent?) -> Bool {
+        switch event?.type {
+        case .leftMouseDown, .rightMouseDown, .otherMouseDown:
+            return true
+        default:
+            return false
+        }
     }
 
     override func layout() {

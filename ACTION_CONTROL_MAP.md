@@ -146,11 +146,11 @@ cedit Sources/App.swift
 
 | Action | Shortcut / invocation | Code entry point |
 | --- | --- | --- |
-| Insert/mutate editor text | Typing or paste | `Sources/Cormac/UI/Content/EditorContent.swift` - `handleKeyDown(_:)` -> `RighterEditor.processKey(event:)`; `paste(_:)` -> `RighterEditor.inputText(text:)` |
-| Paste editor text | `Cmd+V` | `RighterEditorCanvasView.paste(_:)` -> `EditorContent.paste(_:)` |
+| Insert/mutate editor text | Typing or paste | `Sources/Cormac/UI/Content/EditorContent.swift` - `handleKeyDown(_:)` -> `VikerEditor.processKey(event:)`; `paste(_:)` -> `VikerEditor.inputText(text:)` |
+| Paste editor text | `Cmd+V` | `VikerEditorCanvasView.paste(_:)` -> `EditorContent.paste(_:)` |
 | Save editor | `Cmd+S`, toolbar, Card menu | `EditorContent.save()` / `saveDocument()` |
-| Set editor cursor by click | Mouse click | `EditorContent.handleMouseDown(_:)` -> `RighterEditor.setCursor(row:column:)` |
-| Extend selection | Shift-click / drag | `EditorContent.handleMouseDown(_:)`, `handleMouseDragged(_:)` -> `RighterEditor.extendSelection(...)` |
+| Set editor cursor by click | Mouse click | `EditorContent.handleMouseDown(_:)` -> `VikerEditor.setCursor(row:column:)` |
+| Extend selection | Shift-click / drag | `EditorContent.handleMouseDown(_:)`, `handleMouseDragged(_:)` -> `VikerEditor.extendSelection(...)` |
 | Block selection | Option-click drag | `EditorContent.handleMouseDown(_:)` with `.block` selection mode |
 | Select word | Double-click | `EditorContent.selectWord(at:)` |
 | Select line | Triple-click | `EditorContent.selectLine(at:)` |

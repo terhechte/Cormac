@@ -1,3 +1,4 @@
+import AppKit
 import CormacDesignSystem
 import SwiftUI
 import UniformTypeIdentifiers
@@ -7,7 +8,7 @@ public struct ConversationView: View {
     private let actions: ConversationViewActions
 
     @Environment(\.conversationDesignTokens) private var tokens
-    @FocusState private var isComposerFocused: Bool
+    @State private var composerFocusRequestID: UUID?
     @State private var isDropTargeted = false
     @State private var guardrailDetails: ConversationGuardrailNotice?
 
@@ -69,6 +70,14 @@ public struct ConversationView: View {
                 notice: notice,
                 onOpenSettings: { actions.openGuardrailSettings(notice) }
             )
+        }
+        .onAppear {
+            if state.composerFocusRequestID != nil {
+                focusComposer()
+            }
+        }
+        .onChange(of: state.composerFocusRequestID) { _, _ in
+            focusComposer()
         }
     }
 
@@ -186,14 +195,17 @@ public struct ConversationView: View {
             }
 
             HStack(alignment: .center, spacing: 10) {
-                TextField(state.composerPlaceholder, text: $state.composerText, axis: .vertical)
-                    .textFieldStyle(.plain)
-                    .font(.system(size: tokens.typography.bodySize + 1))
-                    .lineLimit(1 ... 6)
-                    .padding(.vertical, 10)
+                ConversationComposerTextInput(
+                    text: $state.composerText,
+                    placeholder: state.composerPlaceholder,
+                    fontSize: tokens.typography.bodySize + 1,
+                    focusRequestID: composerFocusRequestID,
+                    onSubmit: actions.submit
+                )
                     .frame(minHeight: 34)
-                    .focused($isComposerFocused)
-                    .onSubmit(actions.submit)
+                    .onChange(of: state.composerText) { _, newText in
+                        actions.composerTextChanged(newText)
+                    }
                     .accessibilityLabel("Message input")
 
                 if state.memoryMode != .off {
@@ -241,7 +253,9 @@ public struct ConversationView: View {
                 .disabled(!canSubmit)
             }
 
-            if state.isSkillAutocompleteActive {
+            if state.isMentionAutocompleteActive {
+                mentionAutocompleteList
+            } else if state.isSkillAutocompleteActive {
                 skillAutocompleteList
             }
 
@@ -274,6 +288,10 @@ public struct ConversationView: View {
         }
         .padding(.horizontal, tokens.spacing.medium)
         .padding(.vertical, tokens.spacing.small)
+    }
+
+    private func focusComposer() {
+        composerFocusRequestID = UUID()
     }
 
     private var canSubmit: Bool {
@@ -318,6 +336,66 @@ public struct ConversationView: View {
         .help(help)
     }
 
+    private var mentionAutocompleteList: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("Files")
+                .font(.caption2.weight(.semibold))
+                .foregroundStyle(.secondary)
+
+            if state.mentionSuggestions.isEmpty {
+                Text("No matching files")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .padding(.vertical, 6)
+            } else {
+                ScrollView(.vertical, showsIndicators: true) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        ForEach(state.mentionSuggestions) { suggestion in
+                            Button {
+                                actions.selectMentionSuggestion(suggestion)
+                                focusComposer()
+                            } label: {
+                                HStack(alignment: .top, spacing: 8) {
+                                    Image(systemName: suggestion.kind == .directory ? "folder" : "doc")
+                                        .font(.caption.weight(.semibold))
+                                        .foregroundStyle(.secondary)
+                                        .frame(width: 14, height: 14)
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(suggestion.name)
+                                            .font(.caption.weight(.semibold))
+                                            .foregroundStyle(.primary)
+                                            .lineLimit(1)
+                                        Text(suggestion.displayPath)
+                                            .font(.caption2)
+                                            .foregroundStyle(.secondary)
+                                            .lineLimit(1)
+                                    }
+                                }
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 6)
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("Insert file \(suggestion.name)")
+                        }
+                    }
+                    .padding(.vertical, 2)
+                }
+                .frame(maxHeight: 180)
+            }
+        }
+        .padding(10)
+        .background(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .fill(Color.primary.opacity(0.035))
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .strokeBorder(Color.primary.opacity(tokens.hairlineOpacity))
+        )
+    }
+
     private var skillAutocompleteList: some View {
         VStack(alignment: .leading, spacing: 6) {
             Text("Skills")
@@ -335,7 +413,7 @@ public struct ConversationView: View {
                         ForEach(state.skillSuggestions) { skill in
                             Button {
                                 actions.selectSkillSuggestion(skill)
-                                isComposerFocused = true
+                                focusComposer()
                             } label: {
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text("$\(skill.name)")
@@ -699,6 +777,165 @@ private extension ConversationViewState {
 
 private func clampedNetworkAccess(for sandboxMode: ConversationSandboxMode, networkAccess: Bool) -> Bool {
     sandboxMode == .workspaceWrite ? networkAccess : false
+}
+
+private struct ConversationComposerTextInput: NSViewRepresentable {
+    @Binding var text: String
+    let placeholder: String
+    let fontSize: CGFloat
+    let focusRequestID: UUID?
+    let onSubmit: () -> Void
+
+    func makeNSView(context: Context) -> ConversationComposerTextInputView {
+        let view = ConversationComposerTextInputView()
+        view.onTextChange = { text = $0 }
+        return view
+    }
+
+    func updateNSView(_ view: ConversationComposerTextInputView, context: Context) {
+        view.onTextChange = { text = $0 }
+        view.configure(
+            text: text,
+            placeholder: placeholder,
+            font: .systemFont(ofSize: fontSize),
+            onSubmit: onSubmit
+        )
+        view.focusIfNeeded(requestID: focusRequestID)
+    }
+}
+
+private final class ConversationComposerTextInputView: NSView, NSTextViewDelegate {
+    let textView = ConversationComposerTextView()
+    private let placeholderLabel = NSTextField(labelWithString: "")
+    private var lastFocusRequestID: UUID?
+    private var measuredWidth: CGFloat = 0
+
+    var onTextChange: ((String) -> Void)?
+
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        setup()
+    }
+
+    required init?(coder: NSCoder) {
+        super.init(coder: coder)
+        setup()
+    }
+
+    override var acceptsFirstResponder: Bool { true }
+
+    override func becomeFirstResponder() -> Bool {
+        window?.makeFirstResponder(textView) ?? false
+    }
+
+    override var intrinsicContentSize: NSSize {
+        let width = max(bounds.width, 120)
+        textView.textContainer?.containerSize = NSSize(
+            width: width,
+            height: CGFloat.greatestFiniteMagnitude
+        )
+        if let layoutManager = textView.layoutManager,
+           let textContainer = textView.textContainer {
+            layoutManager.ensureLayout(for: textContainer)
+            let usedHeight = layoutManager.usedRect(for: textContainer).height
+            let height = ceil(usedHeight + textView.textContainerInset.height * 2)
+            return NSSize(width: NSView.noIntrinsicMetric, height: min(max(34, height), 126))
+        }
+        return NSSize(width: NSView.noIntrinsicMetric, height: 34)
+    }
+
+    override func layout() {
+        super.layout()
+        if abs(bounds.width - measuredWidth) > 0.5 {
+            measuredWidth = bounds.width
+            invalidateIntrinsicContentSize()
+        }
+    }
+
+    func configure(text: String, placeholder: String, font: NSFont, onSubmit: @escaping () -> Void) {
+        textView.submit = onSubmit
+        textView.font = font
+        placeholderLabel.font = font
+        placeholderLabel.stringValue = placeholder
+        if textView.string != text {
+            textView.string = text
+            updatePlaceholderVisibility()
+            invalidateIntrinsicContentSize()
+        }
+    }
+
+    func focusIfNeeded(requestID: UUID?) {
+        guard let requestID, requestID != lastFocusRequestID else { return }
+        lastFocusRequestID = requestID
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            self.window?.makeFirstResponder(self.textView)
+        }
+    }
+
+    func textDidChange(_ notification: Notification) {
+        updatePlaceholderVisibility()
+        invalidateIntrinsicContentSize()
+        onTextChange?(textView.string)
+    }
+
+    private func setup() {
+        textView.delegate = self
+        textView.drawsBackground = false
+        textView.isRichText = false
+        textView.importsGraphics = false
+        textView.allowsUndo = true
+        textView.isHorizontallyResizable = false
+        textView.isVerticallyResizable = true
+        textView.textContainerInset = NSSize(width: 0, height: 7)
+        textView.textContainer?.lineFragmentPadding = 0
+        textView.textContainer?.widthTracksTextView = true
+        textView.textContainer?.heightTracksTextView = false
+        textView.translatesAutoresizingMaskIntoConstraints = false
+
+        placeholderLabel.textColor = .placeholderTextColor
+        placeholderLabel.lineBreakMode = .byTruncatingTail
+        placeholderLabel.translatesAutoresizingMaskIntoConstraints = false
+
+        addSubview(textView)
+        addSubview(placeholderLabel)
+
+        NSLayoutConstraint.activate([
+            textView.leadingAnchor.constraint(equalTo: leadingAnchor),
+            textView.trailingAnchor.constraint(equalTo: trailingAnchor),
+            textView.topAnchor.constraint(equalTo: topAnchor),
+            textView.bottomAnchor.constraint(equalTo: bottomAnchor),
+
+            placeholderLabel.leadingAnchor.constraint(equalTo: leadingAnchor),
+            placeholderLabel.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor),
+            placeholderLabel.topAnchor.constraint(equalTo: topAnchor, constant: 8),
+        ])
+
+        updatePlaceholderVisibility()
+    }
+
+    private func updatePlaceholderVisibility() {
+        placeholderLabel.isHidden = !textView.string.isEmpty
+    }
+}
+
+private final class ConversationComposerTextView: NSTextView {
+    var submit: (() -> Void)?
+
+    override func keyDown(with event: NSEvent) {
+        let isReturn = event.keyCode == 36 || event.keyCode == 76
+        if isReturn {
+            if event.modifierFlags.contains(.shift) {
+                insertNewlineIgnoringFieldEditor(self)
+                return
+            }
+            if event.modifierFlags.intersection([.control, .option]).isEmpty {
+                submit?()
+                return
+            }
+        }
+        super.keyDown(with: event)
+    }
 }
 
 private struct CustomModelSheet: View {

@@ -10,7 +10,7 @@
 - `Sources/Cormac`: the minimal AppKit host application
 - `Sources/CormacACP`: Agent Client Protocol card support
 - `Sources/CormacAgentHook`: helper used by terminal-agent notification hooks
-- `RighterKit`: local Swift package that wraps checked-in Git LFS static archives
+- `VikerKit`: local Swift package that wraps checked-in Git LFS static archives
 - `Scripts/build-ghosttykit.sh`: helper to rebuild the local Ghostty xcframework
 - `Scripts/build-mlx-metallib.sh`: helper used by Xcode and the SwiftPM bundler to build `mlx.metallib`
 - `Scripts/make-app-bundle.sh`: packages the SwiftPM executable as `Build/Cormac.app` with Ghostty resources
@@ -40,11 +40,11 @@ sudo xcode-select -s /Applications/Xcode.app/Contents/Developer
 xcodebuild -downloadComponent MetalToolchain
 ```
 
-- **Git LFS**: required for the static archives in `RighterKit/RighterKitFFI.xcframework`. Without LFS, the linker will see pointer files instead of real `.a` archives.
+- **Git LFS**: required for the static archives in `VikerKit/VikerKitFFI.xcframework`. Without LFS, the linker will see pointer files instead of real `.a` archives.
 - **libgit2**: `Package.swift` and `Cormac.xcodeproj` link `-lgit2` from `/opt/homebrew/opt/libgit2/lib`. If Homebrew is installed somewhere else, update the library search paths in both places.
 - **Zig**: Ghostty requires Zig 0.15.2 or newer. `Scripts/build-ghosttykit.sh` automatically prefers `/opt/homebrew/opt/zig@0.15/bin/zig`; set `ZIG_BIN=/path/to/zig` if you need a different install.
 
-Rust is not needed for normal Cormac development. `RighterKit`'s generated Swift wrapper and binary xcframework are checked into this repository; Rust is only needed if you regenerate that package from its upstream source.
+Rust is not needed for normal Cormac development. `VikerKit`'s generated Swift wrapper and binary xcframework are checked into this repository; Rust is only needed if you regenerate that package from its upstream source.
 
 ### First Checkout
 
@@ -132,7 +132,7 @@ Running the bundled app gives Ghostty access to its `terminfo` database and shel
 - `zig ... is missing, broken, or older than 0.15.2`: run `brew install zig@0.15`, or set `ZIG_BIN` to a Zig 0.15.2+ binary.
 - `cannot execute tool 'metal' due to missing Metal Toolchain`: run `xcodebuild -downloadComponent MetalToolchain`.
 - `MLX Metal kernels not found`: let Xcode resolve packages once, or run `swift build` before calling `Scripts/build-mlx-metallib.sh` directly.
-- Linker errors from `RighterKitFFI.xcframework` archives: run `git lfs pull` and verify the `.a` files are real archives, not Git LFS pointer files.
+- Linker errors from `VikerKitFFI.xcframework` archives: run `git lfs pull` and verify the `.a` files are real archives, not Git LFS pointer files.
 
 ## GitHub Release Build
 

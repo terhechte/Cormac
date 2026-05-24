@@ -78,7 +78,7 @@
 		C0D0A0030000000000000001 /* wizard-attention.png in Resources */ = {isa = PBXBuildFile; fileRef = C0D0A0030000000000000002 /* wizard-attention.png */; };
 		C0D0A0040000000000000001 /* new-icon.icon in Resources */ = {isa = PBXBuildFile; fileRef = C0D0A0040000000000000002 /* new-icon.icon */; };
 		C0DEFACE0C0A000000000002 /* ConversationView in Frameworks */ = {isa = PBXBuildFile; productRef = C0DEFACE0C0A000000000001 /* ConversationView */; };
-		C3BAE12CDDD44982B1298623 /* RighterKit in Frameworks */ = {isa = PBXBuildFile; productRef = C21053F2085B4050AF1C9BFA /* RighterKit */; };
+		C3BAE12CDDD44982B1298623 /* VikerKit in Frameworks */ = {isa = PBXBuildFile; productRef = C21053F2085B4050AF1C9BFA /* VikerKit */; };
 		C6DAB3E5135995A529CDB07D /* WorkspaceWindowController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 31EB38063A3244EC81E2E544 /* WorkspaceWindowController.swift */; };
 		C72881250D6494E8C1A37DBC /* MinimapView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F2150CE5CFE204BD4AC96A2A /* MinimapView.swift */; };
 		CD2C11D329E34E303CBECD5D /* ghostty in Resources */ = {isa = PBXBuildFile; fileRef = E87F9447E8996A74284A42FA /* ghostty */; };
@@ -209,7 +209,7 @@
 				E4C3BFD4802B3878289A87FD /* CormacACP in Frameworks */,
 				C0DEFACE0C0A000000000002 /* ConversationView in Frameworks */,
 				ACACA0F2F9D0C3DCF0AADAD9 /* CormacVimBindings in Frameworks */,
-				C3BAE12CDDD44982B1298623 /* RighterKit in Frameworks */,
+				C3BAE12CDDD44982B1298623 /* VikerKit in Frameworks */,
 				B0B56A209956CD83D00E4E41 /* ApplicationServices.framework in Frameworks */,
 				14F5B640ECE18E5E7BEF66E6 /* Carbon.framework in Frameworks */,
 				B88A6B52142E2AA63D5B9EE3 /* UserNotifications.framework in Frameworks */,
@@ -618,7 +618,7 @@
 				4E1133F5BC5D407FC4A86B77 /* CormacACP */,
 				C0DEFACE0C0A000000000001 /* ConversationView */,
 				26BD013B7DC46FDC00608869 /* CormacVimBindings */,
-				C21053F2085B4050AF1C9BFA /* RighterKit */,
+				C21053F2085B4050AF1C9BFA /* VikerKit */,
 			);
 			productName = Cormac;
 			productReference = 027E77F1781E91D8E4EF4046 /* Cormac.app */;
@@ -670,7 +670,7 @@
 			minimizedProjectReferenceProxies = 1;
 			packageReferences = (
 				33D6C6B1F22A46B77E105C05 /* XCLocalSwiftPackageReference "." */,
-				131738AFDEB249AEBA35829B /* XCLocalSwiftPackageReference "RighterKit" */,
+				131738AFDEB249AEBA35829B /* XCLocalSwiftPackageReference "VikerKit" */,
 			);
 			projectDirPath = "";
 			projectRoot = "";
@@ -1117,9 +1117,9 @@
 /* End XCConfigurationList section */
 
 /* Begin XCLocalSwiftPackageReference section */
-		131738AFDEB249AEBA35829B /* XCLocalSwiftPackageReference "RighterKit" */ = {
+		131738AFDEB249AEBA35829B /* XCLocalSwiftPackageReference "VikerKit" */ = {
 			isa = XCLocalSwiftPackageReference;
-			relativePath = RighterKit;
+			relativePath = VikerKit;
 		};
 		33D6C6B1F22A46B77E105C05 /* XCLocalSwiftPackageReference "." */ = {
 			isa = XCLocalSwiftPackageReference;
@@ -1152,10 +1152,10 @@
 			isa = XCSwiftPackageProductDependency;
 			productName = ConversationView;
 		};
-		C21053F2085B4050AF1C9BFA /* RighterKit */ = {
+		C21053F2085B4050AF1C9BFA /* VikerKit */ = {
 			isa = XCSwiftPackageProductDependency;
-			package = 131738AFDEB249AEBA35829B /* XCLocalSwiftPackageReference "RighterKit" */;
-			productName = RighterKit;
+			package = 131738AFDEB249AEBA35829B /* XCLocalSwiftPackageReference "VikerKit" */;
+			productName = VikerKit;
 		};
 		E7C0606F0867BE570CA04426 /* GridLinked */ = {
 			isa = XCSwiftPackageProductDependency;

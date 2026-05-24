@@ -7,7 +7,7 @@ import CormacVimBindings
 import Foundation
 import GhosttyKit
 import GridLinked
-import RighterKit
+import VikerKit
 import SwiftUI
 
 enum ImageZoomDirection {
@@ -162,7 +162,7 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NST
         return view
     }()
     private var paneContentsByWorkspace: [Workspace.ID: [PaneID: any WorkspaceEntryContent]] = [:]
-    private var righterLspSessionsByWorkspace: [Workspace.ID: RighterLspWorkspaceSession] = [:]
+    private var vikerLspSessionsByWorkspace: [Workspace.ID: VikerLspWorkspaceSession] = [:]
     private var containersByWorkspace: [Workspace.ID: [WorkspaceEntry.ID: EntryContainerView]] = [:]
     private var quickTerminalPanels: [Workspace.ID: QuickTerminalPanel] = [:]
     private var historyWindows: [WorkspaceEntry.ID: PaneHistoryWindowController] = [:]
@@ -410,16 +410,37 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NST
     }
 
     /// Public focus-entry entry-point used by the command palette.
-    func focusEntry(_ entryID: WorkspaceEntry.ID, in workspaceID: Workspace.ID) {
+    func focusEntry(
+        _ entryID: WorkspaceEntry.ID,
+        in workspaceID: Workspace.ID,
+        focusPrimaryInput: Bool = false
+    ) {
         activateWorkspace(workspaceID)
-        activateEntry(entryID, paneID: nil, in: workspaceID, scroll: true)
+        activateEntry(
+            entryID,
+            paneID: nil,
+            in: workspaceID,
+            scroll: true,
+            focusBehavior: focusPrimaryInput ? .primaryInput : .automatic
+        )
     }
 
     /// Focus a specific pane within an entry. Used by ⌘F to jump to a
     /// terminal result.
-    func focusPane(entryID: WorkspaceEntry.ID, paneID: PaneID, in workspaceID: Workspace.ID) {
+    func focusPane(
+        entryID: WorkspaceEntry.ID,
+        paneID: PaneID,
+        in workspaceID: Workspace.ID,
+        focusPrimaryInput: Bool = false
+    ) {
         activateWorkspace(workspaceID)
-        activateEntry(entryID, paneID: paneID, in: workspaceID, scroll: true)
+        activateEntry(
+            entryID,
+            paneID: paneID,
+            in: workspaceID,
+            scroll: true,
+            focusBehavior: focusPrimaryInput ? .primaryInput : .automatic
+        )
     }
 
     /// Focus a WebView pane and scroll the first occurrence of `query`
@@ -589,7 +610,7 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NST
         }
         if rootFolder != nil {
             refreshRecentFolders()
-            resetRighterLspSession(for: workspaceID)
+            resetVikerLspSession(for: workspaceID)
         }
         return didUpdate
     }
@@ -1892,10 +1913,14 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NST
     private func createWorkspace(rootedAt url: URL) {
         RecentFolders.shared.record(url)
         let title = url.lastPathComponent.isEmpty ? nextWorkspaceTitle() : url.lastPathComponent
-        var workspace = Workspace.withOneTerminal(
+        let initialEntry = preferredFolderWorkspaceInitialEntry(rootedAt: url)
+        var workspace = Workspace(
             title: title,
             rootFolder: url,
-            accentColor: .preset(store.workspaces.count)
+            accentColor: .preset(store.workspaces.count),
+            entries: [initialEntry],
+            activeEntryID: initialEntry.id,
+            activePaneID: initialEntry.splitTree.firstPaneID
         )
         workspace.quickTerminal.height = AppPreferences.shared.quickTerminalDefaultHeight
         store.addWorkspace(workspace, activate: true)
@@ -1906,17 +1931,47 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NST
         guard let workspaceID = workspace?.id else { return }
         RecentFolders.shared.record(url)
 
+        let initialEntry = store.workspace(with: workspaceID)?.entries.isEmpty == true
+            ? preferredFolderWorkspaceInitialEntry(rootedAt: url)
+            : nil
+
         store.update(workspaceID) { workspace in
             workspace.rootFolder = url
             workspace.title = url.lastPathComponent.isEmpty ? workspace.title : url.lastPathComponent
+            if let initialEntry {
+                workspace.entries = [initialEntry]
+                workspace.activeEntryID = initialEntry.id
+                workspace.activePaneID = initialEntry.splitTree.firstPaneID
+            }
         }
 
         refreshRecentFolders()
-        resetRighterLspSession(for: workspaceID)
+        resetVikerLspSession(for: workspaceID)
+    }
 
-        if store.workspace(with: workspaceID)?.entries.isEmpty == true {
-            insertNewTerminalEntry(position: .atEnd)
+    private func preferredFolderWorkspaceInitialEntry(rootedAt url: URL) -> WorkspaceEntry {
+        var entry: WorkspaceEntry
+        switch AppPreferences.shared.folderWorkspaceInitialCard {
+        case .terminal:
+            entry = .terminal()
+            entry.width = AppPreferences.shared.entryDefaultWidth
+        case .fileList:
+            entry = .fileList(url: url)
+            entry.width = AppPreferences.shared.entryDefaultWidth
+        case .codingAgent:
+            if let client = ACPClientStore.shared.preferredClient {
+                ACPClientStore.shared.selectClient(id: client.id)
+                entry = .codingAgent(configuration: ACPAgentEntryConfiguration(client: client))
+                entry.width = max(AppPreferences.shared.entryDefaultWidth, 760)
+            } else {
+                entry = .terminal()
+                entry.width = AppPreferences.shared.entryDefaultWidth
+                DispatchQueue.main.async {
+                    SettingsWindowController.shared.present(tab: .agents)
+                }
+            }
         }
+        return entry
     }
 
     private func refreshRecentFolders() {
@@ -2906,7 +2961,18 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NST
 
     // MARK: - Activation
 
-    private func activateEntry(_ entryID: WorkspaceEntry.ID, paneID desiredPaneID: PaneID?, in workspaceID: Workspace.ID, scroll: Bool) {
+    private enum EntryActivationFocusBehavior {
+        case automatic
+        case primaryInput
+    }
+
+    private func activateEntry(
+        _ entryID: WorkspaceEntry.ID,
+        paneID desiredPaneID: PaneID?,
+        in workspaceID: Workspace.ID,
+        scroll: Bool,
+        focusBehavior: EntryActivationFocusBehavior = .automatic
+    ) {
         if store.activeWorkspaceID != workspaceID {
             store.setActiveWorkspace(workspaceID)
         }
@@ -2934,7 +3000,9 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NST
         updateContainerActivation(in: workspaceID)
 
         if let content = paneContentsByWorkspace[workspaceID]?[resolvedPaneID] {
-            if !firstResponderIsWithin(content.view) {
+            if focusBehavior == .primaryInput {
+                content.makeFirstResponder()
+            } else if !firstResponderIsWithin(content.view) {
                 content.makeFirstResponder()
             }
         }
@@ -4655,25 +4723,25 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NST
         return content
     }
 
-    private func righterLspSession(
+    private func vikerLspSession(
         for workspaceID: Workspace.ID,
         documentURL: URL
-    ) throws -> RighterLspWorkspaceSession {
-        let workspaceRootURL = righterLspRootURL(for: workspaceID, documentURL: documentURL)
+    ) throws -> VikerLspWorkspaceSession {
+        let workspaceRootURL = vikerLspRootURL(for: workspaceID, documentURL: documentURL)
 
-        if let existing = righterLspSessionsByWorkspace[workspaceID] {
+        if let existing = vikerLspSessionsByWorkspace[workspaceID] {
             if store.workspace(with: workspaceID)?.rootFolder == nil || existing.rootURL == workspaceRootURL {
                 return existing
             }
             existing.stop()
         }
 
-        let session = try RighterLspWorkspaceSession(rootURL: workspaceRootURL)
-        righterLspSessionsByWorkspace[workspaceID] = session
+        let session = try VikerLspWorkspaceSession(rootURL: workspaceRootURL)
+        vikerLspSessionsByWorkspace[workspaceID] = session
         return session
     }
 
-    private func righterLspRootURL(for workspaceID: Workspace.ID, documentURL: URL) -> URL {
+    private func vikerLspRootURL(for workspaceID: Workspace.ID, documentURL: URL) -> URL {
         (store.workspace(with: workspaceID)?.rootFolder ?? documentURL.deletingLastPathComponent())
             .standardizedFileURL
     }
@@ -4684,11 +4752,11 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NST
         documentURL: URL,
         mode: EditorLspAttachmentMode = .createIfNeeded
     ) {
-        let rootURL = righterLspRootURL(for: workspaceID, documentURL: documentURL)
+        let rootURL = vikerLspRootURL(for: workspaceID, documentURL: documentURL)
         content.setWorkspaceRoot(rootURL)
 
         if mode == .existingOnly {
-            guard let session = righterLspSessionsByWorkspace[workspaceID],
+            guard let session = vikerLspSessionsByWorkspace[workspaceID],
                   session.rootURL == rootURL else {
                 return
             }
@@ -4701,15 +4769,15 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NST
         }
 
         do {
-            let session = try righterLspSession(for: workspaceID, documentURL: documentURL)
+            let session = try vikerLspSession(for: workspaceID, documentURL: documentURL)
             try content.attachLspSession(session)
         } catch {
             content.presentLspUnavailable(error)
         }
     }
 
-    private func resetRighterLspSession(for workspaceID: Workspace.ID) {
-        righterLspSessionsByWorkspace.removeValue(forKey: workspaceID)?.stop()
+    private func resetVikerLspSession(for workspaceID: Workspace.ID) {
+        vikerLspSessionsByWorkspace.removeValue(forKey: workspaceID)?.stop()
 
         let editors = (paneContentsByWorkspace[workspaceID] ?? [:]).values.compactMap { content -> EditorContent? in
             content as? EditorContent
@@ -5032,6 +5100,9 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NST
         container.onActivate = { [weak self] in
             self?.activateWorkspace(workspaceID)
             self?.activateEntry(entry.id, paneID: nil, in: workspaceID, scroll: false)
+        }
+        container.onRevealRequest = { [weak self] in
+            self?.stripViews[workspaceID]?.scrollEntryIntoView(entry.id, animated: true)
         }
         container.onCardDragStart = { [weak self, weak container] in
             guard let self,
@@ -5707,7 +5778,7 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NST
                 content.willClose()
             }
         }
-        righterLspSessionsByWorkspace.removeValue(forKey: workspaceID)?.stop()
+        vikerLspSessionsByWorkspace.removeValue(forKey: workspaceID)?.stop()
 
         containersByWorkspace.removeValue(forKey: workspaceID)
         stripViews.removeValue(forKey: workspaceID)?.removeFromSuperview()
@@ -5807,13 +5878,13 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NST
                 content.willClose()
             }
         }
-        for session in righterLspSessionsByWorkspace.values {
+        for session in vikerLspSessionsByWorkspace.values {
             session.stop()
         }
         workNotesSidebar.willClose()
 
         paneContentsByWorkspace.removeAll()
-        righterLspSessionsByWorkspace.removeAll()
+        vikerLspSessionsByWorkspace.removeAll()
         containersByWorkspace.removeAll()
         hostViews.removeAll()
         stripViews.removeAll()
@@ -5983,7 +6054,7 @@ extension WorkspaceWindowController {
 
     private func handleMinimapSelect(_ entryID: WorkspaceEntry.ID) {
         guard let workspaceID = store.activeWorkspaceID else { return }
-        focusEntry(entryID, in: workspaceID)
+        focusEntry(entryID, in: workspaceID, focusPrimaryInput: true)
         if !minimapPinned {
             hideMinimap()
         } else {
@@ -6313,7 +6384,7 @@ extension WorkspaceWindowController {
         _ entryID: WorkspaceEntry.ID,
         in workspaceID: Workspace.ID
     ) {
-        focusEntry(entryID, in: workspaceID)
+        focusEntry(entryID, in: workspaceID, focusPrimaryInput: true)
         dismissWorkspaceMinimap(restoreFocus: false)
     }
 
@@ -6328,7 +6399,7 @@ extension WorkspaceWindowController {
         let paneIDs = entry.splitTree.allPaneIDs()
 
         if paneIDs.count <= 1 {
-            focusEntry(entry.id, in: workspaceID)
+            focusEntry(entry.id, in: workspaceID, focusPrimaryInput: true)
             dismissWorkspaceMinimap(restoreFocus: false)
             return true
         }
@@ -6348,7 +6419,7 @@ extension WorkspaceWindowController {
         let paneIDs = entry.splitTree.allPaneIDs()
         guard paneIndex < paneIDs.count else { return true }
 
-        focusPane(entryID: entryID, paneID: paneIDs[paneIndex], in: workspaceID)
+        focusPane(entryID: entryID, paneID: paneIDs[paneIndex], in: workspaceID, focusPrimaryInput: true)
         dismissWorkspaceMinimap(restoreFocus: false)
         return true
     }
@@ -6363,7 +6434,7 @@ extension WorkspaceWindowController {
 
         if paneIDs.count <= 1 {
             // Single-pane (or non-terminal) card: jump straight to it.
-            focusEntry(entry.id, in: workspaceID)
+            focusEntry(entry.id, in: workspaceID, focusPrimaryInput: true)
             dismissPinnedMinimap(restoreFocus: false)
             return true
         }
@@ -6384,7 +6455,7 @@ extension WorkspaceWindowController {
         let paneIDs = entry.splitTree.allPaneIDs()
         guard paneIndex < paneIDs.count else { return true } // eat but ignore
 
-        focusPane(entryID: entryID, paneID: paneIDs[paneIndex], in: workspaceID)
+        focusPane(entryID: entryID, paneID: paneIDs[paneIndex], in: workspaceID, focusPrimaryInput: true)
         dismissPinnedMinimap(restoreFocus: false)
         return true
     }

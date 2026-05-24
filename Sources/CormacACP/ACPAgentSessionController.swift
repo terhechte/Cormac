@@ -152,11 +152,14 @@ public actor ACPAgentSessionController {
         eventSink(.status("Starting \(configuration.client.name)…"))
         do {
             await client.setDelegate(delegate)
+            let launchEnvironment = await ACPAgentEnvironment.mergedEnvironment(
+                customEnvironment: configuration.client.environment
+            )
             try await client.launch(
                 agentPath: configuration.client.executablePath,
                 arguments: configuration.client.arguments,
                 workingDirectory: workingDirectory,
-                environment: configuration.client.environment.isEmpty ? nil : configuration.client.environment
+                environment: launchEnvironment
             )
             notificationTask = Task { [client, eventSink] in
                 for await notification in await client.notifications {
@@ -538,7 +541,7 @@ private actor ACPHostDelegate: ClientDelegate {
     func handleTerminalCreate(command: String, sessionId: String, args: [String]?, cwd: String?, env: [EnvVariable]?, outputByteLimit: Int?) async throws -> CreateTerminalResponse {
         if let cwd { try ensureAllowed(cwd) }
         #if os(macOS)
-        let mergedEnv = mergedTerminalEnvironment(env)
+        let mergedEnv = await mergedTerminalEnvironment(env)
         return try await terminal.handleTerminalCreate(
             command: resolvedHostCommand(command),
             sessionId: sessionId,
@@ -595,10 +598,10 @@ private actor ACPHostDelegate: ClientDelegate {
         }
     }
 
-    private func mergedTerminalEnvironment(_ env: [EnvVariable]?) -> [EnvVariable]? {
-        var merged = hostEnvironment
+    private func mergedTerminalEnvironment(_ env: [EnvVariable]?) async -> [EnvVariable]? {
+        var merged = await ACPAgentEnvironment.mergedEnvironment(customEnvironment: hostEnvironment)
         for envVar in env ?? [] {
-            merged[envVar.name] = envVar.value
+            ACPAgentEnvironment.merge(name: envVar.name, value: envVar.value, into: &merged)
         }
         guard !merged.isEmpty else { return env }
         return merged
@@ -613,5 +616,57 @@ private actor ACPHostDelegate: ClientDelegate {
         }
         let candidate = URL(fileURLWithPath: bin, isDirectory: true).appendingPathComponent(command).path
         return FileManager.default.isExecutableFile(atPath: candidate) ? candidate : command
+    }
+}
+
+private enum ACPAgentEnvironment {
+    static func mergedEnvironment(customEnvironment: [String: String]) async -> [String: String] {
+        #if os(macOS)
+        var environment = await ShellEnvironment.loadUserShellEnvironmentAsync()
+        #else
+        var environment = ProcessInfo.processInfo.environment
+        #endif
+
+        merge(customEnvironment: customEnvironment, into: &environment)
+        return environment
+    }
+
+    static func merge(customEnvironment: [String: String], into environment: inout [String: String]) {
+        for (key, value) in customEnvironment {
+            merge(name: key, value: value, into: &environment)
+        }
+    }
+
+    static func merge(name: String, value: String, into environment: inout [String: String]) {
+        if name == "PATH", let basePath = environment["PATH"], !basePath.isEmpty {
+            environment[name] = pathByPrependingCustomEntries(from: value, to: basePath)
+        } else {
+            environment[name] = value
+        }
+    }
+
+    private static func pathByPrependingCustomEntries(from customPath: String, to basePath: String) -> String {
+        let appPathEntries = Set(pathEntries(ProcessInfo.processInfo.environment["PATH"] ?? ""))
+        let customEntries = pathEntries(customPath).filter { !appPathEntries.contains($0) }
+        guard !customEntries.isEmpty else { return basePath }
+        return pathByPrepending(customEntries, to: basePath)
+    }
+
+    private static func pathByPrepending(_ prefixes: [String], to basePath: String) -> String {
+        var seen = Set<String>()
+        var result: [String] = []
+
+        for entry in prefixes + pathEntries(basePath) where !seen.contains(entry) {
+            seen.insert(entry)
+            result.append(entry)
+        }
+
+        return result.joined(separator: ":")
+    }
+
+    private static func pathEntries(_ path: String) -> [String] {
+        path
+            .split(separator: ":", omittingEmptySubsequences: true)
+            .map(String.init)
     }
 }

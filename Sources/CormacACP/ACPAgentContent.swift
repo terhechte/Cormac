@@ -20,6 +20,7 @@ public final class ACPAgentContent: NSObject, WorkspaceEntryContent {
     private let workingDirectory: String
     private let session: ACPAgentSessionController
     private let store: ACPConversationStore
+    private let mentionCompleter: ConversationPathMentionCompleter
     private var hostingView: NSHostingView<AnyView>?
 
     private var rows: [ConversationTranscriptRow] = []
@@ -40,6 +41,9 @@ public final class ACPAgentContent: NSObject, WorkspaceEntryContent {
     public init(configuration: ACPAgentEntryConfiguration, workingDirectory: String) {
         self.configuration = configuration
         self.workingDirectory = workingDirectory
+        self.mentionCompleter = ConversationPathMentionCompleter(
+            baseDirectory: URL(fileURLWithPath: workingDirectory, isDirectory: true)
+        )
         self.store = ACPConversationStore(
             state: ConversationViewState(
                 surface: .loading,
@@ -93,6 +97,7 @@ public final class ACPAgentContent: NSObject, WorkspaceEntryContent {
 
     public func makeFirstResponder() {
         rootView.window?.makeFirstResponder(rootView)
+        store.state.composerFocusRequestID = UUID()
     }
 
     public func willClose() {
@@ -145,10 +150,12 @@ public final class ACPAgentContent: NSObject, WorkspaceEntryContent {
     private func makeActions() -> ConversationViewActions {
         ConversationViewActions(
             submit: { [weak self] in self?.submitPrompt() },
+            composerTextChanged: { [weak self] text in self?.updateMentionAutocomplete(for: text) },
             retryLoad: { [weak self] in self?.startIfNeeded() },
             attachFiles: { [weak self] in self?.presentAttachmentPicker() },
             insertMemory: { [weak self] in self?.toggleExtensionRail() },
             removeAttachment: { [weak self] id in self?.removeAttachment(id) },
+            selectMentionSuggestion: { [weak self] suggestion in self?.selectMentionSuggestion(suggestion) },
             setModel: { [weak self] modelID in self?.setModel(modelID) },
             setCustomModel: { [weak self] modelID in self?.setModel(modelID) },
             setReasoningEffort: { [weak self] effort in self?.setReasoningEffort(effort) },
@@ -194,8 +201,60 @@ public final class ACPAgentContent: NSObject, WorkspaceEntryContent {
         guard !text.isEmpty || !attachments.isEmpty else { return }
         store.state.composerText = ""
         store.state.attachments.removeAll()
+        store.state.isMentionAutocompleteActive = false
+        store.state.mentionSuggestions = []
         store.state.isSkillAutocompleteActive = false
         Task { await session.send(text, attachments: attachments) }
+    }
+
+    private func updateMentionAutocomplete(for text: String) {
+        guard let token = ConversationPathMentionCompleter.trailingToken(in: text) else {
+            store.state.isMentionAutocompleteActive = false
+            store.state.mentionSuggestions = []
+            return
+        }
+
+        store.state.mentionSuggestions = mentionCompleter.suggestions(for: token.text)
+        store.state.isMentionAutocompleteActive = true
+    }
+
+    private func selectMentionSuggestion(_ suggestion: ConversationPathMentionSuggestion) {
+        guard let token = ConversationPathMentionCompleter.trailingToken(in: store.state.composerText) else {
+            updateMentionAutocomplete(for: store.state.composerText)
+            return
+        }
+
+        let completesDirectory = suggestion.kind == .directory
+        let replacement = suggestion.replacementText + (completesDirectory ? "" : " ")
+        store.state.composerText.replaceSubrange(token.range, with: replacement)
+
+        if completesDirectory {
+            updateMentionAutocomplete(for: store.state.composerText)
+        } else {
+            addMentionAttachment(for: suggestion)
+            store.state.isMentionAutocompleteActive = false
+            store.state.mentionSuggestions = []
+        }
+
+        store.state.composerFocusRequestID = UUID()
+    }
+
+    private func addMentionAttachment(for suggestion: ConversationPathMentionSuggestion) {
+        guard !store.state.attachments.contains(where: { $0.path == suggestion.path }) else { return }
+
+        let url = URL(fileURLWithPath: suggestion.path)
+        let values = try? url.resourceValues(forKeys: [.contentTypeKey])
+        let kind: ConversationAttachment.Kind = values?.contentType?.conforms(to: .image) == true
+            ? .image
+            : .file
+
+        store.state.attachments.append(
+            ConversationAttachment(
+                name: suggestion.name,
+                path: suggestion.path,
+                kind: kind
+            )
+        )
     }
 
     private func presentAttachmentPicker() {

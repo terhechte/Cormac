@@ -423,8 +423,11 @@ public enum ConversationTranscriptDetailLevel: String, CaseIterable, Codable, Ha
 public struct ConversationViewState: Hashable, Sendable {
     public var surface: ConversationSurfaceState
     public var composerText: String
+    public var composerFocusRequestID: UUID?
     public var composerPlaceholder: String
     public var attachments: [ConversationAttachment]
+    public var mentionSuggestions: [ConversationPathMentionSuggestion]
+    public var isMentionAutocompleteActive: Bool
     public var skillSuggestions: [ConversationSkill]
     public var isSkillAutocompleteActive: Bool
     public var selectedModelID: String
@@ -454,8 +457,11 @@ public struct ConversationViewState: Hashable, Sendable {
     public init(
         surface: ConversationSurfaceState = .idle,
         composerText: String = "",
+        composerFocusRequestID: UUID? = nil,
         composerPlaceholder: String = "Message your agent…",
         attachments: [ConversationAttachment] = [],
+        mentionSuggestions: [ConversationPathMentionSuggestion] = [],
+        isMentionAutocompleteActive: Bool = false,
         skillSuggestions: [ConversationSkill] = [],
         isSkillAutocompleteActive: Bool = false,
         selectedModelID: String = "",
@@ -484,8 +490,11 @@ public struct ConversationViewState: Hashable, Sendable {
     ) {
         self.surface = surface
         self.composerText = composerText
+        self.composerFocusRequestID = composerFocusRequestID
         self.composerPlaceholder = composerPlaceholder
         self.attachments = attachments
+        self.mentionSuggestions = mentionSuggestions
+        self.isMentionAutocompleteActive = isMentionAutocompleteActive
         self.skillSuggestions = skillSuggestions
         self.isSkillAutocompleteActive = isSkillAutocompleteActive
         self.selectedModelID = selectedModelID
@@ -531,10 +540,12 @@ public struct ConversationModReview: Identifiable, Hashable, Sendable {
 @MainActor
 public struct ConversationViewActions {
     public var submit: () -> Void
+    public var composerTextChanged: (String) -> Void
     public var retryLoad: () -> Void
     public var attachFiles: () -> Void
     public var insertMemory: () -> Void
     public var removeAttachment: (ConversationAttachment.ID) -> Void
+    public var selectMentionSuggestion: (ConversationPathMentionSuggestion) -> Void
     public var selectSkillSuggestion: (ConversationSkill) -> Void
     public var setModel: (String) -> Void
     public var setCustomModel: (String) -> Void
@@ -560,10 +571,12 @@ public struct ConversationViewActions {
 
     public init(
         submit: @escaping () -> Void = {},
+        composerTextChanged: @escaping (String) -> Void = { _ in },
         retryLoad: @escaping () -> Void = {},
         attachFiles: @escaping () -> Void = {},
         insertMemory: @escaping () -> Void = {},
         removeAttachment: @escaping (ConversationAttachment.ID) -> Void = { _ in },
+        selectMentionSuggestion: @escaping (ConversationPathMentionSuggestion) -> Void = { _ in },
         selectSkillSuggestion: @escaping (ConversationSkill) -> Void = { _ in },
         setModel: @escaping (String) -> Void = { _ in },
         setCustomModel: @escaping (String) -> Void = { _ in },
@@ -588,10 +601,12 @@ public struct ConversationViewActions {
         revealTranscript: @escaping () -> Void = {}
     ) {
         self.submit = submit
+        self.composerTextChanged = composerTextChanged
         self.retryLoad = retryLoad
         self.attachFiles = attachFiles
         self.insertMemory = insertMemory
         self.removeAttachment = removeAttachment
+        self.selectMentionSuggestion = selectMentionSuggestion
         self.selectSkillSuggestion = selectSkillSuggestion
         self.setModel = setModel
         self.setCustomModel = setCustomModel

@@ -1,5 +1,5 @@
 import Foundation
-import RighterKit
+import VikerKit
 
 public struct GitCommandError: Error, LocalizedError, Sendable {
     public let command: String
@@ -23,22 +23,22 @@ public final class GitRepository: @unchecked Sendable {
         return URL(fileURLWithPath: output.trimmingCharacters(in: .whitespacesAndNewlines))
     }
 
-    public func diff() async throws -> RighterGitDiff {
+    public func diff() async throws -> VikerGitDiff {
         let path = rootURL.path
         return try await Task.detached(priority: .userInitiated) {
-            try righterGitDiff(path: path, mode: .worktree, contextLines: 3, pathspecs: [])
+            try vikerGitDiff(path: path, mode: .worktree, contextLines: 3, pathspecs: [])
         }.value
     }
 
     public func stageFile(_ path: String) async throws {
-        try await runRighterOperation {
-            try righterGitStageFiles(path: self.rootURL.path, paths: [path])
+        try await runVikerOperation {
+            try vikerGitStageFiles(path: self.rootURL.path, paths: [path])
         }
     }
 
     public func stageHunk(filePath: String, hunkID: String) async throws {
-        try await runRighterOperation {
-            try righterGitStageHunk(path: self.rootURL.path, filePath: filePath, hunkId: hunkID)
+        try await runVikerOperation {
+            try vikerGitStageHunk(path: self.rootURL.path, filePath: filePath, hunkId: hunkID)
         }
     }
 
@@ -98,7 +98,7 @@ public final class GitRepository: @unchecked Sendable {
         _ = try await Self.runGit(arguments, in: rootURL, standardInput: patch)
     }
 
-    private func runRighterOperation(_ operation: @escaping @Sendable () throws -> RighterGitOperationReport) async throws {
+    private func runVikerOperation(_ operation: @escaping @Sendable () throws -> VikerGitOperationReport) async throws {
         _ = try await Task.detached(priority: .userInitiated) {
             try operation()
         }.value
