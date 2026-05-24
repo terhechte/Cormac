@@ -1,5 +1,36 @@
 import Foundation
 
+private struct SessionDiskCacheEntry: Codable, Sendable {
+    var mtime: Date
+    var conversation: Conversation
+}
+
+private struct SyncCacheSnapshot: Sendable {
+    var updatedEntries: [String: SessionDiskCacheEntry]
+    var stats: SessionDiskCache.Stats
+}
+
+private final class LockedValue<Value>: @unchecked Sendable {
+    private let lock = NSLock()
+    private var value: Value
+
+    init(_ value: Value) {
+        self.value = value
+    }
+
+    func set(_ newValue: Value) {
+        lock.lock()
+        value = newValue
+        lock.unlock()
+    }
+
+    func get() -> Value {
+        lock.lock()
+        defer { lock.unlock() }
+        return value
+    }
+}
+
 /// Disk-backed cache of parsed `Conversation`s, keyed by canonical source path.
 ///
 /// The cache skips the per-file parse when a previously-cached entry exists and
@@ -8,15 +39,14 @@ import Foundation
 /// sessions doesn't thrash disk; the startup task also calls ``persist()`` at
 /// the end to force a flush.
 ///
-/// Connectors run on a detached userInitiated Task and iterate files serially,
-/// but the public API is shaped around an `actor` so callers always go through
-/// `await`. The hot path (`entry`/`put`) is still cheap — one actor hop per
-/// file is negligible compared to a JSONL parse.
+/// The cache actor is only touched at scan boundaries. Connectors receive a
+/// synchronous snapshot so cache hits and stores stay local while walking
+/// thousands of session files, then the actor merges the changed entries.
 public actor SessionDiskCache {
     /// Bump this any time `CacheFile` / `CacheEntry` shape changes. A version
     /// mismatch is treated as "empty cache" so stale entries are ignored and
     /// rewritten on the next successful scan.
-    public static let currentVersion = 1
+    public static let currentVersion = 2
 
     public struct Stats: Sendable {
         public var hits: Int = 0
@@ -24,18 +54,13 @@ public actor SessionDiskCache {
         public var puts: Int = 0
     }
 
-    private struct CacheEntry: Codable {
-        var mtime: Date
-        var conversation: Conversation
-    }
-
     private struct CacheFile: Codable {
         var version: Int
-        var entries: [String: CacheEntry]
+        var entries: [String: SessionDiskCacheEntry]
     }
 
     private let fileURL: URL
-    private var entries: [String: CacheEntry] = [:]
+    private var entries: [String: SessionDiskCacheEntry] = [:]
     private var dirty: Bool = false
     private var pendingWrite: Task<Void, Never>?
     private var loaded: Bool = false
@@ -109,9 +134,33 @@ public actor SessionDiskCache {
     /// Insert or replace the cache entry for `path`. Schedules a debounced
     /// persist.
     public func put(_ conversation: Conversation, path: String, mtime: Date) {
-        entries[path] = CacheEntry(mtime: mtime, conversation: conversation)
+        entries[path] = SessionDiskCacheEntry(mtime: mtime, conversation: conversation)
         stats.puts += 1
         schedulePersist()
+    }
+
+    public func makeSyncHandle() -> SyncCacheHandle {
+        SyncCacheHandle(entries: entries)
+    }
+
+    public func merge(_ handle: SyncCacheHandle) {
+        let snapshot = handle.snapshot()
+        guard !snapshot.updatedEntries.isEmpty
+            || snapshot.stats.hits != 0
+            || snapshot.stats.misses != 0
+            || snapshot.stats.puts != 0
+        else { return }
+
+        for (path, entry) in snapshot.updatedEntries {
+            entries[path] = entry
+        }
+        stats.hits += snapshot.stats.hits
+        stats.misses += snapshot.stats.misses
+        stats.puts += snapshot.stats.puts
+
+        if !snapshot.updatedEntries.isEmpty {
+            schedulePersist()
+        }
     }
 
     /// Drop any cache entries whose key is not in `validPaths`. Call this at
@@ -186,40 +235,55 @@ enum CacheMTime {
 }
 
 /// Synchronous view over a `SessionDiskCache` for use from sync connector
-/// code. `DispatchSemaphore` bridges the actor hops so each file's
-/// `lookup`/`store` runs off a single blocking call — the connectors already
-/// execute on a detached userInitiated Task, so blocking that task is fine.
-///
-/// This keeps the connector signatures synchronous (they don't need to adopt
-/// async all the way down) while still letting the actor serialize all cache
-/// mutations.
+/// code. It snapshots the actor's entries before a scan, records updates
+/// locally, then merges them back into the actor after the scan. That keeps
+/// connector parsing synchronous without blocking a high-QoS scan thread on
+/// an actor hop for every cache hit or store.
 public final class SyncCacheHandle: @unchecked Sendable {
-    public let cache: SessionDiskCache
     /// Paths visited during the current scan, used by `GridLinked` to
     /// compute a prune set. Connectors append every source path they
     /// considered (hit or miss) so missing-on-disk entries can be pruned.
     private let lock = NSLock()
+    private let entries: [String: SessionDiskCacheEntry]
+    private var updatedEntries: [String: SessionDiskCacheEntry] = [:]
+    private var stats = SessionDiskCache.Stats()
     private var visited: Set<String> = []
 
-    public init(_ cache: SessionDiskCache) {
-        self.cache = cache
+    public convenience init(_ cache: SessionDiskCache) {
+        self.init(entries: Self.loadEntries(from: cache))
+    }
+
+    fileprivate init(entries: [String: SessionDiskCacheEntry]) {
+        self.entries = entries
     }
 
     public func lookup(path: String, mtime: Date) -> Conversation? {
-        nonisolated(unsafe) var out: Conversation?
-        let sem = DispatchSemaphore(value: 0)
-        Task.detached { [cache] in
-            out = await cache.entry(for: path, mtime: mtime)
-            sem.signal()
+        lock.lock()
+        defer { lock.unlock() }
+        guard let entry = updatedEntries[path] ?? entries[path] else {
+            stats.misses += 1
+            return nil
         }
-        sem.wait()
-        return out
+        if abs(entry.mtime.timeIntervalSince(mtime)) < 1.0 {
+            stats.hits += 1
+            return entry.conversation
+        }
+        stats.misses += 1
+        return nil
     }
 
     public func store(_ conversation: Conversation, path: String, mtime: Date) {
+        lock.lock()
+        updatedEntries[path] = SessionDiskCacheEntry(mtime: mtime, conversation: conversation)
+        stats.puts += 1
+        lock.unlock()
+    }
+
+    public func flush(to cache: SessionDiskCache) {
+        let priority = Task.currentPriority
         let sem = DispatchSemaphore(value: 0)
-        Task.detached { [cache] in
-            await cache.put(conversation, path: path, mtime: mtime)
+        Task.detached(priority: priority) {
+            await cache.merge(self)
             sem.signal()
         }
         sem.wait()
@@ -235,5 +299,24 @@ public final class SyncCacheHandle: @unchecked Sendable {
         lock.lock()
         defer { lock.unlock() }
         return visited
+    }
+
+    private static func loadEntries(from cache: SessionDiskCache) -> [String: SessionDiskCacheEntry] {
+        let priority = Task.currentPriority
+        let result = LockedValue<[String: SessionDiskCacheEntry]>([:])
+        let sem = DispatchSemaphore(value: 0)
+        Task.detached(priority: priority) {
+            let handle = await cache.makeSyncHandle()
+            result.set(handle.entries)
+            sem.signal()
+        }
+        sem.wait()
+        return result.get()
+    }
+
+    fileprivate func snapshot() -> SyncCacheSnapshot {
+        lock.lock()
+        defer { lock.unlock() }
+        return SyncCacheSnapshot(updatedEntries: updatedEntries, stats: stats)
     }
 }

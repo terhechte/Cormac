@@ -60,14 +60,39 @@ public enum GridLinked {
         let handle = cache.map(SyncCacheHandle.init)
         let ctx = ScanContext(since: since, workspaceFilter: workspace, cache: handle)
         let all = scanConversations(providers: providers, context: ctx)
-        guard let workspace else { return all.sorted(by: conversationOrder) }
+        if let cache, let handle {
+            handle.flush(to: cache)
+        }
+        return filterAndSort(all, workspace: workspace)
+    }
+
+    /// Async cache-aware variant for app code already running in a task.
+    /// It avoids blocking the scan thread on actor hops by snapshotting the
+    /// disk cache before parsing and merging cache updates after parsing.
+    public static func sessionsAsync(
+        forWorkspace workspace: URL? = nil,
+        providers: Set<Provider> = Set(Provider.allCases),
+        since: Date? = nil,
+        cache: SessionDiskCache? = nil
+    ) async -> [Conversation] {
+        let handle = await cache?.makeSyncHandle()
+        let ctx = ScanContext(since: since, workspaceFilter: workspace, cache: handle)
+        let all = scanConversations(providers: providers, context: ctx)
+        if let cache, let handle {
+            await cache.merge(handle)
+        }
+        return filterAndSort(all, workspace: workspace)
+    }
+
+    private static func filterAndSort(_ conversations: [Conversation], workspace: URL?) -> [Conversation] {
+        guard let workspace else { return conversations.sorted(by: conversationOrder) }
         // Connectors honor `workspaceFilter` at the filesystem level where
         // possible, but apply a uniform in-memory filter here too so any
         // provider that can't pre-scope still produces correctly scoped
         // results. Symlinks are resolved so `/tmp` vs `/private/tmp` etc.
         // don't break the match.
         let target = workspace.resolvingSymlinksInPath().standardizedFileURL.path
-        return all.filter { conv in
+        return conversations.filter { conv in
             guard let ws = conv.workspace?.resolvingSymlinksInPath().standardizedFileURL.path else { return false }
             return ws == target || ws.hasPrefix(target + "/")
         }.sorted(by: conversationOrder)

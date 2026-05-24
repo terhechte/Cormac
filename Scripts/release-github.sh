@@ -327,14 +327,17 @@ if [[ "$SKIP_UPLOAD" == "1" ]]; then
   exit 0
 fi
 
-gh_args=()
-if [[ -n "$REPO" ]]; then
-  gh_args+=(-R "$REPO")
-fi
+run_gh() {
+  if [[ -n "$REPO" ]]; then
+    gh -R "$REPO" "$@"
+  else
+    gh "$@"
+  fi
+}
 
 log "Uploading ${FINAL_ZIP} to GitHub release ${TAG}"
-if gh "${gh_args[@]}" release view "$TAG" >/dev/null 2>&1; then
-  gh "${gh_args[@]}" release upload "$TAG" "$FINAL_ZIP" --clobber
+if run_gh release view "$TAG" >/dev/null 2>&1; then
+  run_gh release upload "$TAG" "$FINAL_ZIP" --clobber
 else
   create_args=(release create "$TAG" "$FINAL_ZIP" --title "$TITLE")
   if [[ "$DRAFT" == "1" ]]; then
@@ -348,7 +351,7 @@ else
   else
     create_args+=(--generate-notes)
   fi
-  gh "${gh_args[@]}" "${create_args[@]}"
+  run_gh "${create_args[@]}"
 fi
 
 echo "Created and uploaded ${FINAL_ZIP}"

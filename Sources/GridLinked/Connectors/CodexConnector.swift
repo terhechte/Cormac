@@ -166,13 +166,28 @@ public struct CodexConnector: SessionConnector {
         var startedMS: Int64?
         var endedMS: Int64?
         var sessionCWD: URL?
+        var sessionID: String?
 
         if ext == "jsonl" {
-            guard parseJSONL(file: file, messages: &messages, startedMS: &startedMS, endedMS: &endedMS, sessionCWD: &sessionCWD) else {
+            guard parseJSONL(
+                file: file,
+                messages: &messages,
+                startedMS: &startedMS,
+                endedMS: &endedMS,
+                sessionCWD: &sessionCWD,
+                sessionID: &sessionID
+            ) else {
                 return nil
             }
         } else if ext == "json" {
-            guard parseJSON(file: file, messages: &messages, startedMS: &startedMS, endedMS: &endedMS, sessionCWD: &sessionCWD) else {
+            guard parseJSON(
+                file: file,
+                messages: &messages,
+                startedMS: &startedMS,
+                endedMS: &endedMS,
+                sessionCWD: &sessionCWD,
+                sessionID: &sessionID
+            ) else {
                 return nil
             }
         }
@@ -184,13 +199,7 @@ public struct CodexConnector: SessionConnector {
             .map { titleFrom($0.content) }
             ?? messages.first.map { titleFrom($0.content) }
 
-        let externalID: String = {
-            if let rel = relativePath(from: sessionsDir, to: file) {
-                // Strip extension.
-                return (rel as NSString).deletingPathExtension
-            }
-            return file.deletingPathExtension().lastPathComponent
-        }()
+        let externalID = Self.resumeID(file: file, parsedSessionID: sessionID, sessionsDir: sessionsDir)
 
         return Conversation(
             provider: provider,
@@ -200,9 +209,26 @@ public struct CodexConnector: SessionConnector {
             sourcePath: file,
             startedAt: startedMS.map { Date(timeIntervalSince1970: TimeInterval($0) / 1000.0) },
             endedAt: endedMS.map { Date(timeIntervalSince1970: TimeInterval($0) / 1000.0) },
-            metadata: ["source": .string(ext == "json" ? "rollout_json" : "rollout")],
+            metadata: [
+                "source": .string(ext == "json" ? "rollout_json" : "rollout"),
+                "session_id": sessionID.map(JSONValue.string) ?? .null,
+            ],
             messages: messages
         )
+    }
+
+    private static func resumeID(file: URL, parsedSessionID: String?, sessionsDir: URL) -> String {
+        if let parsed = nonEmptyTrimmed(parsedSessionID) {
+            return parsed
+        }
+        let stem = file.deletingPathExtension().lastPathComponent
+        if let uuid = firstUUIDString(in: stem) {
+            return uuid
+        }
+        if let rel = relativePath(from: sessionsDir, to: file) {
+            return (rel as NSString).deletingPathExtension
+        }
+        return stem
     }
 
     private func parseJSONL(
@@ -210,7 +236,8 @@ public struct CodexConnector: SessionConnector {
         messages: inout [Message],
         startedMS: inout Int64?,
         endedMS: inout Int64?,
-        sessionCWD: inout URL?
+        sessionCWD: inout URL?,
+        sessionID: inout String?
     ) -> Bool {
         do {
             try FileUtils.readLines(file) { line in
@@ -222,6 +249,9 @@ public struct CodexConnector: SessionConnector {
 
                 switch entryType {
                 case "session_meta":
+                    if sessionID == nil, let id = nonEmptyTrimmed(val.path("payload", "id").asString) {
+                        sessionID = id
+                    }
                     if let cwd = val.path("payload", "cwd").asString {
                         sessionCWD = URL(fileURLWithPath: cwd)
                     }
@@ -305,11 +335,17 @@ public struct CodexConnector: SessionConnector {
         messages: inout [Message],
         startedMS: inout Int64?,
         endedMS: inout Int64?,
-        sessionCWD: inout URL?
+        sessionCWD: inout URL?,
+        sessionID: inout String?
     ) -> Bool {
         guard let data = try? Data(contentsOf: file),
               let val = JSONHelpers.parse(data)
         else { return false }
+        sessionID = nonEmptyTrimmed(
+            val.path("session", "id").asString
+                ?? val["session_id"].asString
+                ?? val["id"].asString
+        )
         if let cwd = val.path("session", "cwd").asString {
             sessionCWD = URL(fileURLWithPath: cwd)
         }

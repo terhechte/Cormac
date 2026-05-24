@@ -139,5 +139,9 @@ let package = Package(
             name: "CormacDesignSystemTests",
             dependencies: ["CormacDesignSystem"]
         ),
+        .testTarget(
+            name: "GridLinkedTests",
+            dependencies: ["GridLinked"]
+        ),
     ]
 )

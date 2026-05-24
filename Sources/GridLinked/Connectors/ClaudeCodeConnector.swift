@@ -22,13 +22,6 @@ public struct ClaudeCodeConnector: SessionConnector {
             let scanTarget = root
             guard FileUtils.exists(scanTarget) else { continue }
 
-            // When the user targeted a single file, we still want the
-            // external_id to include the enclosing `projects/<slug>` segment
-            // so two sibling files don't collide.
-            let externalIDBase: URL? = explicitFile
-                ? projectsRootForExplicitFile(root) ?? root.deletingLastPathComponent()
-                : scanTarget
-
             let files: [URL] = explicitFile ? [scanTarget] : sessionFiles(under: scanTarget)
             for path in files {
                 guard FileUtils.fileModified(path, since: ctx.since) else { continue }
@@ -41,7 +34,7 @@ public struct ClaudeCodeConnector: SessionConnector {
                     out.append(cached)
                     continue
                 }
-                if let conv = parse(path: path, externalIDBase: externalIDBase) {
+                if let conv = parse(path: path) {
                     if let cache = ctx.cache, let mtime = CacheMTime.of(path) {
                         cache.store(conv, path: cacheKey, mtime: mtime)
                     }
@@ -97,28 +90,16 @@ public struct ClaudeCodeConnector: SessionConnector {
         }
     }
 
-    private func projectsRootForExplicitFile(_ path: URL) -> URL? {
-        var cur = path
-        while cur.path != "/" {
-            cur.deleteLastPathComponent()
-            if FileUtils.isDirectory(cur) && cur.lastPathComponent == "projects" {
-                return cur
-            }
-            if cur.path.isEmpty { break }
-        }
-        return nil
-    }
-
-    private func parse(path: URL, externalIDBase: URL?) -> Conversation? {
+    private func parse(path: URL) -> Conversation? {
         let ext = path.pathExtension.lowercased()
         if ext == "jsonl" {
-            return parseJSONL(path: path, externalIDBase: externalIDBase)
+            return parseJSONL(path: path)
         } else {
-            return parseJSON(path: path, externalIDBase: externalIDBase)
+            return parseJSON(path: path)
         }
     }
 
-    private func parseJSONL(path: URL, externalIDBase: URL?) -> Conversation? {
+    private func parseJSONL(path: URL) -> Conversation? {
         var messages: [Message] = []
         var startedMS: Int64?
         var endedMS: Int64?
@@ -135,7 +116,9 @@ public struct ClaudeCodeConnector: SessionConnector {
                 if workspace == nil, let cwd = val["cwd"].asString {
                     workspace = URL(fileURLWithPath: cwd)
                 }
-                if sessionID == nil { sessionID = val["sessionId"].asString }
+                if sessionID == nil, let id = nonEmptyTrimmed(val["sessionId"].asString) {
+                    sessionID = id
+                }
                 if gitBranch == nil { gitBranch = val["gitBranch"].asString }
 
                 let entryType = val["type"].asString
@@ -174,12 +157,12 @@ public struct ClaudeCodeConnector: SessionConnector {
 
         return finalize(
             path: path,
-            externalIDBase: externalIDBase,
             messages: &messages,
             startedMS: startedMS,
             endedMS: endedMS,
             workspace: workspace,
             titleOverride: nil,
+            parsedSessionID: sessionID,
             metadata: [
                 "source": .string("claude_code"),
                 "sessionId": sessionID.map(JSONValue.string) ?? .null,
@@ -188,7 +171,7 @@ public struct ClaudeCodeConnector: SessionConnector {
         )
     }
 
-    private func parseJSON(path: URL, externalIDBase: URL?) -> Conversation? {
+    private func parseJSON(path: URL) -> Conversation? {
         if let size = FileUtils.fileSize(path), size > 100 * 1024 * 1024 {
             return nil
         }
@@ -197,6 +180,7 @@ public struct ClaudeCodeConnector: SessionConnector {
         else { return nil }
 
         let jsonTitle = val["title"].asString
+        let sessionID = nonEmptyTrimmed(val["sessionId"].asString ?? val["session_id"].asString)
         var messages: [Message] = []
         var startedMS: Int64?
         var endedMS: Int64?
@@ -233,24 +217,24 @@ public struct ClaudeCodeConnector: SessionConnector {
 
         return finalize(
             path: path,
-            externalIDBase: externalIDBase,
             messages: &messages,
             startedMS: startedMS,
             endedMS: endedMS,
             workspace: workspace,
             titleOverride: jsonTitle,
+            parsedSessionID: sessionID,
             metadata: ["source": .string("claude_code")]
         )
     }
 
     private func finalize(
         path: URL,
-        externalIDBase: URL?,
         messages: inout [Message],
         startedMS: Int64?,
         endedMS: Int64?,
         workspace: URL?,
         titleOverride: String?,
+        parsedSessionID: String?,
         metadata: [String: JSONValue]
     ) -> Conversation? {
         guard !messages.isEmpty else { return nil }
@@ -261,9 +245,7 @@ public struct ClaudeCodeConnector: SessionConnector {
                 .map { titleFrom($0.content) }
             ?? workspace?.lastPathComponent
 
-        let externalID = externalIDBase.flatMap { base in
-            relativePath(from: base, to: path)
-        } ?? path.lastPathComponent
+        let externalID = Self.resumeID(path: path, parsedSessionID: parsedSessionID)
 
         return Conversation(
             provider: provider,
@@ -276,6 +258,22 @@ public struct ClaudeCodeConnector: SessionConnector {
             metadata: metadata,
             messages: messages
         )
+    }
+
+    private static func resumeID(path: URL, parsedSessionID: String?) -> String {
+        if let parsed = nonEmptyTrimmed(parsedSessionID) {
+            return parsed
+        }
+
+        let stem = path.deletingPathExtension().lastPathComponent
+        var candidates = [stem]
+        var parent = path.deletingLastPathComponent()
+        for _ in 0..<2 {
+            let name = parent.lastPathComponent
+            if !name.isEmpty { candidates.append(name) }
+            parent.deleteLastPathComponent()
+        }
+        return candidates.compactMap(firstUUIDString(in:)).first ?? stem
     }
 }
 
@@ -294,6 +292,20 @@ func updateBounds(_ started: inout Int64?, _ ended: inout Int64?, _ ts: Int64?) 
 func titleFrom(_ content: String) -> String {
     let firstLine = content.split(whereSeparator: \.isNewline).first.map(String.init) ?? content
     return String(firstLine.prefix(100))
+}
+
+func nonEmptyTrimmed(_ value: String?) -> String? {
+    guard let value else { return nil }
+    let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
+    return trimmed.isEmpty ? nil : trimmed
+}
+
+func firstUUIDString(in value: String) -> String? {
+    let pattern = #"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}"#
+    guard let range = value.range(of: pattern, options: .regularExpression) else {
+        return nil
+    }
+    return String(value[range])
 }
 
 /// Returns a path of `target` relative to `base`, using POSIX separators.

@@ -310,7 +310,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate
                 await MainActor.run {
                     IndexingStatus.shared.update("Indexing \(label) sessions…")
                 }
-                let found = GridLinked.sessions(
+                let found = await GridLinked.sessionsAsync(
                     forWorkspace: nil,
                     providers: [provider],
                     cache: diskCache

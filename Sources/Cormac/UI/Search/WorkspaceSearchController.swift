@@ -108,7 +108,7 @@ final class WorkspaceSessionCache {
                     message: "Scanning \(Self.label(provider))…",
                     workspace: workspace
                 )
-                let found = GridLinked.sessions(
+                let found = await GridLinked.sessionsAsync(
                     forWorkspace: workspace,
                     providers: [provider],
                     cache: cache
