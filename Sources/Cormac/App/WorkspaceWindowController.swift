@@ -2323,7 +2323,7 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NST
         }
 
         let paneID = newEntry.splitTree.firstPaneID
-        let content = makeWebViewContent(url: url, title: newEntry.title, workspaceID: workspaceID, entryID: newEntry.id)
+        let content = makeWebViewContent(url: url, title: newEntry.title, workspaceID: workspaceID, entryID: newEntry.id, paneID: paneID)
         setPaneContent(content, paneID: paneID, in: workspaceID)
 
         let container = makeContainerView(for: newEntry, workspaceID: workspaceID)
@@ -4489,7 +4489,7 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NST
             for paneID in entry.splitTree.allPaneIDs() {
                 if paneContentsByWorkspace[workspaceID]?[paneID] == nil {
                     let content: any WorkspaceEntryContent
-                    switch entry.kind {
+                    switch entry.kind(for: paneID) {
                     case .terminal:
                         var configuration = GhosttySurfaceConfiguration()
                         if let rootFolder = workspace.rootFolder {
@@ -4497,7 +4497,7 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NST
                         }
                         content = makeTerminalContent(configuration: configuration, workspaceID: workspaceID, paneID: paneID, entryID: entry.id)
                     case .webView(let url):
-                        content = makeWebViewContent(url: url, title: entry.title, workspaceID: workspaceID, entryID: entry.id)
+                        content = makeWebViewContent(url: url, title: entry.title, workspaceID: workspaceID, entryID: entry.id, paneID: paneID)
                     case .image(let url):
                         content = makeImageContent(url: url, recentURLs: workspace.recentDocumentURLs, workspaceID: workspaceID, entryID: entry.id)
                     case .fileList(let url):
@@ -4564,12 +4564,16 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NST
         url: URL?,
         title: String,
         workspaceID: Workspace.ID,
-        entryID: WorkspaceEntry.ID
+        entryID: WorkspaceEntry.ID,
+        paneID: PaneID
     ) -> WebViewContent {
         let loadURL: URL? = (url?.absoluteString == "about:blank") ? nil : url
         let content = WebViewContent(initialURL: loadURL, title: title)
         content.onTitleChange = { [weak self] newTitle in
             self?.handleEntryTitleChange(newTitle, entryID: entryID, in: workspaceID)
+        }
+        content.onURLChange = { [weak self] url in
+            self?.handleWebViewURLChange(url, entryID: entryID, paneID: paneID, in: workspaceID)
         }
         content.onBecomeActive = { [weak self] in
             self?.activateEntry(entryID, paneID: nil, in: workspaceID, scroll: false)
@@ -4872,6 +4876,15 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NST
         }
         containersByWorkspace[workspaceID]?[entryID]?.updateTitle(newTitle)
         updateWindowTitleForActiveEntry()
+    }
+
+    private func handleWebViewURLChange(_ url: URL, entryID: WorkspaceEntry.ID, paneID: PaneID, in workspaceID: Workspace.ID) {
+        store.update(workspaceID) { workspace in
+            guard let index = workspace.entries.firstIndex(where: { $0.id == entryID }) else { return }
+            guard case .webView(let currentURL) = workspace.entries[index].kind(for: paneID) else { return }
+            guard currentURL != url else { return }
+            workspace.entries[index].setKind(.webView(url), for: paneID)
+        }
     }
 
     private func handleImageDocumentSelected(_ url: URL, entryID: WorkspaceEntry.ID, in workspaceID: Workspace.ID) {
@@ -5469,6 +5482,7 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NST
                 axis: axis,
                 newPaneID: newPaneID
             )
+            workspace.entries[index].setKind(.terminal, for: newPaneID)
             workspace.activePaneID = newPaneID
             workspace.activeEntryID = entryID
         }
@@ -5532,6 +5546,7 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NST
             let currentTree = workspace.entries[index].splitTree
             guard let updated = currentTree.removingPane(paneID) else { return }
             workspace.entries[index].splitTree = updated
+            workspace.entries[index].removePaneKind(for: paneID)
             if workspace.activePaneID == paneID {
                 nextActivePane = updated.firstPaneID
                 workspace.activePaneID = nextActivePane

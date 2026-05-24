@@ -17,6 +17,7 @@ final class WebViewContent: NSObject, WorkspaceEntryContent, WKNavigationDelegat
     private var currentURL: URL?
 
     var onTitleChange: ((String) -> Void)?
+    var onURLChange: ((URL) -> Void)?
     var onBecomeActive: (() -> Void)?
 
     private var titleObservation: NSKeyValueObservation?
@@ -413,9 +414,17 @@ final class WebViewContent: NSObject, WorkspaceEntryContent, WKNavigationDelegat
     }
 
     private func load(_ url: URL) {
-        currentURL = url
+        updateCurrentURL(url)
         urlField.stringValue = url.absoluteString
         webView.load(URLRequest(url: url))
+    }
+
+    private func updateCurrentURL(_ url: URL) {
+        let previousURL = currentURL
+        currentURL = url
+        if previousURL != url {
+            onURLChange?(url)
+        }
     }
 
     static func resolveURL(from text: String) -> URL? {
@@ -483,10 +492,23 @@ final class WebViewContent: NSObject, WorkspaceEntryContent, WKNavigationDelegat
 
     // MARK: - WKNavigationDelegate
 
+    func webView(
+        _ webView: WKWebView,
+        decidePolicyFor navigationAction: WKNavigationAction,
+        decisionHandler: @escaping @MainActor @Sendable (WKNavigationActionPolicy) -> Void
+    ) {
+        if navigationAction.targetFrame?.isMainFrame != false,
+           let url = navigationAction.request.url {
+            updateCurrentURL(url)
+            urlField.stringValue = url.absoluteString
+        }
+        decisionHandler(.allow)
+    }
+
     nonisolated func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         MainActor.assumeIsolated {
             if let url = webView.url {
-                self.currentURL = url
+                self.updateCurrentURL(url)
                 self.urlField.stringValue = url.absoluteString
             }
         }
