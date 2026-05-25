@@ -7,6 +7,7 @@ import CormacVimBindings
 import Foundation
 import GhosttyKit
 import GridLinked
+import QuartzCore
 import VikerKit
 import SwiftUI
 
@@ -186,6 +187,7 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NST
     private var minimapRefreshTimer: Timer?
     private var minimapPinned = false
     private var workspaceMinimapPinned = false
+    private var minimapScopeTransitionID = 0
     fileprivate var minimapWidthConstraint: NSLayoutConstraint?
     fileprivate var workspaceMinimapWidthConstraint: NSLayoutConstraint?
     fileprivate var workspaceMinimapHeightConstraint: NSLayoutConstraint?
@@ -222,8 +224,9 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NST
     private var maximizedEntryID: WorkspaceEntry.ID?
     private var maximizedWorkspaceID: Workspace.ID?
     private var minimapAutoHideWorkItem: DispatchWorkItem?
-    private static let minimapHeight: CGFloat = 112
+    private static let minimapHeight: CGFloat = 140
     private static let workspaceMinimapBottomOffset: CGFloat = 14
+    private static let minimapScopeTransitionDuration: TimeInterval = 0.18
     private static let minimapRefreshInterval: TimeInterval = 0.333
     private static let minimapAutoHideDelay: TimeInterval = 0.4
     private static let shortcutOverviewHoldDelay: TimeInterval = 0.55
@@ -1374,10 +1377,9 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NST
     func toggleMinimap() {
         if minimapPinned {
             dismissPinnedMinimap(restoreFocus: true)
+        } else if workspaceMinimapPinned {
+            transitionToCurrentWorkspaceMinimap()
         } else {
-            if workspaceMinimapPinned {
-                dismissWorkspaceMinimap(restoreFocus: true)
-            }
             minimapPinned = true
             showMinimap()
             activateMinimapKeyInput()
@@ -1390,17 +1392,19 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NST
     func toggleWorkspaceMinimap() {
         if workspaceMinimapPinned {
             dismissWorkspaceMinimap(restoreFocus: true)
+        } else if minimapPinned {
+            transitionToAllWorkspacesMinimap()
         } else {
-            if minimapPinned {
-                dismissPinnedMinimap(restoreFocus: true)
-            } else if !minimapOverlay.isHidden {
-                hideMinimap()
+            let shouldTransitionFromCurrent = !minimapOverlay.isHidden
+            if shouldTransitionFromCurrent {
+                transitionToAllWorkspacesMinimap()
+            } else {
+                workspaceMinimapPinned = true
+                workspaceMinimapSelectedWorkspaceID = nil
+                workspaceMinimapPendingEntryID = nil
+                showWorkspaceMinimap()
+                activateWorkspaceMinimapKeyInput()
             }
-            workspaceMinimapPinned = true
-            workspaceMinimapSelectedWorkspaceID = nil
-            workspaceMinimapPendingEntryID = nil
-            showWorkspaceMinimap()
-            activateWorkspaceMinimapKeyInput()
         }
     }
 
@@ -6009,18 +6013,28 @@ extension WorkspaceWindowController {
         minimapOverlay.onSelect = { [weak self] entryID in
             self?.handleMinimapSelect(entryID)
         }
+        minimapOverlay.onSelectScope = { [weak self] scope in
+            self?.handleMinimapScopeSelection(scope)
+        }
         workspaceMinimapOverlay.onSelectWorkspace = { [weak self] workspaceID in
             self?.handleWorkspaceMinimapWorkspaceSelect(workspaceID)
         }
         workspaceMinimapOverlay.onSelectEntry = { [weak self] workspaceID, entryID in
             self?.handleWorkspaceMinimapEntrySelect(entryID, in: workspaceID)
         }
+        workspaceMinimapOverlay.onSelectScope = { [weak self] scope in
+            self?.handleMinimapScopeSelection(scope)
+        }
         minimapOverlay.onMouseInside = { [weak self] inside in
             self?.handleMinimapMouseInside(inside)
         }
     }
 
-    private func showMinimap() {
+    private func showMinimap(transitioningFrom outgoingView: NSView? = nil) {
+        let shouldAnimate = outgoingView.map { $0 !== minimapOverlay && !$0.isHidden } ?? false
+        if shouldAnimate {
+            minimapOverlay.alphaValue = 0
+        }
         if minimapOverlay.isHidden {
             minimapOverlay.isHidden = false
             updateMinimapContent()
@@ -6030,16 +6044,34 @@ extension WorkspaceWindowController {
         }
         minimapAutoHideWorkItem?.cancel()
         minimapAutoHideWorkItem = nil
+
+        if shouldAnimate, let outgoingView {
+            rootContentView.layoutSubtreeIfNeeded()
+            animateMinimapScopeTransition(from: outgoingView, to: minimapOverlay)
+        } else {
+            resetMinimapTransitionAppearance(for: minimapOverlay)
+        }
     }
 
-    private func hideMinimap() {
-        minimapOverlay.isHidden = true
-        stopMinimapRefreshTimer()
+    private func hideMinimap(animated: Bool = false) {
         minimapAutoHideWorkItem?.cancel()
         minimapAutoHideWorkItem = nil
+        hideMinimapView(minimapOverlay, animated: animated) { [weak self] in
+            guard let self else { return }
+            if self.workspaceMinimapOverlay.isHidden {
+                self.stopMinimapRefreshTimer()
+            }
+        }
     }
 
-    private func showWorkspaceMinimap() {
+    private func showWorkspaceMinimap(transitioningFrom outgoingView: NSView? = nil) {
+        minimapAutoHideWorkItem?.cancel()
+        minimapAutoHideWorkItem = nil
+
+        let shouldAnimate = outgoingView.map { $0 !== workspaceMinimapOverlay && !$0.isHidden } ?? false
+        if shouldAnimate {
+            workspaceMinimapOverlay.alphaValue = 0
+        }
         if workspaceMinimapOverlay.isHidden {
             workspaceMinimapOverlay.isHidden = false
             updateWorkspaceMinimapContent()
@@ -6047,11 +6079,182 @@ extension WorkspaceWindowController {
         } else {
             updateWorkspaceMinimapContent()
         }
+
+        if shouldAnimate, let outgoingView {
+            rootContentView.layoutSubtreeIfNeeded()
+            animateMinimapScopeTransition(from: outgoingView, to: workspaceMinimapOverlay)
+        } else {
+            resetMinimapTransitionAppearance(for: workspaceMinimapOverlay)
+        }
     }
 
-    private func hideWorkspaceMinimap() {
-        workspaceMinimapOverlay.isHidden = true
-        stopMinimapRefreshTimer()
+    private func hideWorkspaceMinimap(animated: Bool = false) {
+        hideMinimapView(workspaceMinimapOverlay, animated: animated) { [weak self] in
+            guard let self else { return }
+            if self.minimapOverlay.isHidden {
+                self.stopMinimapRefreshTimer()
+            }
+        }
+    }
+
+    private func handleMinimapScopeSelection(_ scope: MinimapScope) {
+        switch scope {
+        case .currentWorkspace:
+            if minimapPinned || (!minimapOverlay.isHidden && workspaceMinimapOverlay.isHidden) {
+                return
+            }
+            if workspaceMinimapPinned || !workspaceMinimapOverlay.isHidden {
+                transitionToCurrentWorkspaceMinimap()
+            } else {
+                minimapPinned = true
+                showMinimap()
+                activateMinimapKeyInput()
+            }
+        case .allWorkspaces:
+            if workspaceMinimapPinned || !workspaceMinimapOverlay.isHidden {
+                return
+            }
+            if minimapPinned || !minimapOverlay.isHidden {
+                transitionToAllWorkspacesMinimap()
+            } else {
+                workspaceMinimapPinned = true
+                workspaceMinimapSelectedWorkspaceID = nil
+                workspaceMinimapPendingEntryID = nil
+                showWorkspaceMinimap()
+                activateWorkspaceMinimapKeyInput()
+            }
+        }
+    }
+
+    private func transitionToCurrentWorkspaceMinimap() {
+        let previousResponder = workspaceMinimapPreviousResponder
+            ?? firstResponder(excluding: workspaceMinimapOverlay)
+
+        workspaceMinimapPinned = false
+        workspaceMinimapSelectedWorkspaceID = nil
+        workspaceMinimapPendingEntryID = nil
+        workspaceMinimapOverlay.setKeyInputEnabled(false)
+        workspaceMinimapOverlay.onKey = nil
+        workspaceMinimapPreviousResponder = nil
+
+        minimapPinned = true
+        minimapPendingEntryID = nil
+        withAnimation(.easeInOut(duration: Self.minimapScopeTransitionDuration)) {
+            workspaceMinimapOverlay.setSelectedScope(.currentWorkspace)
+        }
+        showMinimap(transitioningFrom: workspaceMinimapOverlay)
+        activateMinimapKeyInput(previousResponder: previousResponder)
+    }
+
+    private func transitionToAllWorkspacesMinimap() {
+        let previousResponder = minimapPreviousResponder
+            ?? firstResponder(excluding: minimapOverlay)
+
+        minimapPinned = false
+        minimapPendingEntryID = nil
+        minimapOverlay.setKeyInputEnabled(false)
+        minimapOverlay.onKey = nil
+        minimapPreviousResponder = nil
+
+        workspaceMinimapPinned = true
+        workspaceMinimapSelectedWorkspaceID = nil
+        workspaceMinimapPendingEntryID = nil
+        withAnimation(.easeInOut(duration: Self.minimapScopeTransitionDuration)) {
+            minimapOverlay.setSelectedScope(.allWorkspaces)
+        }
+        showWorkspaceMinimap(transitioningFrom: minimapOverlay)
+        activateWorkspaceMinimapKeyInput(previousResponder: previousResponder)
+    }
+
+    private func firstResponder(excluding excluded: NSResponder) -> NSResponder? {
+        guard let responder = window?.firstResponder, responder !== excluded else {
+            return nil
+        }
+        return responder
+    }
+
+    private func animateMinimapScopeTransition(from outgoingView: NSView, to incomingView: NSView) {
+        minimapScopeTransitionID += 1
+        let transitionID = minimapScopeTransitionID
+        resetMinimapTransitionAppearance(for: incomingView)
+        resetMinimapTransitionAppearance(for: outgoingView)
+        incomingView.alphaValue = 0
+        outgoingView.alphaValue = 1
+
+        animateMinimapTranslation(on: incomingView, from: -6, to: 0)
+        animateMinimapTranslation(on: outgoingView, from: 0, to: 6)
+
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = Self.minimapScopeTransitionDuration
+            context.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+            incomingView.animator().alphaValue = 1
+            outgoingView.animator().alphaValue = 0
+        } completionHandler: { [weak self, weak outgoingView, weak incomingView] in
+            MainActor.assumeIsolated {
+                guard let self, transitionID == self.minimapScopeTransitionID else { return }
+                if let outgoingView {
+                    self.finishMinimapTransitionHide(outgoingView)
+                }
+                if let incomingView {
+                    self.resetMinimapTransitionAppearance(for: incomingView)
+                }
+            }
+        }
+    }
+
+    private func hideMinimapView(
+        _ view: NSView,
+        animated: Bool,
+        completion: @escaping @MainActor @Sendable () -> Void
+    ) {
+        guard !view.isHidden else {
+            completion()
+            return
+        }
+        if !animated {
+            finishMinimapTransitionHide(view)
+            completion()
+            return
+        }
+
+        minimapScopeTransitionID += 1
+        let transitionID = minimapScopeTransitionID
+        resetMinimapTransitionAppearance(for: view)
+        animateMinimapTranslation(on: view, from: 0, to: 5)
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = Self.minimapScopeTransitionDuration
+            context.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+            view.animator().alphaValue = 0
+        } completionHandler: { [weak self, weak view] in
+            MainActor.assumeIsolated {
+                guard let self, transitionID == self.minimapScopeTransitionID, let view else { return }
+                self.finishMinimapTransitionHide(view)
+                completion()
+            }
+        }
+    }
+
+    private func animateMinimapTranslation(on view: NSView, from: CGFloat, to: CGFloat) {
+        guard let layer = view.layer else { return }
+        layer.removeAnimation(forKey: "minimapScopeTransitionY")
+        layer.transform = CATransform3DMakeTranslation(0, to, 0)
+        let animation = CABasicAnimation(keyPath: "transform.translation.y")
+        animation.fromValue = from
+        animation.toValue = to
+        animation.duration = Self.minimapScopeTransitionDuration
+        animation.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+        layer.add(animation, forKey: "minimapScopeTransitionY")
+    }
+
+    private func finishMinimapTransitionHide(_ view: NSView) {
+        view.isHidden = true
+        resetMinimapTransitionAppearance(for: view)
+    }
+
+    private func resetMinimapTransitionAppearance(for view: NSView) {
+        view.alphaValue = 1
+        view.layer?.removeAnimation(forKey: "minimapScopeTransitionY")
+        view.layer?.transform = CATransform3DIdentity
     }
 
     /// Cancel any pending auto-hide and schedule a fresh one. Called on
@@ -6105,7 +6308,7 @@ extension WorkspaceWindowController {
 
     private func updateMinimapContent() {
         guard let workspace = currentMinimapWorkspace() else {
-            minimapOverlay.update([], hasWorkspaceAttention: false)
+            minimapOverlay.update([], hasWorkspaceAttention: false, selectedScope: .currentWorkspace)
             updateMinimapWidth()
             return
         }
@@ -6118,7 +6321,8 @@ extension WorkspaceWindowController {
         let tiles = minimapTiles(for: workspace, pendingID: pendingID, digitOwner: digitOwner)
         minimapOverlay.update(
             tiles,
-            hasWorkspaceAttention: AgentAttentionCenter.shared.hasAttention(workspaceID: workspace.id)
+            hasWorkspaceAttention: AgentAttentionCenter.shared.hasAttention(workspaceID: workspace.id),
+            selectedScope: .currentWorkspace
         )
         updateMinimapWidth()
     }
@@ -6200,7 +6404,7 @@ extension WorkspaceWindowController {
             )
         }
 
-        workspaceMinimapOverlay.update(rows)
+        workspaceMinimapOverlay.update(rows, selectedScope: .allWorkspaces)
         updateWorkspaceMinimapLayout()
     }
 
@@ -6290,12 +6494,12 @@ extension WorkspaceWindowController {
 
     /// Wire the overlay as first responder and install the key handler so
     /// pinned-mode keystrokes jump between cards and panes.
-    fileprivate func activateMinimapKeyInput() {
+    fileprivate func activateMinimapKeyInput(previousResponder: NSResponder? = nil) {
         minimapOverlay.setKeyInputEnabled(true)
         minimapOverlay.onKey = { [weak self] event in
             self?.handleMinimapKeyDown(event) ?? false
         }
-        minimapPreviousResponder = window?.firstResponder
+        minimapPreviousResponder = previousResponder ?? window?.firstResponder
         _ = window?.makeFirstResponder(minimapOverlay)
     }
 
@@ -6318,12 +6522,12 @@ extension WorkspaceWindowController {
         minimapPreviousResponder = nil
     }
 
-    fileprivate func activateWorkspaceMinimapKeyInput() {
+    fileprivate func activateWorkspaceMinimapKeyInput(previousResponder: NSResponder? = nil) {
         workspaceMinimapOverlay.setKeyInputEnabled(true)
         workspaceMinimapOverlay.onKey = { [weak self] event in
             self?.handleWorkspaceMinimapKeyDown(event) ?? false
         }
-        workspaceMinimapPreviousResponder = window?.firstResponder
+        workspaceMinimapPreviousResponder = previousResponder ?? window?.firstResponder
         _ = window?.makeFirstResponder(workspaceMinimapOverlay)
     }
 

@@ -5,6 +5,32 @@ import SwiftUI
 
 // MARK: - View models
 
+enum MinimapScope: CaseIterable, Hashable {
+    case currentWorkspace
+    case allWorkspaces
+
+    var title: String {
+        switch self {
+        case .currentWorkspace: return "Current"
+        case .allWorkspaces: return "All"
+        }
+    }
+
+    var iconName: String {
+        switch self {
+        case .currentWorkspace: return "rectangle"
+        case .allWorkspaces: return "rectangle.3.group"
+        }
+    }
+
+    var accessibilityLabel: String {
+        switch self {
+        case .currentWorkspace: return "Current workspace minimap"
+        case .allWorkspaces: return "All workspaces minimap"
+        }
+    }
+}
+
 /// Backing model for `MinimapContentView`. Driven by `MinimapOverlayView`
 /// — every call to `update(_:hasWorkspaceAttention:)` mutates this state
 /// and SwiftUI re-renders the tiles.
@@ -12,8 +38,10 @@ import SwiftUI
 @MainActor
 final class MinimapContentModel {
     var tiles: [MinimapTileData] = []
+    var selectedScope: MinimapScope = .currentWorkspace
 
     @ObservationIgnored var onSelect: ((WorkspaceEntry.ID) -> Void)?
+    @ObservationIgnored var onSelectScope: ((MinimapScope) -> Void)?
 }
 
 /// Backing model for `WorkspaceMinimapContentView`. Same pattern as
@@ -22,9 +50,11 @@ final class MinimapContentModel {
 @MainActor
 final class WorkspaceMinimapContentModel {
     var rows: [WorkspaceMinimapRowData] = []
+    var selectedScope: MinimapScope = .allWorkspaces
 
     @ObservationIgnored var onSelectWorkspace: ((Workspace.ID) -> Void)?
     @ObservationIgnored var onSelectEntry: ((Workspace.ID, WorkspaceEntry.ID) -> Void)?
+    @ObservationIgnored var onSelectScope: ((MinimapScope) -> Void)?
 }
 
 // MARK: - Single-workspace minimap
@@ -33,20 +63,36 @@ struct MinimapContentView: View {
     @Bindable var model: MinimapContentModel
 
     var body: some View {
-        HStack(alignment: .center, spacing: MinimapOverlayView.tileSpacing) {
-            ForEach(model.tiles, id: \.entryID) { tile in
-                MinimapTile(data: tile)
-                    .frame(maxWidth: .infinity)
-                    .contentShape(Rectangle())
-                    .onTapGesture { model.onSelect?(tile.entryID) }
+        VStack(alignment: .leading, spacing: MinimapOverlayView.scopeControlBottomSpacing) {
+            MinimapScopeSelector(selectedScope: model.selectedScope) { scope in
+                selectScope(scope)
             }
+            .frame(maxWidth: .infinity, alignment: .center)
+
+            HStack(alignment: .center, spacing: MinimapOverlayView.tileSpacing) {
+                ForEach(model.tiles, id: \.entryID) { tile in
+                    MinimapTile(data: tile)
+                        .frame(maxWidth: .infinity)
+                        .contentShape(Rectangle())
+                        .onTapGesture { model.onSelect?(tile.entryID) }
+                }
+            }
+            .frame(maxHeight: .infinity)
         }
         .padding(EdgeInsets(
-            top: 14,
+            top: MinimapOverlayView.scopeControlTopInset,
             leading: MinimapOverlayView.horizontalInset,
             bottom: 10,
             trailing: MinimapOverlayView.horizontalInset
         ))
+    }
+
+    private func selectScope(_ scope: MinimapScope) {
+        guard scope != model.selectedScope else { return }
+        withAnimation(.easeInOut(duration: 0.18)) {
+            model.selectedScope = scope
+        }
+        model.onSelectScope?(scope)
     }
 }
 
@@ -56,26 +102,99 @@ struct WorkspaceMinimapContentView: View {
     @Bindable var model: WorkspaceMinimapContentModel
 
     var body: some View {
-        ScrollView(.vertical, showsIndicators: true) {
-            VStack(alignment: .leading, spacing: WorkspaceMinimapOverlayView.rowSpacing) {
-                ForEach(model.rows, id: \.workspaceID) { row in
-                    WorkspaceMinimapRow(
-                        data: row,
-                        onSelectWorkspace: { model.onSelectWorkspace?(row.workspaceID) },
-                        onSelectEntry: { entryID in
-                            model.onSelectEntry?(row.workspaceID, entryID)
-                        }
-                    )
-                }
+        VStack(alignment: .leading, spacing: WorkspaceMinimapOverlayView.scopeControlBottomSpacing) {
+            MinimapScopeSelector(selectedScope: model.selectedScope) { scope in
+                selectScope(scope)
             }
-            .padding(EdgeInsets(
-                top: WorkspaceMinimapOverlayView.verticalInset,
-                leading: WorkspaceMinimapOverlayView.horizontalInset,
-                bottom: WorkspaceMinimapOverlayView.verticalInset,
-                trailing: WorkspaceMinimapOverlayView.horizontalInset
-            ))
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .frame(maxWidth: .infinity, alignment: .center)
+            .padding(.top, WorkspaceMinimapOverlayView.scopeControlTopInset)
+
+            ScrollView(.vertical, showsIndicators: true) {
+                VStack(alignment: .leading, spacing: WorkspaceMinimapOverlayView.rowSpacing) {
+                    ForEach(model.rows, id: \.workspaceID) { row in
+                        WorkspaceMinimapRow(
+                            data: row,
+                            onSelectWorkspace: { model.onSelectWorkspace?(row.workspaceID) },
+                            onSelectEntry: { entryID in
+                                model.onSelectEntry?(row.workspaceID, entryID)
+                            }
+                        )
+                    }
+                }
+                .padding(EdgeInsets(
+                    top: 0,
+                    leading: WorkspaceMinimapOverlayView.horizontalInset,
+                    bottom: WorkspaceMinimapOverlayView.verticalInset,
+                    trailing: WorkspaceMinimapOverlayView.horizontalInset
+                ))
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
         }
+    }
+
+    private func selectScope(_ scope: MinimapScope) {
+        guard scope != model.selectedScope else { return }
+        withAnimation(.easeInOut(duration: 0.18)) {
+            model.selectedScope = scope
+        }
+        model.onSelectScope?(scope)
+    }
+}
+
+private struct MinimapScopeSelector: View {
+    let selectedScope: MinimapScope
+    let onSelect: (MinimapScope) -> Void
+
+    @Namespace private var selectionNamespace
+
+    var body: some View {
+        HStack(spacing: 2) {
+            ForEach(MinimapScope.allCases, id: \.self) { scope in
+                Button {
+                    onSelect(scope)
+                } label: {
+                    scopeButtonLabel(for: scope)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(scope.accessibilityLabel)
+            }
+        }
+        .padding(2)
+        .frame(height: MinimapOverlayView.scopeControlHeight)
+        .background(
+            Capsule(style: .continuous)
+                .fill(Color.black.opacity(0.26))
+                .overlay(
+                    Capsule(style: .continuous)
+                        .stroke(Color.white.opacity(0.12), lineWidth: 1)
+                )
+        )
+        .animation(.easeInOut(duration: 0.18), value: selectedScope)
+    }
+
+    private func scopeButtonLabel(for scope: MinimapScope) -> some View {
+        let selected = scope == selectedScope
+        return HStack(spacing: 5) {
+            Image(systemName: scope.iconName)
+                .font(.system(size: 10, weight: .semibold))
+            Text(scope.title)
+                .font(.system(size: 11, weight: selected ? .semibold : .medium))
+        }
+        .foregroundStyle(selected ? Color(nsColor: .labelColor) : Color(nsColor: .secondaryLabelColor))
+        .padding(.horizontal, 8)
+        .frame(height: 22)
+        .background {
+            if selected {
+                Capsule(style: .continuous)
+                    .fill(Color.white.opacity(0.13))
+                    .overlay(
+                        Capsule(style: .continuous)
+                            .stroke(Color(nsColor: CormacDesign.Color.vimModeAccent.withAlphaComponent(0.46)), lineWidth: 1)
+                    )
+                    .matchedGeometryEffect(id: "selectedMinimapScope", in: selectionNamespace)
+            }
+        }
+        .contentShape(Capsule(style: .continuous))
     }
 }
 

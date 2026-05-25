@@ -26,6 +26,9 @@ final class MinimapOverlayView: NSView {
     static var targetTileWidth: CGFloat { CormacDesign.Size.minimapTileWidth }
     static let tileSpacing: CGFloat = 12
     static let horizontalInset: CGFloat = 16
+    static let scopeControlHeight: CGFloat = 26
+    static let scopeControlTopInset: CGFloat = 8
+    static let scopeControlBottomSpacing: CGFloat = 8
 
     private let background = NSVisualEffectView()
     private let backgroundContainer = NSView()
@@ -36,6 +39,9 @@ final class MinimapOverlayView: NSView {
 
     var onSelect: ((WorkspaceEntry.ID) -> Void)? {
         didSet { model.onSelect = onSelect }
+    }
+    var onSelectScope: ((MinimapScope) -> Void)? {
+        didSet { model.onSelectScope = onSelectScope }
     }
     /// Called whenever the mouse enters or leaves the minimap panel. The
     /// controller uses this to extend or cancel the auto-hide grace when
@@ -116,9 +122,18 @@ final class MinimapOverlayView: NSView {
         ])
     }
 
-    func update(_ tiles: [MinimapTileData], hasWorkspaceAttention: Bool = false) {
+    func update(
+        _ tiles: [MinimapTileData],
+        hasWorkspaceAttention: Bool = false,
+        selectedScope: MinimapScope = .currentWorkspace
+    ) {
         updateWorkspaceAttentionAppearance(hasWorkspaceAttention)
+        model.selectedScope = selectedScope
         model.tiles = tiles
+    }
+
+    func setSelectedScope(_ scope: MinimapScope) {
+        model.selectedScope = scope
     }
 
     private func updateWorkspaceAttentionAppearance(_ hasAttention: Bool) {
@@ -198,10 +213,16 @@ final class WorkspaceMinimapOverlayView: NSView {
     static let rowSpacing: CGFloat = 10
     static let minimumWidth: CGFloat = 620
     static let rowHeight: CGFloat = 130
+    static let scopeControlHeight: CGFloat = MinimapOverlayView.scopeControlHeight
+    static let scopeControlTopInset: CGFloat = 10
+    static let scopeControlBottomSpacing: CGFloat = 8
     private static let rowMetadataWidth: CGFloat = 230
     private static let rowTileTargetWidth: CGFloat = 154
     private static let rowTileSpacing: CGFloat = 10
     private static let rowInset: CGFloat = 12
+    private static var contentChromeHeight: CGFloat {
+        scopeControlTopInset + scopeControlHeight + scopeControlBottomSpacing + verticalInset
+    }
 
     private let background = NSVisualEffectView()
     private let backgroundContainer = NSView()
@@ -215,6 +236,9 @@ final class WorkspaceMinimapOverlayView: NSView {
     var onSelectEntry: ((Workspace.ID, WorkspaceEntry.ID) -> Void)? {
         didSet { model.onSelectEntry = onSelectEntry }
     }
+    var onSelectScope: ((MinimapScope) -> Void)? {
+        didSet { model.onSelectScope = onSelectScope }
+    }
     var onKey: ((NSEvent) -> Bool)?
 
     var idealWidth: CGFloat {
@@ -226,7 +250,7 @@ final class WorkspaceMinimapOverlayView: NSView {
         let rowCount = max(model.rows.count, 1)
         return CGFloat(rowCount) * Self.rowHeight
             + CGFloat(max(0, rowCount - 1)) * Self.rowSpacing
-            + Self.verticalInset * 2
+            + Self.contentChromeHeight
     }
 
     override init(frame frameRect: NSRect) {
@@ -288,8 +312,13 @@ final class WorkspaceMinimapOverlayView: NSView {
         ])
     }
 
-    func update(_ rows: [WorkspaceMinimapRowData]) {
+    func update(_ rows: [WorkspaceMinimapRowData], selectedScope: MinimapScope = .allWorkspaces) {
+        model.selectedScope = selectedScope
         model.rows = rows
+    }
+
+    func setSelectedScope(_ scope: MinimapScope) {
+        model.selectedScope = scope
     }
 
     private func rowIdealWidth(for row: WorkspaceMinimapRowData) -> CGFloat {
