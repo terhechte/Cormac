@@ -670,7 +670,7 @@
 			minimizedProjectReferenceProxies = 1;
 			packageReferences = (
 				33D6C6B1F22A46B77E105C05 /* XCLocalSwiftPackageReference "." */,
-				131738AFDEB249AEBA35829B /* XCLocalSwiftPackageReference "VikerKit" */,
+				131738AFDEB249AEBA35829B /* XCRemoteSwiftPackageReference "VikerKit" */,
 			);
 			projectDirPath = "";
 			projectRoot = "";
@@ -1117,15 +1117,22 @@
 /* End XCConfigurationList section */
 
 /* Begin XCLocalSwiftPackageReference section */
-		131738AFDEB249AEBA35829B /* XCLocalSwiftPackageReference "VikerKit" */ = {
-			isa = XCLocalSwiftPackageReference;
-			relativePath = VikerKit;
-		};
 		33D6C6B1F22A46B77E105C05 /* XCLocalSwiftPackageReference "." */ = {
 			isa = XCLocalSwiftPackageReference;
 			relativePath = .;
 		};
 /* End XCLocalSwiftPackageReference section */
+
+/* Begin XCRemoteSwiftPackageReference section */
+		131738AFDEB249AEBA35829B /* XCRemoteSwiftPackageReference "VikerKit" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/terhechte/VikerKit.git";
+			requirement = {
+				kind = upToNextMajorVersion;
+				minimumVersion = 0.1.3;
+			};
+		};
+/* End XCRemoteSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
 		0847CC26E3FEC2854770058D /* CormacAI */ = {
@@ -1154,7 +1161,7 @@
 		};
 		C21053F2085B4050AF1C9BFA /* VikerKit */ = {
 			isa = XCSwiftPackageProductDependency;
-			package = 131738AFDEB249AEBA35829B /* XCLocalSwiftPackageReference "VikerKit" */;
+			package = 131738AFDEB249AEBA35829B /* XCRemoteSwiftPackageReference "VikerKit" */;
 			productName = VikerKit;
 		};
 		E7C0606F0867BE570CA04426 /* GridLinked */ = {

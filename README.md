@@ -10,7 +10,6 @@
 - `Sources/Cormac`: the minimal AppKit host application
 - `Sources/CormacACP`: Agent Client Protocol card support
 - `Sources/CormacAgentHook`: helper used by terminal-agent notification hooks
-- `VikerKit`: local Swift package that wraps checked-in Git LFS static archives
 - `Scripts/build-ghosttykit.sh`: helper to rebuild the local Ghostty xcframework
 - `Scripts/build-mlx-metallib.sh`: helper used by Xcode and the SwiftPM bundler to build `mlx.metallib`
 - `Scripts/make-app-bundle.sh`: packages the SwiftPM executable as `Build/Cormac.app` with Ghostty resources
@@ -24,8 +23,7 @@ Cormac is currently set up for Apple Silicon macOS development. The project targ
 Install the external tools used by the checked-in project and build scripts:
 
 ```bash
-brew install git-lfs libgit2 zig@0.15
-git lfs install
+brew install libgit2 zig@0.15
 ```
 
 - **Xcode**: install the full Xcode app, not only the Command Line Tools. Make sure `xcode-select` points at it:
@@ -40,30 +38,27 @@ sudo xcode-select -s /Applications/Xcode.app/Contents/Developer
 xcodebuild -downloadComponent MetalToolchain
 ```
 
-- **Git LFS**: required for the static archives in `VikerKit/VikerKitFFI.xcframework`. Without LFS, the linker will see pointer files instead of real `.a` archives.
 - **libgit2**: `Package.swift` and `Cormac.xcodeproj` link `-lgit2` from `/opt/homebrew/opt/libgit2/lib`. If Homebrew is installed somewhere else, update the library search paths in both places.
 - **Zig**: Ghostty requires Zig 0.15.2 or newer. `Scripts/build-ghosttykit.sh` automatically prefers `/opt/homebrew/opt/zig@0.15/bin/zig`; set `ZIG_BIN=/path/to/zig` if you need a different install.
 
-Rust is not needed for normal Cormac development. `VikerKit`'s generated Swift wrapper and binary xcframework are checked into this repository; Rust is only needed if you regenerate that package from its upstream source.
+Rust is not needed for normal Cormac development. Cormac consumes `VikerKit` 0.1.3 or newer from `https://github.com/terhechte/VikerKit.git` as a Swift package dependency; 0.1.3 moves the editor engine xcframework to a release-hosted binary target.
 
 ### First Checkout
 
-Clone with submodules, then pull the Git LFS archives:
+Clone with submodules:
 
 ```bash
 git clone --recurse-submodules <repo-url>
 cd Cormac
-git lfs pull
 ```
 
 If you already cloned without submodules or LFS, fix the checkout in place:
 
 ```bash
 git submodule update --init --recursive
-git lfs pull
 ```
 
-`Vendor/ghostty` is the only top-level git submodule. SwiftPM dependencies such as MLX, Swift ACP, Markdown UI, and Hugging Face Transformers are resolved later by Xcode or `swift build`.
+`Vendor/ghostty` is the only top-level git submodule. SwiftPM dependencies such as VikerKit, MLX, Swift ACP, Markdown UI, and Hugging Face Transformers are resolved later by Xcode or `swift build`.
 
 ### Build GhosttyKit
 
@@ -132,7 +127,7 @@ Running the bundled app gives Ghostty access to its `terminfo` database and shel
 - `zig ... is missing, broken, or older than 0.15.2`: run `brew install zig@0.15`, or set `ZIG_BIN` to a Zig 0.15.2+ binary.
 - `cannot execute tool 'metal' due to missing Metal Toolchain`: run `xcodebuild -downloadComponent MetalToolchain`.
 - `MLX Metal kernels not found`: let Xcode resolve packages once, or run `swift build` before calling `Scripts/build-mlx-metallib.sh` directly.
-- Linker errors from `VikerKitFFI.xcframework` archives: run `git lfs pull` and verify the `.a` files are real archives, not Git LFS pointer files.
+- VikerKit binary target resolution errors: clear SwiftPM caches or remove `Package.resolved`, then rerun `swift package resolve`.
 
 ## GitHub Release Build
 

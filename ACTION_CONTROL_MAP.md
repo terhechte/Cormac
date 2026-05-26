@@ -106,7 +106,7 @@ cedit Sources/App.swift
 | Web Forward | Card menu, toolbar | `WebViewContent.goForward()` |
 | Web Reload | Card menu, toolbar | `WebViewContent.reload()` |
 | Web Focus Address Bar | Card menu, Vim `o`/Return | `WebViewContent.focusAddressBar()` |
-| Editor Save | `Cmd+S`, Card menu, toolbar | `Sources/Cormac/UI/Content/EditorContent.swift` - `save()` / `saveDocument()` |
+| Editor Save | `Cmd+S`, Card menu, toolbar | `EditorContent.save()` -> `VikerEditorComponent.save()` |
 | File List Go Up | Card menu, toolbar | `Sources/Cormac/UI/Content/FileListContent.swift` - `goUp()` |
 | File List Open Selected | Card menu, double-click row | `FileListContent.openSelectedRow()` |
 | File List Copy Selected Paths | Card menu, Vim `y` | `FileListContent.copySelectedPaths()` |
@@ -146,23 +146,23 @@ cedit Sources/App.swift
 
 | Action | Shortcut / invocation | Code entry point |
 | --- | --- | --- |
-| Insert/mutate editor text | Typing or paste | `Sources/Cormac/UI/Content/EditorContent.swift` - `handleKeyDown(_:)` -> `VikerEditor.processKey(event:)`; `paste(_:)` -> `VikerEditor.inputText(text:)` |
-| Paste editor text | `Cmd+V` | `VikerEditorCanvasView.paste(_:)` -> `EditorContent.paste(_:)` |
-| Save editor | `Cmd+S`, toolbar, Card menu | `EditorContent.save()` / `saveDocument()` |
-| Set editor cursor by click | Mouse click | `EditorContent.handleMouseDown(_:)` -> `VikerEditor.setCursor(row:column:)` |
-| Extend selection | Shift-click / drag | `EditorContent.handleMouseDown(_:)`, `handleMouseDragged(_:)` -> `VikerEditor.extendSelection(...)` |
-| Block selection | Option-click drag | `EditorContent.handleMouseDown(_:)` with `.block` selection mode |
-| Select word | Double-click | `EditorContent.selectWord(at:)` |
-| Select line | Triple-click | `EditorContent.selectLine(at:)` |
+| Insert/mutate editor text | Typing or paste | `VikerKit.VikerEditorComponent` handles key events and forwards mutations to `VikerEditor.processKey(event:)`; paste uses `VikerEditor.inputText(text:)` |
+| Paste editor text | `Cmd+V` | `VikerEditorComponent` paste handling -> `VikerEditor.inputText(text:)` |
+| Save editor | `Cmd+S`, toolbar, Card menu | `EditorContent.save()` -> `VikerEditorComponent.save()` |
+| Set editor cursor by click | Mouse click | `VikerEditorComponent` mouse handling -> `VikerEditor.setCursor(row:column:)` |
+| Extend selection | Shift-click / drag | `VikerEditorComponent` mouse handling -> `VikerEditor.extendSelection(...)` |
+| Block selection | Option-click drag | `VikerEditorComponent` mouse handling with `.block` selection mode |
+| Select word | Double-click | `VikerEditorComponent` mouse handling |
+| Select line | Triple-click | `VikerEditorComponent` mouse handling |
 | Jump to row/column | File search result, control request | `EditorContent.jumpTo(row:column:)` |
-| Open workspace symbols | Toolbar symbol button | `EditorContent.showWorkspaceSymbols()` |
-| Jump/open symbol result | Symbol menu item | `EditorContent.openWorkspaceSymbol(_:)` |
-| Show LSP menu | Toolbar LSP button | `EditorContent.showLspMenu()` |
-| Start LSP | LSP menu | `EditorContent.startLsp(_:)` / `startLsp(language:)` |
-| Restart LSP | LSP menu | `EditorContent.restartLsp(_:)` |
-| Turn off LSP | LSP menu | `EditorContent.turnOffLsp(_:)` |
-| Copy LSP install hint | LSP menu Install item | `EditorContent.showLspInstall(_:)` |
-| Copy editor error | Error bar copy button | `EditorContent.copyEditorError()` |
+| Open workspace symbols | Toolbar symbol button | `VikerEditorComponent` workspace-symbols action |
+| Jump/open symbol result | Symbol menu item | `VikerEditorComponent` symbol navigation callback |
+| Show LSP menu | Toolbar LSP button | `VikerEditorComponent` LSP menu |
+| Start LSP | LSP menu | `VikerEditorComponent` LSP start action |
+| Restart LSP | LSP menu | `VikerEditorComponent` LSP restart action |
+| Turn off LSP | LSP menu | `VikerEditorComponent` LSP stop action |
+| Copy LSP install hint | LSP menu Install item | `VikerEditorComponent` LSP install hint action |
+| Copy editor error | Error bar copy button | `VikerEditorComponent` error copy action |
 | Work Notes edit | Work Notes sidebar | `WorkspaceNotesSidebarView.configure(workspace:)` creates autosaving `EditorContent`; editing uses the same editor entry points |
 
 ## Web Card and Existing Browser Control Bridge
