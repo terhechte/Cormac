@@ -163,7 +163,6 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NST
         return view
     }()
     private var paneContentsByWorkspace: [Workspace.ID: [PaneID: any WorkspaceEntryContent]] = [:]
-    private var vikerLspSessionsByWorkspace: [Workspace.ID: VikerLspWorkspaceSession] = [:]
     private var containersByWorkspace: [Workspace.ID: [WorkspaceEntry.ID: EntryContainerView]] = [:]
     private var quickTerminalPanels: [Workspace.ID: QuickTerminalPanel] = [:]
     private var historyWindows: [WorkspaceEntry.ID: PaneHistoryWindowController] = [:]
@@ -614,7 +613,7 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NST
         }
         if rootFolder != nil {
             refreshRecentFolders()
-            resetVikerLspSession(for: workspaceID)
+            refreshEditorWorkspaceRoots(for: workspaceID)
         }
         return didUpdate
     }
@@ -1951,7 +1950,7 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NST
         }
 
         refreshRecentFolders()
-        resetVikerLspSession(for: workspaceID)
+        refreshEditorWorkspaceRoots(for: workspaceID)
     }
 
     private func preferredFolderWorkspaceInitialEntry(rootedAt url: URL) -> WorkspaceEntry {
@@ -4719,7 +4718,12 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NST
         entryID: WorkspaceEntry.ID,
         lspMode: EditorLspAttachmentMode = .createIfNeeded
     ) throws -> EditorContent {
-        let content = try EditorContent(url: url)
+        let rootURL = editorWorkspaceRootURL(for: workspaceID, documentURL: url)
+        let content = try EditorContent(
+            url: url,
+            workspaceRootURL: rootURL,
+            loadsLSPs: lspMode == .createIfNeeded
+        )
         content.onTitleChange = { [weak self] newTitle in
             self?.handleEntryTitleChange(newTitle, entryID: entryID, in: workspaceID)
         }
@@ -4733,74 +4737,23 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NST
             self?.openEditorLocation(location, in: workspaceID)
         }
         content.onFileURLChange = { [weak self] url in
-            self?.handleEditorDocumentURLChange(url, entryID: entryID, in: workspaceID, lspMode: lspMode)
+            self?.handleEditorDocumentURLChange(url, entryID: entryID, in: workspaceID)
         }
-        configureEditorLsp(content, workspaceID: workspaceID, documentURL: url, mode: lspMode)
         return content
     }
 
-    private func vikerLspSession(
-        for workspaceID: Workspace.ID,
-        documentURL: URL
-    ) throws -> VikerLspWorkspaceSession {
-        let workspaceRootURL = vikerLspRootURL(for: workspaceID, documentURL: documentURL)
-
-        if let existing = vikerLspSessionsByWorkspace[workspaceID] {
-            if store.workspace(with: workspaceID)?.rootFolder == nil || existing.rootURL == workspaceRootURL {
-                return existing
-            }
-            existing.stop()
-        }
-
-        let session = try VikerLspWorkspaceSession(rootURL: workspaceRootURL)
-        vikerLspSessionsByWorkspace[workspaceID] = session
-        return session
-    }
-
-    private func vikerLspRootURL(for workspaceID: Workspace.ID, documentURL: URL) -> URL {
+    private func editorWorkspaceRootURL(for workspaceID: Workspace.ID, documentURL: URL) -> URL {
         (store.workspace(with: workspaceID)?.rootFolder ?? documentURL.deletingLastPathComponent())
             .standardizedFileURL
     }
 
-    private func configureEditorLsp(
-        _ content: EditorContent,
-        workspaceID: Workspace.ID,
-        documentURL: URL,
-        mode: EditorLspAttachmentMode = .createIfNeeded
-    ) {
-        let rootURL = vikerLspRootURL(for: workspaceID, documentURL: documentURL)
-        content.setWorkspaceRoot(rootURL)
-
-        if mode == .existingOnly {
-            guard let session = vikerLspSessionsByWorkspace[workspaceID],
-                  session.rootURL == rootURL else {
-                return
-            }
-            do {
-                try content.attachLspSession(session)
-            } catch {
-                content.presentLspUnavailable(error)
-            }
-            return
-        }
-
-        do {
-            let session = try vikerLspSession(for: workspaceID, documentURL: documentURL)
-            try content.attachLspSession(session)
-        } catch {
-            content.presentLspUnavailable(error)
-        }
-    }
-
-    private func resetVikerLspSession(for workspaceID: Workspace.ID) {
-        vikerLspSessionsByWorkspace.removeValue(forKey: workspaceID)?.stop()
-
+    private func refreshEditorWorkspaceRoots(for workspaceID: Workspace.ID) {
         let editors = (paneContentsByWorkspace[workspaceID] ?? [:]).values.compactMap { content -> EditorContent? in
             content as? EditorContent
         }
         for editor in editors {
             guard let url = editor.currentDocumentURL else { continue }
-            configureEditorLsp(editor, workspaceID: workspaceID, documentURL: url)
+            editor.setWorkspaceRoot(editorWorkspaceRootURL(for: workspaceID, documentURL: url))
         }
     }
 
@@ -5004,8 +4957,7 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NST
     private func handleEditorDocumentURLChange(
         _ url: URL,
         entryID: WorkspaceEntry.ID,
-        in workspaceID: Workspace.ID,
-        lspMode: EditorLspAttachmentMode = .createIfNeeded
+        in workspaceID: Workspace.ID
     ) {
         let standardizedURL = url.standardizedFileURL
         store.update(workspaceID) { workspace in
@@ -5025,7 +4977,7 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NST
             .splitTree
             .firstPaneID,
            let content = paneContentsByWorkspace[workspaceID]?[paneID] as? EditorContent {
-            configureEditorLsp(content, workspaceID: workspaceID, documentURL: standardizedURL, mode: lspMode)
+            content.setWorkspaceRoot(editorWorkspaceRootURL(for: workspaceID, documentURL: standardizedURL))
         }
         updateWindowTitleForActiveEntry()
         if !minimapOverlay.isHidden {
@@ -5807,8 +5759,6 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NST
                 content.willClose()
             }
         }
-        vikerLspSessionsByWorkspace.removeValue(forKey: workspaceID)?.stop()
-
         containersByWorkspace.removeValue(forKey: workspaceID)
         stripViews.removeValue(forKey: workspaceID)?.removeFromSuperview()
         emptyStateViews.removeValue(forKey: workspaceID)?.removeFromSuperview()
@@ -5907,13 +5857,9 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NST
                 content.willClose()
             }
         }
-        for session in vikerLspSessionsByWorkspace.values {
-            session.stop()
-        }
         workNotesSidebar.willClose()
 
         paneContentsByWorkspace.removeAll()
-        vikerLspSessionsByWorkspace.removeAll()
         containersByWorkspace.removeAll()
         hostViews.removeAll()
         stripViews.removeAll()
@@ -7941,9 +7887,9 @@ private final class WorkspaceNotesSidebarView: NSView {
                 url: notesURL,
                 showsToolbar: false,
                 autosaves: true,
-                forcedSyntaxLanguage: .markdown
+                forcedSyntaxLanguage: .markdown,
+                workspaceRootURL: rootURL
             )
-            content.setWorkspaceRoot(rootURL)
             installEditor(content)
         } catch {
             updateMenuButton()

@@ -79,7 +79,7 @@ private enum PreviewCardKind: String, CaseIterable, Identifiable {
             [
                 "NORMAL    Sources/Cormac/App/WorkspaceWindowController.swift",
                 "    private func makeEditorContent(...) throws -> EditorContent {",
-                "        let content = try EditorContent(url: url)",
+                "        let content = try EditorContent(url: url, workspaceRootURL: rootURL)",
                 "        return content",
             ]
         case .gitDiff:
