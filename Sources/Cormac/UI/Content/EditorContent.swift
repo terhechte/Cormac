@@ -26,7 +26,8 @@ final class EditorContent: NSObject, WorkspaceEntryContent {
         autosaveDelay: TimeInterval = 0.7,
         forcedSyntaxLanguage: VikerSyntaxLanguage? = nil,
         workspaceRootURL: URL? = nil,
-        loadsLSPs: Bool = true
+        loadsLSPs: Bool = true,
+        vimBindingsEnabled: Bool = AppPreferences.shared.vimBindingsEnabled
     ) throws {
         let configuration = VikerEditorConfiguration(
             colorScheme: .dark,
@@ -34,7 +35,7 @@ final class EditorContent: NSObject, WorkspaceEntryContent {
             toolbarItems: showsToolbar ? .all : [],
             loadsLSPs: loadsLSPs,
             initialMode: .normal,
-            disablesNormalMode: false,
+            disablesNormalMode: !vimBindingsEnabled,
             showsLineNumbers: true,
             autosaves: autosaves,
             autosaveDelay: autosaveDelay,
