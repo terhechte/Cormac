@@ -1,4 +1,5 @@
 import AppKit
+import ConversationView
 import CormacDesignSystem
 import VikerKit
 
@@ -40,11 +41,17 @@ final class EditorContent: NSObject, WorkspaceEntryContent {
             autosaves: autosaves,
             autosaveDelay: autosaveDelay,
             forcedSyntaxLanguage: forcedSyntaxLanguage,
-            workspaceRootURL: workspaceRootURL
+            workspaceRootURL: workspaceRootURL,
+            enablesAutosuggestions: true,
+            enablesMentionSuggestions: true
         )
         self.component = try VikerEditorComponent(url: url, configuration: configuration)
         self.title = component.title
         super.init()
+
+        component.contextSuggestionProvider = { request in
+            Self.pathContextSuggestions(for: request)
+        }
 
         component.onTitleChange = { [weak self] newTitle in
             self?.title = newTitle
@@ -90,6 +97,33 @@ final class EditorContent: NSObject, WorkspaceEntryContent {
 
     func save() {
         component.save()
+    }
+
+    private static func pathContextSuggestions(
+        for request: VikerEditorContextSuggestionRequest
+    ) -> [VikerEditorContextSuggestion] {
+        let baseDirectory = request.workspaceRootURL
+            ?? request.currentFileURL?.deletingLastPathComponent().standardizedFileURL
+        let completer = ConversationPathMentionCompleter(baseDirectory: baseDirectory)
+        let token = "@\(request.query)"
+        let includesFiles = request.query.contains("/")
+            || request.query.hasPrefix("~")
+            || request.query.hasPrefix(".")
+
+        return completer.suggestions(for: token)
+            .filter { includesFiles || $0.kind == .directory }
+            .map { suggestion in
+                VikerEditorContextSuggestion(
+                    id: "cormac:path:\(suggestion.path)",
+                    title: suggestion.name,
+                    subtitle: suggestion.displayPath,
+                    detail: suggestion.path,
+                    category: suggestion.kind == .directory ? "Folders" : "Paths",
+                    systemImageName: suggestion.kind == .directory ? "folder" : "doc.text",
+                    insertText: suggestion.replacementText,
+                    fileURL: URL(fileURLWithPath: suggestion.path)
+                )
+            }
     }
 }
 

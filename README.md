@@ -41,7 +41,7 @@ xcodebuild -downloadComponent MetalToolchain
 - **libgit2**: `Package.swift` and `Cormac.xcodeproj` link `-lgit2` from `/opt/homebrew/opt/libgit2/lib`. If Homebrew is installed somewhere else, update the library search paths in both places.
 - **Zig**: Ghostty requires Zig 0.15.2 or newer. `Scripts/build-ghosttykit.sh` automatically prefers `/opt/homebrew/opt/zig@0.15/bin/zig`; set `ZIG_BIN=/path/to/zig` if you need a different install.
 
-Rust is not needed for normal Cormac development. Cormac consumes `VikerKit` 0.1.3 or newer from `https://github.com/terhechte/VikerKit.git` as a Swift package dependency; 0.1.3 moves the editor engine xcframework to a release-hosted binary target.
+Rust is not needed for normal Cormac development. Cormac consumes `VikerKit` 0.1.4 or newer from `https://github.com/terhechte/VikerKit.git` as a Swift package dependency; 0.1.4 provides the release-hosted editor engine xcframework and the reusable editor autosuggestion UI.
 
 ### First Checkout
 
