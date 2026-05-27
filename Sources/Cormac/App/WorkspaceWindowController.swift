@@ -1949,6 +1949,11 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NST
             }
         }
 
+        if initialEntry != nil, let updatedWorkspace = store.workspace(with: workspaceID) {
+            materializeExistingEntries(for: updatedWorkspace)
+            syncWorkspacePresentation(for: workspaceID)
+        }
+
         refreshRecentFolders()
         refreshEditorWorkspaceRoots(for: workspaceID)
     }
@@ -1991,6 +1996,12 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NST
     enum InsertPosition {
         case afterActive
         case atEnd
+    }
+
+    private func materializeExistingEntries(for workspace: Workspace) {
+        guard runtime.isReady, !workspace.entries.isEmpty else { return }
+        _ = ensureStripView(for: workspace.id)
+        rebuildEntries(for: workspace)
     }
 
     private func showNewCardPicker(position: InsertPosition) {
@@ -2363,6 +2374,8 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NST
         newEntry.width = AppPreferences.shared.entryDefaultWidth
         let focusAddressBar = url == nil
 
+        materializeExistingEntries(for: workspace)
+
         let insertIndex: Int
         switch position {
         case .afterActive:
@@ -2412,6 +2425,8 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NST
         var newEntry = WorkspaceEntry.image(url: url)
         newEntry.width = AppPreferences.shared.entryDefaultWidth
 
+        materializeExistingEntries(for: workspace)
+
         let insertIndex: Int
         switch position {
         case .afterActive:
@@ -2460,6 +2475,8 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NST
         let workspaceID = workspace.id
         var newEntry = WorkspaceEntry.fileList(url: url)
         newEntry.width = AppPreferences.shared.entryDefaultWidth
+
+        materializeExistingEntries(for: workspace)
 
         let insertIndex: Int
         switch position {
@@ -2517,6 +2534,8 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NST
         let workspaceID = workspace.id
         var newEntry = WorkspaceEntry.editor(url: standardizedURL)
         newEntry.width = max(AppPreferences.shared.entryDefaultWidth, 820)
+
+        materializeExistingEntries(for: workspace)
 
         let content: EditorContent
         do {
@@ -2593,6 +2612,8 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NST
         var newEntry = WorkspaceEntry.gitDiff(repositoryURL: repositoryURL)
         newEntry.width = max(AppPreferences.shared.entryDefaultWidth, 900)
 
+        materializeExistingEntries(for: workspace)
+
         let insertIndex: Int
         switch position {
         case .afterActive:
@@ -2643,6 +2664,8 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NST
         let configuration = ACPAgentEntryConfiguration(client: client, sessionID: sessionID)
         var newEntry = WorkspaceEntry.codingAgent(configuration: configuration)
         newEntry.width = max(AppPreferences.shared.entryDefaultWidth, 760)
+
+        materializeExistingEntries(for: workspace)
 
         let insertIndex: Int
         switch position {
@@ -2777,6 +2800,9 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NST
 
         var newEntry = WorkspaceEntry.terminal()
         newEntry.width = AppPreferences.shared.entryDefaultWidth
+
+        materializeExistingEntries(for: workspace)
+
         let insertIndex: Int
         switch position {
         case .afterActive:

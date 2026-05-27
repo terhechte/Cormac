@@ -21,7 +21,8 @@ final class EntryStripContentView: NSView {
     }
 
     func addContainer(_ container: EntryContainerView, at index: Int? = nil) {
-        let insertIndex = index ?? containers.count
+        let requestedIndex = index ?? containers.count
+        let insertIndex = min(max(0, requestedIndex), containers.count)
         containers.insert(container, at: insertIndex)
         addSubview(container)
         relayout()
