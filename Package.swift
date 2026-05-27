@@ -32,7 +32,7 @@ let package = Package(
         // SwiftUI markdown renderer used by the portable conversation UI.
         .package(url: "https://github.com/gonzalezreal/swift-markdown-ui", from: "2.0.0"),
         // Rust-backed editor engine and AppKit editor component.
-        .package(url: "https://github.com/terhechte/VikerKit.git", from: "0.1.4"),
+        .package(url: "https://github.com/terhechte/VikerKit.git", from: "0.1.5"),
     ],
     targets: [
         .executableTarget(

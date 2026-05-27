@@ -1129,7 +1129,7 @@
 			repositoryURL = "https://github.com/terhechte/VikerKit.git";
 			requirement = {
 				kind = upToNextMajorVersion;
-				minimumVersion = 0.1.4;
+				minimumVersion = 0.1.5;
 			};
 		};
 /* End XCRemoteSwiftPackageReference section */
