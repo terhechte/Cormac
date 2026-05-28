@@ -5,6 +5,7 @@ struct WorkspaceTabItem: Equatable {
     let id: Workspace.ID
     let title: String
     let entryCount: Int
+    let branchName: String?
     let accentColor: NSColor
     let hasRunningProcess: Bool
     let hasAgentAttention: Bool
@@ -430,6 +431,15 @@ final class WorkspaceTabBarView: NSView {
         resetPressedTab()
     }
 
+    override func rightMouseDown(with event: NSEvent) {
+        let point = convert(event.locationInWindow, from: nil)
+        guard let tab = tabView(at: point) else {
+            super.rightMouseDown(with: event)
+            return
+        }
+        tab.onEdit?()
+    }
+
     private func tabView(at point: NSPoint) -> WorkspaceTabView? {
         tabViews.reversed().first { tab in
             let tabPoint = tab.convert(point, from: self)
@@ -497,6 +507,7 @@ private final class WorkspaceTabView: NSView {
     private let accentDot = NSView()
     private let attentionIcon = NSImageView()
     private let titleLabel = NSTextField(labelWithString: "")
+    private let branchLabel = NSTextField(labelWithString: "")
     private let countLabel = NSTextField(labelWithString: "")
     private let runningDot = NSView()
     private let closeButton = NSButton(title: "×", target: nil, action: nil)
@@ -551,6 +562,13 @@ private final class WorkspaceTabView: NSView {
         titleLabel.setContentHuggingPriority(.required, for: .horizontal)
         titleLabel.setContentCompressionResistancePriority(.defaultHigh, for: .horizontal)
 
+        branchLabel.applyCormacLabelStyle(.caption)
+        branchLabel.textColor = .tertiaryLabelColor
+        branchLabel.isSelectable = false
+        branchLabel.lineBreakMode = .byTruncatingMiddle
+        branchLabel.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        branchLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+
         countLabel.applyCormacLabelStyle(.caption)
         countLabel.textColor = .tertiaryLabelColor
         countLabel.setContentHuggingPriority(.required, for: .horizontal)
@@ -574,6 +592,7 @@ private final class WorkspaceTabView: NSView {
         contentStack.addArrangedSubview(accentDot)
         contentStack.addArrangedSubview(attentionIcon)
         contentStack.addArrangedSubview(titleLabel)
+        contentStack.addArrangedSubview(branchLabel)
         contentStack.addArrangedSubview(countLabel)
         contentStack.addArrangedSubview(runningDot)
         contentStack.addArrangedSubview(closeButton)
@@ -636,6 +655,11 @@ private final class WorkspaceTabView: NSView {
         titleLabel.stringValue = String.sanitizedForAppKit(item.title)
         titleLabel.textColor = item.isActive ? .labelColor : .secondaryLabelColor
 
+        let sanitizedBranchName = item.branchName.map { String.sanitizedForAppKit($0) }
+        let branchName = sanitizedBranchName?.isEmpty == false ? sanitizedBranchName : nil
+        branchLabel.stringValue = branchName ?? ""
+        branchLabel.isHidden = branchName == nil
+
         countLabel.stringValue = "\(item.entryCount)"
         countLabel.isHidden = item.entryCount == 0
 
@@ -648,7 +672,7 @@ private final class WorkspaceTabView: NSView {
             applyBackground(
                 backgroundColor: CormacDesign.Color.agentAttentionBackground,
                 borderColor: CormacDesign.Color.agentAttentionBorder,
-                borderWidth: CormacDesign.AgentAttention.workspaceTabBorderWidth,
+                borderWidth: item.isActive ? max(2, CormacDesign.AgentAttention.workspaceTabBorderWidth) : CormacDesign.AgentAttention.workspaceTabBorderWidth,
                 glassTintColor: CormacDesign.Color.agentAttentionBackground.withAlphaComponent(0.44),
                 glassStyle: .regular
             )
@@ -659,7 +683,7 @@ private final class WorkspaceTabView: NSView {
             applyBackground(
                 backgroundColor: item.accentColor.withAlphaComponent(backgroundAlpha),
                 borderColor: item.isActive ? NSColor.white.withAlphaComponent(0.8) : .clear,
-                borderWidth: item.isActive ? 1 : 0,
+                borderWidth: item.isActive ? 2 : 0,
                 glassTintColor: item.accentColor.withAlphaComponent(glassTintAlpha),
                 glassStyle: item.isActive ? .regular : .clear
             )
@@ -695,6 +719,7 @@ private final class WorkspaceTabView: NSView {
         runningDot.layer?.cornerRadius = CormacDesign.Size.statusDot / 2
         attentionIcon.contentTintColor = CormacDesign.Color.agentAttentionIcon
         titleLabel.applyCormacLabelStyle(.captionMedium)
+        branchLabel.applyCormacLabelStyle(.caption, color: .tertiaryLabelColor)
         countLabel.applyCormacLabelStyle(.caption, color: .tertiaryLabelColor)
         closeButton.applyCormacButtonStyle(.chrome)
         contentStack.spacing = WorkspaceToolbarChromeMetrics.tabItemSpacing

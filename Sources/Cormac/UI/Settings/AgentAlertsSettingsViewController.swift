@@ -18,11 +18,7 @@ final class AgentAlertsSettingsViewController: NSViewController {
         target: nil,
         action: nil
     )
-    private let customNotificationsCheckbox = NSButton(
-        checkboxWithTitle: "Use Cormac floating notifications instead of macOS banners",
-        target: nil,
-        action: nil
-    )
+    private let deliveryPopup = NSPopUpButton(frame: .zero, pullsDown: false)
     private let testButton = NSButton(title: "Show Test Prompt", target: nil, action: nil)
     private let testStatusLabel = NSTextField.cormacLabel("", style: .caption, color: .secondaryLabelColor)
     private let bannerStatusLabel = NSTextField.cormacLabel("Checking system banner permission…", style: .caption, color: .secondaryLabelColor)
@@ -123,13 +119,11 @@ final class AgentAlertsSettingsViewController: NSViewController {
         let deliveryTitle = NSTextField.cormacLabel("Notification Delivery", style: .titleSmall)
         stack.addArrangedSubview(deliveryTitle)
 
-        customNotificationsCheckbox.state = AppPreferences.shared.agentCustomNotificationsEnabled ? .on : .off
-        customNotificationsCheckbox.target = self
-        customNotificationsCheckbox.action = #selector(customNotificationsCheckboxChanged(_:))
-        stack.addArrangedSubview(customNotificationsCheckbox)
+        configureDeliveryPopup()
+        stack.addArrangedSubview(deliveryPopup)
 
         let deliveryNote = CormacSettingsControls.noteLabel(
-            "When enabled, both terminal hooks and ACP coding-agent cards use Cormac's floating notification windows for agent replies, questions, and permission prompts. Cormac will not post macOS notification banners.",
+            "Controls whether terminal hooks and ACP coding-agent cards use macOS banners or Cormac's floating notification windows. Only one delivery path is used for each alert.",
             maxWidth: 520
         )
         stack.addArrangedSubview(deliveryNote)
@@ -185,7 +179,7 @@ final class AgentAlertsSettingsViewController: NSViewController {
     }
 
     private func refreshBannerStatus() {
-        if AppPreferences.shared.agentCustomNotificationsEnabled {
+        if AppPreferences.shared.agentNotificationDeliveryMode == .cormacFloatingWindows {
             bannerStatusLabel.stringValue = "System banners are not used while Cormac floating notifications are enabled."
             openSystemSettingsButton.isHidden = true
             return
@@ -218,9 +212,37 @@ final class AgentAlertsSettingsViewController: NSViewController {
         AppPreferences.shared.agentBrowserSkillAutoInstall = sender.state == .on
     }
 
-    @objc private func customNotificationsCheckboxChanged(_ sender: NSButton) {
-        AppPreferences.shared.agentCustomNotificationsEnabled = sender.state == .on
+    @objc private func deliveryPopupChanged(_ sender: NSPopUpButton) {
+        guard let raw = sender.selectedItem?.representedObject as? String,
+              let mode = AppPreferences.AgentNotificationDeliveryMode(rawValue: raw) else {
+            selectDeliveryMode(AppPreferences.shared.agentNotificationDeliveryMode)
+            return
+        }
+        AppPreferences.shared.agentNotificationDeliveryMode = mode
         refreshBannerStatus()
+    }
+
+    private func configureDeliveryPopup() {
+        deliveryPopup.removeAllItems()
+        for mode in AppPreferences.AgentNotificationDeliveryMode.allCases {
+            deliveryPopup.addItem(withTitle: mode.title)
+            deliveryPopup.menu?.items.last?.representedObject = mode.rawValue
+        }
+        deliveryPopup.applyCormacPopupStyle()
+        deliveryPopup.translatesAutoresizingMaskIntoConstraints = false
+        deliveryPopup.widthAnchor.constraint(equalToConstant: 230).isActive = true
+        deliveryPopup.target = self
+        deliveryPopup.action = #selector(deliveryPopupChanged(_:))
+        selectDeliveryMode(AppPreferences.shared.agentNotificationDeliveryMode)
+    }
+
+    private func selectDeliveryMode(_ mode: AppPreferences.AgentNotificationDeliveryMode) {
+        guard let item = deliveryPopup.menu?.items.first(where: {
+            ($0.representedObject as? String) == mode.rawValue
+        }) else {
+            return
+        }
+        deliveryPopup.select(item)
     }
 
     private func updateAutoInstallEnabled() {

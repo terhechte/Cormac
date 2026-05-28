@@ -51,6 +51,14 @@ final class KeyRecorderView: NSView {
         isRecording
     }
 
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool {
+        true
+    }
+
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        bounds.contains(point) ? self : nil
+    }
+
     func setBinding(_ binding: ShortcutBinding) {
         self.binding = binding
         refreshLabel()

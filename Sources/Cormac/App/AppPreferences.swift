@@ -42,12 +42,25 @@ final class AppPreferences {
         defaults.bool(forKey: Key.agentBrowserSkillAutoInstall.rawValue)
     }
 
-    /// When true, agent attention events use Cormac's own floating windows
-    /// instead of posting through `UNUserNotificationCenter`. Defaults to
-    /// false so existing installs keep using macOS notification banners until
-    /// the user explicitly switches delivery modes.
+    nonisolated static func agentNotificationDeliveryMode(in defaults: UserDefaults = .standard) -> AgentNotificationDeliveryMode {
+        if let raw = defaults.string(forKey: Key.agentNotificationDeliveryMode.rawValue),
+           let mode = AgentNotificationDeliveryMode(rawValue: raw) {
+            return mode
+        }
+        if defaults.bool(forKey: Key.agentCustomNotificationsEnabled.rawValue) {
+            return .cormacFloatingWindows
+        }
+        return .macOSBanners
+    }
+
+    /// Compatibility shim for callers that still talk in terms of the old
+    /// boolean preference.
     nonisolated static func agentCustomNotificationsEnabled(in defaults: UserDefaults = .standard) -> Bool {
-        defaults.bool(forKey: Key.agentCustomNotificationsEnabled.rawValue)
+        agentNotificationDeliveryMode(in: defaults) == .cormacFloatingWindows
+    }
+
+    nonisolated static func showGitBranchInWorkspaceTabs(in defaults: UserDefaults = .standard) -> Bool {
+        defaults.bool(forKey: Key.showGitBranchInWorkspaceTabs.rawValue)
     }
 
     enum Key: String {
@@ -64,9 +77,23 @@ final class AppPreferences {
         case cliAgentNotificationHooksEnabled = "Cormac.preferences.cliAgentNotificationHooksEnabled"
         case cliAgentNotificationHooksAutoInstall = "Cormac.preferences.cliAgentNotificationHooksAutoInstall"
         case agentBrowserSkillAutoInstall = "Cormac.preferences.agentBrowserSkillAutoInstall"
+        case agentNotificationDeliveryMode = "Cormac.preferences.agentNotificationDeliveryMode"
         case agentCustomNotificationsEnabled = "Cormac.preferences.agentCustomNotificationsEnabled"
+        case showGitBranchInWorkspaceTabs = "Cormac.preferences.showGitBranchInWorkspaceTabs"
         case globalCLIInstallDirectory = "Cormac.preferences.globalCLIInstallDirectory"
         case globalCLIInstallDate = "Cormac.preferences.globalCLIInstallDate"
+    }
+
+    enum AgentNotificationDeliveryMode: String, CaseIterable {
+        case macOSBanners
+        case cormacFloatingWindows
+
+        var title: String {
+            switch self {
+            case .macOSBanners: return "macOS Banners"
+            case .cormacFloatingWindows: return "Cormac Floating Windows"
+            }
+        }
     }
 
     enum FolderWorkspaceInitialCard: String, CaseIterable {
@@ -286,13 +313,36 @@ final class AppPreferences {
         }
     }
 
+    var agentNotificationDeliveryMode: AgentNotificationDeliveryMode {
+        get {
+            Self.agentNotificationDeliveryMode(in: defaults)
+        }
+        set {
+            defaults.set(newValue.rawValue, forKey: Key.agentNotificationDeliveryMode.rawValue)
+            defaults.set(newValue == .cormacFloatingWindows, forKey: Key.agentCustomNotificationsEnabled.rawValue)
+            post(.agentNotificationDeliveryMode)
+        }
+    }
+
     var agentCustomNotificationsEnabled: Bool {
         get {
             Self.agentCustomNotificationsEnabled(in: defaults)
         }
         set {
-            defaults.set(newValue, forKey: Key.agentCustomNotificationsEnabled.rawValue)
+            agentNotificationDeliveryMode = newValue ? .cormacFloatingWindows : .macOSBanners
             post(.agentCustomNotificationsEnabled)
+        }
+    }
+
+    // MARK: - Workspace tab branch labels
+
+    var showGitBranchInWorkspaceTabs: Bool {
+        get {
+            Self.showGitBranchInWorkspaceTabs(in: defaults)
+        }
+        set {
+            defaults.set(newValue, forKey: Key.showGitBranchInWorkspaceTabs.rawValue)
+            post(.showGitBranchInWorkspaceTabs)
         }
     }
 

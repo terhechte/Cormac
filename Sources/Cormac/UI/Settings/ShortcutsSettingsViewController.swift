@@ -2,10 +2,12 @@ import AppKit
 
 @MainActor
 final class ShortcutsSettingsViewController: NSViewController {
+    private let searchField = NSSearchField()
     private let tableView = NSTableView()
     private let scrollView = NSScrollView()
     private let resetButton = NSButton(title: "Reset all to defaults", target: nil, action: nil)
     private let conflictLabel = NSTextField(labelWithString: "")
+    private let allCommands: [ShortcutCommand] = ShortcutCommand.allCases
     private var commands: [ShortcutCommand] = ShortcutCommand.allCases
 
     /// Index used to route recorder commits back to the right row without
@@ -16,6 +18,11 @@ final class ShortcutsSettingsViewController: NSViewController {
         let root = NSView(frame: NSRect(x: 0, y: 0, width: 560, height: 440))
         root.autoresizingMask = [.width, .height]
         self.view = root
+
+        searchField.translatesAutoresizingMaskIntoConstraints = false
+        searchField.placeholderString = "Search shortcuts"
+        searchField.delegate = self
+        root.addSubview(searchField)
 
         // Table columns
         let titleColumn = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("title"))
@@ -63,9 +70,14 @@ final class ShortcutsSettingsViewController: NSViewController {
         root.addSubview(resetButton)
 
         NSLayoutConstraint.activate([
+            searchField.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 20),
+            searchField.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -20),
+            searchField.topAnchor.constraint(equalTo: root.topAnchor, constant: 16),
+            searchField.heightAnchor.constraint(equalToConstant: 28),
+
             scrollView.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 20),
             scrollView.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -20),
-            scrollView.topAnchor.constraint(equalTo: root.topAnchor, constant: 16),
+            scrollView.topAnchor.constraint(equalTo: searchField.bottomAnchor, constant: 12),
             scrollView.bottomAnchor.constraint(equalTo: conflictLabel.topAnchor, constant: -10),
 
             conflictLabel.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 20),
@@ -106,11 +118,29 @@ final class ShortcutsSettingsViewController: NSViewController {
             }
         }
     }
+
+    private func applySearchFilter() {
+        let query = searchField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !query.isEmpty else {
+            commands = allCommands
+            tableView.reloadData()
+            return
+        }
+
+        let folded = query.lowercased()
+        commands = allCommands.filter { command in
+            let binding = shortcutManager.binding(for: command)
+            return command.title.lowercased().contains(folded)
+                || labelForSection(command.menuSection).lowercased().contains(folded)
+                || CommandRouter.formatKeybind(binding).lowercased().contains(folded)
+        }
+        tableView.reloadData()
+    }
 }
 
 // MARK: - NSTableView
 
-extension ShortcutsSettingsViewController: NSTableViewDataSource, NSTableViewDelegate {
+extension ShortcutsSettingsViewController: NSTableViewDataSource, NSTableViewDelegate, NSSearchFieldDelegate {
     func numberOfRows(in tableView: NSTableView) -> Int {
         commands.count
     }
@@ -182,6 +212,12 @@ extension ShortcutsSettingsViewController: NSTableViewDataSource, NSTableViewDel
 
         shortcutManager.setBinding(binding, for: command)
         conflictLabel.stringValue = ""
+        if let row = commands.firstIndex(of: command) {
+            tableView.reloadData(
+                forRowIndexes: IndexSet(integer: row),
+                columnIndexes: IndexSet(integersIn: 0..<tableView.tableColumns.count)
+            )
+        }
     }
 
     private func labelForSection(_ section: ShortcutMenuSection) -> String {
@@ -196,6 +232,11 @@ extension ShortcutsSettingsViewController: NSTableViewDataSource, NSTableViewDel
         case .help: return "Help"
         case .card: return "Card"
         }
+    }
+
+    func controlTextDidChange(_ obj: Notification) {
+        guard (obj.object as? NSSearchField) === searchField else { return }
+        applySearchFilter()
     }
 }
 

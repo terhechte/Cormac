@@ -713,7 +713,7 @@ final class ShortcutManager {
         case .toggleWorkspaceMinimap:
             return ShortcutBinding(keyEquivalent: ".", modifiers: [.command, .shift])
         case .toggleMaximizeActiveEntry:
-            return ShortcutBinding(keyEquivalent: " ", modifiers: [.control])
+            return ShortcutBinding(keyEquivalent: " ", modifiers: [.control, .shift])
         case .openAgentControlCenter:
             return ShortcutBinding(keyEquivalent: "a", modifiers: [.command, .shift])
         case .openClipboardRing:

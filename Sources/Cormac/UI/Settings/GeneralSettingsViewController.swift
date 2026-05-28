@@ -18,6 +18,11 @@ final class GeneralSettingsViewController: NSViewController {
         target: nil,
         action: nil
     )
+    private let workspaceTabBranchCheckbox = NSButton(
+        checkboxWithTitle: "Show Git branch names in workspace tabs",
+        target: nil,
+        action: nil
+    )
 
     override func loadView() {
         let root = NSView(frame: NSRect(x: 0, y: 0, width: 560, height: 440))
@@ -90,6 +95,14 @@ final class GeneralSettingsViewController: NSViewController {
         grid.addRow(with: [
             makeLabel("Keyboard:"),
             vimBindingsCheckbox
+        ])
+
+        workspaceTabBranchCheckbox.state = AppPreferences.shared.showGitBranchInWorkspaceTabs ? .on : .off
+        workspaceTabBranchCheckbox.target = self
+        workspaceTabBranchCheckbox.action = #selector(workspaceTabBranchChanged(_:))
+        grid.addRow(with: [
+            makeLabel("Workspace tabs:"),
+            workspaceTabBranchCheckbox
         ])
 
         let note = NSTextField(labelWithString: "Width applies to newly created entries. Height applies the next time the quick terminal is opened in a workspace. Folder workspaces use the selected first card when created from a folder. Vim bindings use ⌃; to switch between Insert and Normal mode, and never apply to terminal cards.")
@@ -222,5 +235,9 @@ final class GeneralSettingsViewController: NSViewController {
 
     @objc private func vimBindingsChanged(_ sender: NSButton) {
         AppPreferences.shared.vimBindingsEnabled = sender.state == .on
+    }
+
+    @objc private func workspaceTabBranchChanged(_ sender: NSButton) {
+        AppPreferences.shared.showGitBranchInWorkspaceTabs = sender.state == .on
     }
 }

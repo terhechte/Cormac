@@ -8,6 +8,7 @@ final class AgentAttentionFloatingWindowManager {
     static let shared = AgentAttentionFloatingWindowManager()
 
     private var controllers: [String: AgentAttentionFloatingWindowController] = [:]
+    private var preferredWindowSize = NSSize(width: 520, height: 520)
 
     private init() {}
 
@@ -23,8 +24,11 @@ final class AgentAttentionFloatingWindowManager {
         controller.onDismiss = { eventID in
             AgentAttentionCenter.shared.dismissFloatingWindow(eventID: eventID)
         }
+        controller.onResize = { [weak self] size in
+            self?.preferredWindowSize = size
+        }
         controllers[event.id] = controller
-        controller.show(at: frame(forIndex: controllers.count - 1))
+        controller.show(at: frame(forIndex: controllers.count - 1, size: preferredWindowSize))
     }
 
     func dismiss(eventID: String) {
@@ -35,14 +39,14 @@ final class AgentAttentionFloatingWindowManager {
 
     private func repositionWindows() {
         for (index, controller) in controllers.values.enumerated() {
-            controller.window?.setFrame(frame(forIndex: index), display: true, animate: true)
+            let size = controller.window?.frame.size ?? preferredWindowSize
+            controller.window?.setFrame(frame(forIndex: index, size: size), display: true, animate: true)
         }
     }
 
-    private func frame(forIndex index: Int) -> NSRect {
+    private func frame(forIndex index: Int, size: NSSize) -> NSRect {
         let screen = NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) } ?? NSScreen.main
         let visible = screen?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
-        let size = NSSize(width: 520, height: 520)
         let margin: CGFloat = 18
         let stagger: CGFloat = 18
         return NSRect(
@@ -59,6 +63,7 @@ private final class AgentAttentionFloatingWindowController: NSWindowController, 
     var onAction: ((String, String, String?) -> Void)?
     var onOpen: ((String) -> Void)?
     var onDismiss: ((String) -> Void)?
+    var onResize: ((NSSize) -> Void)?
 
     private let event: AgentAttentionEvent
     private var closingSilently = false
@@ -67,7 +72,7 @@ private final class AgentAttentionFloatingWindowController: NSWindowController, 
         self.event = event
         let panel = AgentAttentionPanel(
             contentRect: NSRect(x: 0, y: 0, width: 520, height: 520),
-            styleMask: [.titled, .closable, .nonactivatingPanel, .fullSizeContentView],
+            styleMask: [.titled, .closable, .resizable, .nonactivatingPanel, .fullSizeContentView],
             backing: .buffered,
             defer: false
         )
@@ -80,6 +85,7 @@ private final class AgentAttentionFloatingWindowController: NSWindowController, 
         panel.level = .statusBar
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient]
         panel.isMovableByWindowBackground = true
+        panel.minSize = NSSize(width: 420, height: 320)
 
         super.init(window: panel)
         panel.delegate = self
@@ -104,6 +110,11 @@ private final class AgentAttentionFloatingWindowController: NSWindowController, 
         if !closingSilently {
             onDismiss?(event.id)
         }
+    }
+
+    func windowDidResize(_ notification: Notification) {
+        guard let size = window?.frame.size else { return }
+        onResize?(size)
     }
 
     private func makeContentView() -> NSView {
@@ -267,6 +278,15 @@ private struct AgentAttentionFloatingContentView: View {
     private var resolvedActions: [AgentAttentionAction] {
         let actions = event.actions ?? []
         if !actions.isEmpty {
+            if isHookNotificationActionPair {
+                return actions.map { action in
+                    let lowercasedID = action.id.lowercased()
+                    if lowercasedID == "ok" || lowercasedID == "open" {
+                        return AgentAttentionAction(id: action.id, label: action.label, style: .secondary)
+                    }
+                    return action
+                }
+            }
             return actions
         }
         if event.allowsTextResponse == true {
@@ -274,7 +294,7 @@ private struct AgentAttentionFloatingContentView: View {
         }
         return [
             AgentAttentionAction(id: Self.okActionID, label: "OK", style: .secondary),
-            AgentAttentionAction(id: Self.openActionID, label: "Open", style: .primary),
+            AgentAttentionAction(id: Self.openActionID, label: "Open", style: .secondary),
         ]
     }
 
@@ -289,8 +309,8 @@ private struct AgentAttentionFloatingContentView: View {
         if let command = event.command, !command.isEmpty {
             parts.append(command)
         }
-        if let cwd = event.cwd, !cwd.isEmpty {
-            parts.append("cwd: \(cwd)")
+        if let folderName = folderNameForDisplay {
+            parts.append("Folder: \(folderName)")
         }
         return parts.joined(separator: "\n\n")
     }
@@ -306,17 +326,25 @@ private struct AgentAttentionFloatingContentView: View {
         var parts = [
             primaryText ?? fallbackAttentionMessage,
         ]
-        if let cwd = event.cwd?.nilIfEmpty {
-            parts.append("Path: \(cwd)")
+        if let folderName = folderNameForDisplay {
+            parts.append("Folder: \(folderName)")
         }
         return parts.joined(separator: "\n\n")
     }
 
     private var fallbackAttentionMessage: String {
-        if let cwd = event.cwd?.nilIfEmpty {
-            return "\(event.agent) in \(cwd) needs your attention."
+        if let folderName = folderNameForDisplay {
+            return "\(event.agent) in \(folderName) needs your attention."
         }
         return "\(event.agent) needs your attention."
+    }
+
+    private var folderNameForDisplay: String? {
+        guard let cwd = event.cwd?.nilIfEmpty else { return nil }
+        let url = URL(fileURLWithPath: cwd, isDirectory: true)
+        let folderName = url.lastPathComponent
+        if !folderName.isEmpty { return folderName }
+        return cwd == "/" ? "/" : nil
     }
 
     private func handleAction(_ action: AgentAttentionAction) {

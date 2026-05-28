@@ -169,8 +169,9 @@ final class GhosttySurfaceView: NSView {
     override func scrollWheel(with event: NSEvent) {
         let routeHorizontalToTerminal = event.modifierFlags.contains(.option)
         let stripDeltaX = routeHorizontalToTerminal ? 0 : event.scrollingDeltaX
-        let terminalDeltaX = routeHorizontalToTerminal ? scaledScrollDelta(event.scrollingDeltaX, event: event) : 0
-        let terminalDeltaY = scaledScrollDelta(event.scrollingDeltaY, event: event)
+        let terminalDeltaX = routeHorizontalToTerminal ? event.scrollingDeltaX : 0
+        let terminalDeltaY = event.scrollingDeltaY
+        let scrollMods: ghostty_input_scroll_mods_t = event.hasPreciseScrollingDeltas ? 1 : 0
 
         if abs(stripDeltaX) > 0.01 {
             scrollEntryStripHorizontally(by: stripDeltaX)
@@ -179,7 +180,7 @@ final class GhosttySurfaceView: NSView {
         guard let surface else { return }
         guard abs(terminalDeltaX) > 0.01 || abs(terminalDeltaY) > 0.01 else { return }
 
-        ghostty_surface_mouse_scroll(surface, terminalDeltaX, terminalDeltaY, 0)
+        ghostty_surface_mouse_scroll(surface, terminalDeltaX, terminalDeltaY, scrollMods)
     }
 
     override func keyDown(with event: NSEvent) {
@@ -392,11 +393,6 @@ final class GhosttySurfaceView: NSView {
         } else {
             _ = ghostty_surface_key(surface, keyEvent)
         }
-    }
-
-    private func scaledScrollDelta(_ delta: CGFloat, event: NSEvent) -> CGFloat {
-        guard event.hasPreciseScrollingDeltas else { return delta }
-        return delta * 2
     }
 
     private func scrollEntryStripHorizontally(by deltaX: CGFloat) {

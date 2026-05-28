@@ -141,6 +141,9 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NST
     private var statusBarRefreshGeneration = 0
     private var statusBarWorkingDirectory: URL?
     private var statusBarGitSummary: WorkspaceStatusBarGitSummary?
+    private var workspaceTabBranchCache: [Workspace.ID: WorkspaceTabBranchCacheEntry] = [:]
+    private var workspaceTabBranchTasks: [Workspace.ID: Task<Void, Never>] = [:]
+    private var workspaceTabBranchTaskRoots: [Workspace.ID: URL] = [:]
 
     private var storeObserverToken: WorkspaceStore.ChangeToken?
     private var displayedWorkspaceID: Workspace.ID?
@@ -302,12 +305,17 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NST
             queue: .main
         ) { [weak self] notification in
             guard let key = notification.userInfo?[AppPreferences.changedKeyInfoKey] as? String,
-                  key == AppPreferences.Key.vimBindingsEnabled.rawValue else {
+                  key == AppPreferences.Key.vimBindingsEnabled.rawValue
+                    || key == AppPreferences.Key.showGitBranchInWorkspaceTabs.rawValue else {
                 return
             }
             MainActor.assumeIsolated {
-                self?.applyComposerVimPreferenceToCodingAgents()
-                self?.syncVimTargetForActiveCard()
+                if key == AppPreferences.Key.vimBindingsEnabled.rawValue {
+                    self?.applyComposerVimPreferenceToCodingAgents()
+                    self?.syncVimTargetForActiveCard()
+                } else if key == AppPreferences.Key.showGitBranchInWorkspaceTabs.rawValue {
+                    self?.handleWorkspaceTabBranchPreferenceChanged()
+                }
             }
         }
 
@@ -1694,6 +1702,36 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NST
         closeEntry(entryID, in: workspaceID)
     }
 
+    func closeTerminalSurface(_ surfaceView: GhosttySurfaceView, processAlive: Bool?) -> Bool {
+        for (workspaceID, paneContents) in paneContentsByWorkspace {
+            for (paneID, content) in paneContents {
+                guard let terminal = content as? TerminalContent,
+                      terminal.surfaceView === surfaceView,
+                      let workspace = store.workspace(with: workspaceID),
+                      let entry = workspace.entries.first(where: { $0.splitTree.contains(paneID) }) else {
+                    continue
+                }
+
+                if entry.splitTree.allPaneIDs().count > 1 {
+                    closePane(paneID: paneID, entryID: entry.id, in: workspaceID, processAliveOverride: processAlive)
+                } else {
+                    closeEntry(entry.id, in: workspaceID, processAliveOverride: processAlive)
+                }
+                return true
+            }
+        }
+
+        for (workspaceID, panel) in quickTerminalPanels {
+            if let panelSurfaceView = panel.surfaceView,
+               panelSurfaceView === surfaceView {
+                closeQuickTerminal(for: workspaceID)
+                return true
+            }
+        }
+
+        return false
+    }
+
     @objc func focusNextEntry(_ sender: Any?) {
         moveFocus(by: 1)
     }
@@ -2843,14 +2881,14 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NST
         }
     }
 
-    func closeEntry(_ entryID: WorkspaceEntry.ID, in workspaceID: Workspace.ID) {
+    func closeEntry(_ entryID: WorkspaceEntry.ID, in workspaceID: Workspace.ID, processAliveOverride: Bool? = nil) {
         guard let workspace = store.workspace(with: workspaceID),
               let entry = workspace.entry(with: entryID) else {
             return
         }
 
         let paneIDs = entry.splitTree.allPaneIDs()
-        let shouldConfirmClose = paneIDs.contains { paneID in
+        let shouldConfirmClose = processAliveOverride ?? paneIDs.contains { paneID in
             paneContentsByWorkspace[workspaceID]?[paneID]?.isProcessAlive == true
         }
 
@@ -4186,11 +4224,11 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NST
         statusBarRefreshGeneration += 1
         let generation = statusBarRefreshGeneration
         statusBarRefreshTask?.cancel()
-        statusBarGitSummary = nil
 
         guard let workspaceID = store.activeWorkspaceID else {
             let workingDirectory = URL(fileURLWithPath: FileManager.default.currentDirectoryPath, isDirectory: true).standardizedFileURL
             statusBarWorkingDirectory = workingDirectory
+            statusBarGitSummary = nil
             statusBarView.configure(
                 path: Self.shortenedPath(workingDirectory.path),
                 git: nil,
@@ -4200,11 +4238,15 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NST
         }
 
         let workingDirectory = workspaceWorkingDirectory(for: workspaceID).standardizedFileURL
+        let previousGit = statusBarWorkingDirectory == workingDirectory ? statusBarGitSummary : nil
+        if statusBarWorkingDirectory != workingDirectory {
+            statusBarGitSummary = nil
+        }
         statusBarWorkingDirectory = workingDirectory
         let quickTerminalOpen = store.workspace(with: workspaceID)?.quickTerminal.isOpen ?? false
         statusBarView.configure(
             path: Self.shortenedPath(workingDirectory.path),
-            git: nil,
+            git: previousGit,
             quickTerminalOpen: quickTerminalOpen
         )
 
@@ -5587,8 +5629,17 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NST
 
         let workspaceID = workspace.id
 
-        if paneContentsByWorkspace[workspaceID]?[paneID]?.isProcessAlive == true,
-           !AppPreferences.shared.skipCloseConfirmation {
+        closePane(paneID: paneID, entryID: entryID, in: workspaceID, processAliveOverride: nil)
+    }
+
+    private func closePane(
+        paneID: PaneID,
+        entryID: WorkspaceEntry.ID,
+        in workspaceID: Workspace.ID,
+        processAliveOverride: Bool?
+    ) {
+        let shouldConfirmClose = processAliveOverride ?? (paneContentsByWorkspace[workspaceID]?[paneID]?.isProcessAlive == true)
+        if shouldConfirmClose, !AppPreferences.shared.skipCloseConfirmation {
             confirmClosePane(paneID: paneID, entryID: entryID, in: workspaceID)
             return
         }
@@ -5721,6 +5772,7 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NST
                 id: workspace.id,
                 title: workspace.title,
                 entryCount: workspace.entries.count,
+                branchName: workspaceTabBranchName(for: workspace),
                 accentColor: workspace.accentColor.nsColor,
                 hasRunningProcess: workspaceHasRunningProcess(workspace.id),
                 hasAgentAttention: AgentAttentionCenter.shared.hasAttention(workspaceID: workspace.id),
@@ -5729,6 +5781,59 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NST
         }
         tabBarView.updateTabs(items)
         newCardToolbarButton.isEnabled = store.activeWorkspace != nil
+    }
+
+    private func workspaceTabBranchName(for workspace: Workspace) -> String? {
+        guard AppPreferences.shared.showGitBranchInWorkspaceTabs,
+              let rootURL = workspace.rootFolder?.standardizedFileURL else {
+            workspaceTabBranchCache.removeValue(forKey: workspace.id)
+            workspaceTabBranchTasks.removeValue(forKey: workspace.id)?.cancel()
+            workspaceTabBranchTaskRoots.removeValue(forKey: workspace.id)
+            return nil
+        }
+
+        if let cache = workspaceTabBranchCache[workspace.id],
+           cache.rootURL == rootURL {
+            return cache.branchName
+        }
+
+        if workspaceTabBranchTaskRoots[workspace.id] != rootURL {
+            workspaceTabBranchTasks.removeValue(forKey: workspace.id)?.cancel()
+            loadWorkspaceTabBranchName(for: workspace.id, rootURL: rootURL)
+        }
+        return nil
+    }
+
+    private func loadWorkspaceTabBranchName(for workspaceID: Workspace.ID, rootURL: URL) {
+        workspaceTabBranchTaskRoots[workspaceID] = rootURL
+        workspaceTabBranchTasks[workspaceID] = Task { [weak self, workspaceID, rootURL] in
+            let branchName = await Task.detached(priority: .utility) {
+                WorkspaceStatusBarGitSummary.load(workingDirectory: rootURL)?.branch
+            }.value
+
+            guard !Task.isCancelled else { return }
+            await MainActor.run {
+                guard let self,
+                      self.workspaceTabBranchTaskRoots[workspaceID] == rootURL else {
+                    return
+                }
+                self.workspaceTabBranchTasks[workspaceID] = nil
+                self.workspaceTabBranchCache[workspaceID] = WorkspaceTabBranchCacheEntry(rootURL: rootURL, branchName: branchName)
+                self.updateTabBar()
+            }
+        }
+    }
+
+    private func handleWorkspaceTabBranchPreferenceChanged() {
+        if !AppPreferences.shared.showGitBranchInWorkspaceTabs {
+            for task in workspaceTabBranchTasks.values {
+                task.cancel()
+            }
+            workspaceTabBranchTasks.removeAll()
+            workspaceTabBranchTaskRoots.removeAll()
+            workspaceTabBranchCache.removeAll()
+        }
+        updateTabBar()
     }
 
     private func updateWindowTitleForActiveEntry() {
@@ -5790,6 +5895,9 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NST
         emptyStateViews.removeValue(forKey: workspaceID)?.removeFromSuperview()
         quickTerminalPanels.removeValue(forKey: workspaceID)?.removeFromSuperview()
         hostViews.removeValue(forKey: workspaceID)?.removeFromSuperview()
+        workspaceTabBranchCache.removeValue(forKey: workspaceID)
+        workspaceTabBranchTaskRoots.removeValue(forKey: workspaceID)
+        workspaceTabBranchTasks.removeValue(forKey: workspaceID)?.cancel()
         if displayedWorkspaceID == workspaceID {
             displayedWorkspaceID = nil
         }
@@ -5877,6 +5985,12 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NST
         }
         statusBarRefreshTask?.cancel()
         statusBarRefreshTask = nil
+        for task in workspaceTabBranchTasks.values {
+            task.cancel()
+        }
+        workspaceTabBranchTasks.removeAll()
+        workspaceTabBranchTaskRoots.removeAll()
+        workspaceTabBranchCache.removeAll()
 
         for paneContents in paneContentsByWorkspace.values {
             for content in paneContents.values {
@@ -6795,6 +6909,11 @@ private struct WorkspaceStatusBarGitCommandResult: Sendable {
     var succeeded: Bool { terminationStatus == 0 }
 }
 
+private struct WorkspaceTabBranchCacheEntry {
+    let rootURL: URL
+    let branchName: String?
+}
+
 private enum WorkspaceStatusBarGitCommand {
     static func run(_ arguments: [String], in directory: URL) -> WorkspaceStatusBarGitCommandResult {
         let process = Process()
@@ -7235,7 +7354,14 @@ private final class WorkspaceFileNavigatorSidebarView: NSView, NSOutlineViewData
             recentDocumentURLs: recentURLs
         )
 
-        updateSessionObserver(rootURL: rootURL)
+        if mode == .interactions {
+            updateSessionObserver(rootURL: rootURL)
+        } else if observedSessionWorkspaceURL != rootURL {
+            removeSessionObserver()
+            conversations = []
+            sessionProgressMessage = nil
+            interactionTableView.reloadData()
+        }
 
         guard signature != representedSignature else { return }
         representedSignature = signature
@@ -7461,6 +7587,11 @@ private final class WorkspaceFileNavigatorSidebarView: NSView, NSOutlineViewData
         updateEmptyState()
     }
 
+    private func removeSessionObserver() {
+        WorkspaceSessionCache.shared.removeObserver(id: sessionObserverID, workspace: observedSessionWorkspaceURL)
+        observedSessionWorkspaceURL = nil
+    }
+
     private func apply(conversations: [Conversation], progress: String?) {
         self.conversations = conversations
             .sorted { lhs, rhs in
@@ -7480,7 +7611,7 @@ private final class WorkspaceFileNavigatorSidebarView: NSView, NSOutlineViewData
         searchField.isHidden = !showingFiles
         modifiedButton.isHidden = !showingFiles
         recentButton.isHidden = !showingFiles
-        refreshButton.isHidden = !showingFiles
+        refreshButton.isHidden = false
         interactionScrollView.isHidden = showingFiles
     }
 
@@ -7491,6 +7622,9 @@ private final class WorkspaceFileNavigatorSidebarView: NSView, NSOutlineViewData
     private func setMode(_ newMode: Mode) {
         mode = newMode
         modeControl.selectedSegment = newMode.rawValue
+        if newMode == .interactions {
+            updateSessionObserver(rootURL: currentWorkspace?.rootFolder?.standardizedFileURL)
+        }
         updateModeVisibility()
         updateEmptyState()
     }
@@ -7585,7 +7719,18 @@ private final class WorkspaceFileNavigatorSidebarView: NSView, NSOutlineViewData
     }
 
     @objc private func refreshFiles(_ sender: Any?) {
-        reloadFiles()
+        switch mode {
+        case .files:
+            reloadFiles()
+        case .interactions:
+            let rootURL = currentWorkspace?.rootFolder?.standardizedFileURL
+            updateSessionObserver(rootURL: rootURL)
+            guard let rootURL else { return }
+            sessionProgressMessage = "Refreshing interactions..."
+            updateEmptyState()
+            WorkspaceSessionCache.shared.invalidate(workspace: rootURL)
+            WorkspaceSessionCache.shared.ensureLoaded(workspace: rootURL, force: true)
+        }
     }
 
     func controlTextDidChange(_ obj: Notification) {
@@ -8159,7 +8304,8 @@ private final class WorkspaceStatusBarView: NSView {
 
         terminalButton.target = self
         terminalButton.action = #selector(terminalButtonPressed(_:))
-        terminalButton.setStatusImage(symbolName: "terminal", accessibilityDescription: "Quick Terminal")
+        terminalButton.setStatusImage(symbolName: "apple.terminal.fill", accessibilityDescription: "Quick Terminal")
+        terminalButton.imagePosition = .imageOnly
 
         gitStack.orientation = .horizontal
         gitStack.alignment = .centerY
@@ -8194,7 +8340,8 @@ private final class WorkspaceStatusBarView: NSView {
     }
 
     private func configureTerminalButton(isOpen: Bool) {
-        terminalButton.setStatusTitle("Terminal")
+        terminalButton.setStatusTitle("")
+        terminalButton.setAccessibilityLabel("Quick Terminal")
         terminalButton.toolTip = isOpen ? "Close Quick Terminal" : "Open Quick Terminal"
         terminalButton.setEmphasized(isOpen)
     }

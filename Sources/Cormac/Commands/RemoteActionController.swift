@@ -446,6 +446,18 @@ final class RemoteActionController {
         case "agent_custom_notifications_enabled", "custom_agent_notifications":
             guard let value = value.flatMap(Self.boolValue) else { return .failure("agent_custom_notifications_enabled requires a boolean value.") }
             preferences.agentCustomNotificationsEnabled = value
+        case "agent_notification_delivery_mode", "notification_delivery_mode":
+            guard let value,
+                  let mode = AppPreferences.AgentNotificationDeliveryMode.allCases.first(where: {
+                      $0.rawValue.caseInsensitiveCompare(value) == .orderedSame
+                          || $0.title.caseInsensitiveCompare(value) == .orderedSame
+                  }) else {
+                return .failure("agent_notification_delivery_mode requires macOSBanners or cormacFloatingWindows.")
+            }
+            preferences.agentNotificationDeliveryMode = mode
+        case "show_git_branch_in_workspace_tabs", "workspace_tab_branch_names":
+            guard let value = value.flatMap(Self.boolValue) else { return .failure("show_git_branch_in_workspace_tabs requires a boolean value.") }
+            preferences.showGitBranchInWorkspaceTabs = value
         default:
             return .failure("Unsupported preference key: \(rawKey).")
         }

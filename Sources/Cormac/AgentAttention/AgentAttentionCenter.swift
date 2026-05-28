@@ -236,6 +236,7 @@ final class AgentAttentionCenter: NSObject, UNUserNotificationCenterDelegate {
     private var inboxFileDescriptor: CInt = -1
     private var controlInboxSource: DispatchSourceFileSystemObject?
     private var controlInboxFileDescriptor: CInt = -1
+    private var registeredSystemNotificationCategories: [String: UNNotificationCategory] = [:]
     private let decoder = JSONDecoder()
 
     private override init() {
@@ -333,44 +334,15 @@ final class AgentAttentionCenter: NSObject, UNUserNotificationCenterDelegate {
         }
         postAttentionChange()
 
-        let useCustomNotifications = AppPreferences.shared.agentCustomNotificationsEnabled
-
-        if useCustomNotifications {
+        switch AppPreferences.shared.agentNotificationDeliveryMode {
+        case .cormacFloatingWindows:
             AgentAttentionFloatingWindowManager.shared.present(event)
-        } else if event.isActionable {
-            // ACP: the conversation card already renders an inline
-            // approval; the floating window is only useful when Cormac
-            // isn't frontmost. Hook: there's no inline UI — the agent
-            // lives inside the terminal pane — so always surface the
-            // floating window for actionable events. `forceFloatingWindow`
-            // (test prompt) overrides regardless of source.
-            let shouldPresentFloatingWindow: Bool = {
-                if forceFloatingWindow { return true }
-                switch event.source {
-                case .acp:
-                    return !NSApp.isActive
-                case .hook, .terminal:
-                    return true
-                }
-            }()
-            if shouldPresentFloatingWindow {
+        case .macOSBanners:
+            if forceFloatingWindow {
                 AgentAttentionFloatingWindowManager.shared.present(event)
+            } else {
+                deliverSystemNotificationOrFallback(event)
             }
-        }
-
-        if !useCustomNotifications, Self.canUseUserNotifications {
-            let content = UNMutableNotificationContent()
-            content.title = event.title
-            content.body = event.message
-            content.sound = .default
-            content.userInfo = ["agentAttentionID": event.id]
-
-            let request = UNNotificationRequest(
-                identifier: "agent-attention-\(event.id)",
-                content: content,
-                trigger: nil
-            )
-            UNUserNotificationCenter.current().add(request)
         }
     }
 
@@ -479,13 +451,125 @@ final class AgentAttentionCenter: NSObject, UNUserNotificationCenterDelegate {
         withCompletionHandler completionHandler: @escaping () -> Void
     ) {
         let eventID = response.notification.request.content.userInfo["agentAttentionID"] as? String
+        let actionID = response.actionIdentifier
+        let responseText = (response as? UNTextInputNotificationResponse)?.userText
         Task { @MainActor in
-            if let eventID,
-               let event = self.eventsByID[eventID] {
-                self.onActivate?(event)
+            guard let eventID else { return }
+            switch actionID {
+            case UNNotificationDefaultActionIdentifier:
+                self.openNotification(eventID: eventID)
+            case UNNotificationDismissActionIdentifier:
+                self.dismissFloatingWindow(eventID: eventID)
+            default:
+                self.resolve(eventID: eventID, actionID: actionID, text: responseText)
             }
         }
         completionHandler()
+    }
+
+    private func deliverSystemNotificationOrFallback(_ event: AgentAttentionEvent) {
+        guard Self.canUseUserNotifications else {
+            if event.isActionable {
+                AgentAttentionFloatingWindowManager.shared.present(event)
+            }
+            return
+        }
+
+        Task { @MainActor in
+            guard self.eventsByID[event.id] != nil || self.activeEventsByID[event.id] != nil else { return }
+            let state = await self.notificationAuthorizationState()
+            switch state {
+            case .authorized, .provisional:
+                self.postSystemNotification(event)
+            case .notDetermined:
+                let granted = await Self.requestUserNotificationAuthorization()
+                if granted {
+                    self.postSystemNotification(event)
+                } else if event.isActionable {
+                    AgentAttentionFloatingWindowManager.shared.present(event)
+                }
+            case .denied, .unsupported:
+                if event.isActionable {
+                    AgentAttentionFloatingWindowManager.shared.present(event)
+                }
+            }
+        }
+    }
+
+    private func postSystemNotification(_ event: AgentAttentionEvent) {
+        let content = UNMutableNotificationContent()
+        content.title = event.title
+        content.body = event.message
+        content.sound = .default
+        content.userInfo = ["agentAttentionID": event.id]
+        if let categoryIdentifier = registerSystemNotificationCategory(for: event) {
+            content.categoryIdentifier = categoryIdentifier
+        }
+
+        let request = UNNotificationRequest(
+            identifier: "agent-attention-\(event.id)",
+            content: content,
+            trigger: nil
+        )
+        UNUserNotificationCenter.current().add(request)
+    }
+
+    private func registerSystemNotificationCategory(for event: AgentAttentionEvent) -> String? {
+        let actions = Self.systemNotificationActions(for: event)
+        guard !actions.isEmpty else { return nil }
+
+        let identifier = "agent-attention-actions-\(event.id)"
+        let category = UNNotificationCategory(
+            identifier: identifier,
+            actions: actions,
+            intentIdentifiers: [],
+            options: []
+        )
+        registeredSystemNotificationCategories[identifier] = category
+        UNUserNotificationCenter.current().setNotificationCategories(Set(registeredSystemNotificationCategories.values))
+        return identifier
+    }
+
+    private static func systemNotificationActions(for event: AgentAttentionEvent) -> [UNNotificationAction] {
+        var actions = event.actions ?? []
+        if actions.isEmpty, event.allowsTextResponse == true {
+            actions = [AgentAttentionAction(id: "submit", label: "Submit", style: .primary)]
+        }
+
+        return actions.prefix(4).map { action in
+            var options: UNNotificationActionOptions = []
+            if action.style == .destructive {
+                options.insert(.destructive)
+            }
+            if action.style == .primary {
+                options.insert(.foreground)
+            }
+
+            if event.allowsTextResponse == true,
+               action.style != .destructive {
+                return UNTextInputNotificationAction(
+                    identifier: action.id,
+                    title: action.label,
+                    options: options,
+                    textInputButtonTitle: "Send",
+                    textInputPlaceholder: event.textResponsePlaceholder ?? "Reply"
+                )
+            }
+
+            return UNNotificationAction(
+                identifier: action.id,
+                title: action.label,
+                options: options
+            )
+        }
+    }
+
+    nonisolated private static func requestUserNotificationAuthorization() async -> Bool {
+        await withCheckedContinuation { continuation in
+            UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .badge, .sound]) { granted, _ in
+                continuation.resume(returning: granted)
+            }
+        }
     }
 
     private func installBecomeActiveDrain() {

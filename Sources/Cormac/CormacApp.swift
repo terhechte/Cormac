@@ -1090,13 +1090,20 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate
 
         let closeSurfaceHandler: @Sendable (Notification) -> Void = { notification in
             let surfaceView = notification.object as? GhosttySurfaceView
+            let processAlive = notification.userInfo?[GhosttyNotificationUserInfoKey.processAlive] as? Bool
             MainActor.assumeIsolated {
                 guard let surfaceView else {
                     NSApp.keyWindow?.performClose(nil)
                     return
                 }
+                if let controller = surfaceView.window?.windowController as? WorkspaceWindowController,
+                   controller.closeTerminalSurface(surfaceView, processAlive: processAlive) {
+                    return
+                }
                 // Map surface back to owning entry: walk up the view hierarchy
                 // until we hit an EntryContainerView or QuickTerminalPanel.
+                // This is retained as a fallback for surfaces whose controller
+                // cannot be resolved.
                 var view: NSView? = surfaceView
                 while let current = view {
                     if let container = current as? EntryContainerView {
