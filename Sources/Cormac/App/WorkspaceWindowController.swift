@@ -5768,13 +5768,15 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NST
 
     private func updateTabBar() {
         let items = store.workspaces.map { workspace in
-            WorkspaceTabItem(
+            let display = workspaceTabTitleDisplay(for: workspace)
+            let branchName = workspaceTabBranchName(for: workspace, display: display)
+            let labels = workspaceTabLabels(for: workspace, display: display, branchName: branchName)
+            return WorkspaceTabItem(
                 id: workspace.id,
-                title: workspace.title,
+                title: labels.title,
                 entryCount: workspace.entries.count,
-                branchName: workspaceTabBranchName(for: workspace),
+                branchName: labels.branchName,
                 accentColor: workspace.accentColor.nsColor,
-                hasRunningProcess: workspaceHasRunningProcess(workspace.id),
                 hasAgentAttention: AgentAttentionCenter.shared.hasAttention(workspaceID: workspace.id),
                 isActive: workspace.id == store.activeWorkspaceID
             )
@@ -5783,8 +5785,45 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NST
         newCardToolbarButton.isEnabled = store.activeWorkspace != nil
     }
 
-    private func workspaceTabBranchName(for workspace: Workspace) -> String? {
-        guard AppPreferences.shared.showGitBranchInWorkspaceTabs,
+    private func workspaceTabTitleDisplay(for workspace: Workspace) -> WorkspaceTabTitleDisplay {
+        if let display = workspace.tabTitleDisplay {
+            return display
+        }
+        return AppPreferences.shared.showGitBranchInWorkspaceTabs ? .folderAndBranch : .folderName
+    }
+
+    private func workspaceTabLabels(
+        for workspace: Workspace,
+        display: WorkspaceTabTitleDisplay,
+        branchName: String?
+    ) -> (title: String, branchName: String?) {
+        let folderTitle = workspaceTabFolderTitle(for: workspace)
+        let normalizedBranch = branchName?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let displayableBranch = normalizedBranch?.isEmpty == false ? normalizedBranch : nil
+
+        switch display {
+        case .folderName:
+            return (folderTitle, nil)
+        case .branchName:
+            return (displayableBranch ?? folderTitle, nil)
+        case .folderAndBranch:
+            return (folderTitle, displayableBranch)
+        }
+    }
+
+    private func workspaceTabFolderTitle(for workspace: Workspace) -> String {
+        let title = workspace.title.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !title.isEmpty {
+            return title
+        }
+        if let rootFolder = workspace.rootFolder {
+            return rootFolder.lastPathComponent.isEmpty ? rootFolder.path : rootFolder.lastPathComponent
+        }
+        return "Workspace"
+    }
+
+    private func workspaceTabBranchName(for workspace: Workspace, display: WorkspaceTabTitleDisplay) -> String? {
+        guard display.showsBranch,
               let rootURL = workspace.rootFolder?.standardizedFileURL else {
             workspaceTabBranchCache.removeValue(forKey: workspace.id)
             workspaceTabBranchTasks.removeValue(forKey: workspace.id)?.cancel()
@@ -5825,14 +5864,6 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NST
     }
 
     private func handleWorkspaceTabBranchPreferenceChanged() {
-        if !AppPreferences.shared.showGitBranchInWorkspaceTabs {
-            for task in workspaceTabBranchTasks.values {
-                task.cancel()
-            }
-            workspaceTabBranchTasks.removeAll()
-            workspaceTabBranchTaskRoots.removeAll()
-            workspaceTabBranchCache.removeAll()
-        }
         updateTabBar()
     }
 
@@ -8059,7 +8090,8 @@ private final class WorkspaceNotesSidebarView: NSView {
                 showsToolbar: false,
                 autosaves: true,
                 forcedSyntaxLanguage: .markdown,
-                workspaceRootURL: rootURL
+                workspaceRootURL: rootURL,
+                loadsLSPs: false
             )
             installEditor(content)
         } catch {

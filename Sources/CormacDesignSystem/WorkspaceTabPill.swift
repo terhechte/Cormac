@@ -1,37 +1,32 @@
 import AppKit
 
-/// Accent-tinted workspace pill: dot, title, optional count, optional
-/// running indicator, close button. The host wires up selection / close
-/// callbacks. Layout is the same shape used today by `WorkspaceTabBarView`
-/// — extracted so other tab-shaped surfaces can reuse it.
+/// Accent-tinted workspace pill: title, optional count, and close button.
+/// The host wires up selection / close callbacks. Layout is the same shape
+/// used today by `WorkspaceTabBarView` — extracted so other tab-shaped
+/// surfaces can reuse it.
 @MainActor
 public final class CormacWorkspaceTabPill: NSView {
     public struct Configuration {
         public var title: String
         public var count: Int?
         public var accentColor: NSColor
-        public var hasRunningProcess: Bool
         public var isActive: Bool
 
         public init(
             title: String,
             count: Int? = nil,
             accentColor: NSColor,
-            hasRunningProcess: Bool = false,
             isActive: Bool = false
         ) {
             self.title = title
             self.count = count
             self.accentColor = accentColor
-            self.hasRunningProcess = hasRunningProcess
             self.isActive = isActive
         }
     }
 
     public var onClose: (() -> Void)?
 
-    private let accentDot = CormacAccentDot(color: .clear)
-    private let runningDot = CormacAccentDot(color: .clear, diameter: CormacDesign.Size.statusDot)
     private let titleLabel = NSTextField(labelWithString: "")
     private let countLabel = NSTextField(labelWithString: "")
     private let closeButton = NSButton(title: "×", target: nil, action: nil)
@@ -56,10 +51,6 @@ public final class CormacWorkspaceTabPill: NSView {
         } else {
             countLabel.isHidden = true
         }
-
-        accentDot.color = configuration.accentColor
-        runningDot.color = configuration.accentColor
-        runningDot.isHidden = !configuration.hasRunningProcess
 
         let backgroundAlpha: CGFloat = configuration.isActive ? 0.38 : 0.14
         layer?.backgroundColor = configuration.accentColor.withAlphaComponent(backgroundAlpha).cgColor
@@ -96,10 +87,8 @@ public final class CormacWorkspaceTabPill: NSView {
         contentStack.edgeInsets = CormacDesign.Padding.WorkspaceTab.content.nsEdgeInsets
         contentStack.setHuggingPriority(.required, for: .horizontal)
 
-        contentStack.addArrangedSubview(accentDot)
         contentStack.addArrangedSubview(titleLabel)
         contentStack.addArrangedSubview(countLabel)
-        contentStack.addArrangedSubview(runningDot)
         contentStack.addArrangedSubview(closeButton)
 
         addSubview(contentStack)

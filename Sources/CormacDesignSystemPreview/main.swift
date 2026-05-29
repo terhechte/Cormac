@@ -182,7 +182,7 @@ private final class DesignSystemCatalogView: NSView {
 
         stackView.addArrangedSubview(sectionTitle("Workspace tabs"))
         stackView.addArrangedSubview(row(name: "CormacWorkspaceTabPill (active)", sample: makeTabPillSample(active: true)))
-        stackView.addArrangedSubview(row(name: "CormacWorkspaceTabPill (inactive, running)", sample: makeTabPillSample(active: false, running: true)))
+        stackView.addArrangedSubview(row(name: "CormacWorkspaceTabPill (inactive)", sample: makeTabPillSample(active: false)))
 
         stackView.addArrangedSubview(sectionTitle("Diff primitives"))
         stackView.addArrangedSubview(row(name: "Diff added line", sample: makeDiffLineSample(.added, prefix: "+", text: "let foo = 42")))
@@ -207,13 +207,12 @@ private final class DesignSystemCatalogView: NSView {
         return stack
     }
 
-    private func makeTabPillSample(active: Bool, running: Bool = false) -> NSView {
+    private func makeTabPillSample(active: Bool) -> NSView {
         let pill = CormacWorkspaceTabPill()
         pill.configure(.init(
             title: active ? "Cormac" : "Notes",
             count: 3,
             accentColor: active ? .systemGreen : .systemPurple,
-            hasRunningProcess: running,
             isActive: active
         ))
         return pill

@@ -8,6 +8,7 @@ final class WorkspaceEditorPopoverController: NSViewController, NSTextFieldDeleg
 
     private let titleField = NSTextField()
     private let folderPathLabel = NSTextField(labelWithString: "")
+    private let tabDisplayPopup = NSPopUpButton(frame: .zero, pullsDown: false)
     private var colorSwatches: [ColorSwatchButton] = []
 
     init(workspaceID: Workspace.ID, store: WorkspaceStore, window: NSWindow?) {
@@ -54,6 +55,9 @@ final class WorkspaceEditorPopoverController: NSViewController, NSTextFieldDeleg
         folderRow.distribution = .fill
         folderRow.translatesAutoresizingMaskIntoConstraints = false
 
+        let tabDisplayLabel = sectionLabel("Tab Shows")
+        configureTabDisplayPopup()
+
         let colorLabel = sectionLabel("Color")
 
         let swatchStack = NSStackView()
@@ -70,6 +74,7 @@ final class WorkspaceEditorPopoverController: NSViewController, NSTextFieldDeleg
         let stack = NSStackView(views: [
             nameLabel, titleField,
             folderLabel, folderRow,
+            tabDisplayLabel, tabDisplayPopup,
             colorLabel, swatchStack,
         ])
         stack.orientation = .vertical
@@ -77,6 +82,7 @@ final class WorkspaceEditorPopoverController: NSViewController, NSTextFieldDeleg
         stack.spacing = 6
         stack.setCustomSpacing(14, after: titleField)
         stack.setCustomSpacing(14, after: folderRow)
+        stack.setCustomSpacing(14, after: tabDisplayPopup)
         stack.translatesAutoresizingMaskIntoConstraints = false
         root.addSubview(stack)
 
@@ -89,12 +95,15 @@ final class WorkspaceEditorPopoverController: NSViewController, NSTextFieldDeleg
             titleField.trailingAnchor.constraint(equalTo: stack.trailingAnchor),
             folderRow.leadingAnchor.constraint(equalTo: stack.leadingAnchor),
             folderRow.trailingAnchor.constraint(equalTo: stack.trailingAnchor),
+            tabDisplayPopup.leadingAnchor.constraint(equalTo: stack.leadingAnchor),
+            tabDisplayPopup.trailingAnchor.constraint(lessThanOrEqualTo: stack.trailingAnchor),
             root.widthAnchor.constraint(equalToConstant: 340),
         ])
 
         self.view = root
 
         refreshFolderUI()
+        refreshTabDisplaySelection()
         refreshColorSelection()
     }
 
@@ -111,6 +120,17 @@ final class WorkspaceEditorPopoverController: NSViewController, NSTextFieldDeleg
         return label
     }
 
+    private func configureTabDisplayPopup() {
+        tabDisplayPopup.removeAllItems()
+        for display in WorkspaceTabTitleDisplay.allCases {
+            tabDisplayPopup.addItem(withTitle: display.title)
+            tabDisplayPopup.lastItem?.representedObject = display.rawValue
+        }
+        tabDisplayPopup.target = self
+        tabDisplayPopup.action = #selector(tabDisplayChanged(_:))
+        tabDisplayPopup.translatesAutoresizingMaskIntoConstraints = false
+    }
+
     @objc private func commitTitle() {
         let newTitle = titleField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !newTitle.isEmpty else { return }
@@ -122,6 +142,16 @@ final class WorkspaceEditorPopoverController: NSViewController, NSTextFieldDeleg
 
     func controlTextDidEndEditing(_ obj: Notification) {
         commitTitle()
+    }
+
+    @objc private func tabDisplayChanged(_ sender: NSPopUpButton) {
+        guard let rawValue = sender.selectedItem?.representedObject as? String,
+              let display = WorkspaceTabTitleDisplay(rawValue: rawValue) else {
+            return
+        }
+        store.update(workspaceID) { workspace in
+            workspace.tabTitleDisplay = display
+        }
     }
 
     @objc private func chooseFolder() {
@@ -166,6 +196,25 @@ final class WorkspaceEditorPopoverController: NSViewController, NSTextFieldDeleg
             folderPathLabel.stringValue = "No folder"
             folderPathLabel.textColor = .tertiaryLabelColor
         }
+    }
+
+    private func refreshTabDisplaySelection() {
+        let current = effectiveTabTitleDisplay()
+        for (index, item) in tabDisplayPopup.itemArray.enumerated() {
+            guard let rawValue = item.representedObject as? String,
+                  WorkspaceTabTitleDisplay(rawValue: rawValue) == current else {
+                continue
+            }
+            tabDisplayPopup.selectItem(at: index)
+            return
+        }
+    }
+
+    private func effectiveTabTitleDisplay() -> WorkspaceTabTitleDisplay {
+        if let display = store.workspace(with: workspaceID)?.tabTitleDisplay {
+            return display
+        }
+        return AppPreferences.shared.showGitBranchInWorkspaceTabs ? .folderAndBranch : .folderName
     }
 
     private func refreshColorSelection() {

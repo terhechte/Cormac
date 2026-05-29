@@ -7,7 +7,6 @@ struct WorkspaceTabItem: Equatable {
     let entryCount: Int
     let branchName: String?
     let accentColor: NSColor
-    let hasRunningProcess: Bool
     let hasAgentAttention: Bool
     let isActive: Bool
 }
@@ -437,7 +436,17 @@ final class WorkspaceTabBarView: NSView {
             super.rightMouseDown(with: event)
             return
         }
-        tab.onEdit?()
+
+        let menu = NSMenu()
+        let editItem = NSMenuItem(
+            title: "Edit",
+            action: #selector(handleEditWorkspaceMenuItem(_:)),
+            keyEquivalent: ""
+        )
+        editItem.target = self
+        editItem.representedObject = tab.workspaceID
+        menu.addItem(editItem)
+        NSMenu.popUpContextMenu(menu, with: event, for: self)
     }
 
     private func tabView(at point: NSPoint) -> WorkspaceTabView? {
@@ -483,6 +492,14 @@ final class WorkspaceTabBarView: NSView {
     @objc private func handleCreateWorkspace() {
         onCreateWorkspace?()
     }
+
+    @objc private func handleEditWorkspaceMenuItem(_ sender: NSMenuItem) {
+        guard let workspaceID = sender.representedObject as? Workspace.ID,
+              let tab = tabViews.first(where: { $0.workspaceID == workspaceID }) else {
+            return
+        }
+        onEditWorkspace?(workspaceID, tab)
+    }
 }
 
 @MainActor
@@ -504,12 +521,10 @@ private final class WorkspaceTabView: NSView {
 
     let workspaceID: Workspace.ID
 
-    private let accentDot = NSView()
     private let attentionIcon = NSImageView()
     private let titleLabel = NSTextField(labelWithString: "")
     private let branchLabel = NSTextField(labelWithString: "")
     private let countLabel = NSTextField(labelWithString: "")
-    private let runningDot = NSView()
     private let closeButton = NSButton(title: "×", target: nil, action: nil)
     private let contentStack = NSStackView()
     private let contentHostView = NSView()
@@ -540,12 +555,6 @@ private final class WorkspaceTabView: NSView {
     }
 
     private func setupViews() {
-        accentDot.applyCormacLayer(cornerRadius: CormacDesign.Size.kindDot / 2)
-        accentDot.translatesAutoresizingMaskIntoConstraints = false
-
-        runningDot.applyCormacLayer(cornerRadius: CormacDesign.Size.statusDot / 2)
-        runningDot.translatesAutoresizingMaskIntoConstraints = false
-
         attentionIcon.translatesAutoresizingMaskIntoConstraints = false
         attentionIcon.imageScaling = .scaleProportionallyDown
         attentionIcon.contentTintColor = CormacDesign.Color.agentAttentionIcon
@@ -589,12 +598,10 @@ private final class WorkspaceTabView: NSView {
         contentStack.edgeInsets = WorkspaceToolbarChromeMetrics.tabContentInsets
         contentStack.setHuggingPriority(.required, for: .horizontal)
 
-        contentStack.addArrangedSubview(accentDot)
         contentStack.addArrangedSubview(attentionIcon)
         contentStack.addArrangedSubview(titleLabel)
         contentStack.addArrangedSubview(branchLabel)
         contentStack.addArrangedSubview(countLabel)
-        contentStack.addArrangedSubview(runningDot)
         contentStack.addArrangedSubview(closeButton)
 
         contentHostView.translatesAutoresizingMaskIntoConstraints = false
@@ -641,12 +648,8 @@ private final class WorkspaceTabView: NSView {
         constraints.append(contentsOf: [heightConstraint, maxWidthConstraint].compactMap { $0 })
 
         NSLayoutConstraint.activate(constraints + [
-            accentDot.widthAnchor.constraint(equalToConstant: CormacDesign.Size.kindDot),
-            accentDot.heightAnchor.constraint(equalToConstant: CormacDesign.Size.kindDot),
             attentionIcon.widthAnchor.constraint(equalToConstant: CormacDesign.AgentAttention.workspaceTabIconSize.width),
             attentionIcon.heightAnchor.constraint(equalToConstant: CormacDesign.AgentAttention.workspaceTabIconSize.height),
-            runningDot.widthAnchor.constraint(equalToConstant: CormacDesign.Size.statusDot),
-            runningDot.heightAnchor.constraint(equalToConstant: CormacDesign.Size.statusDot),
             closeButton.widthAnchor.constraint(equalToConstant: 18),
         ])
     }
@@ -663,9 +666,6 @@ private final class WorkspaceTabView: NSView {
         countLabel.stringValue = "\(item.entryCount)"
         countLabel.isHidden = item.entryCount == 0
 
-        accentDot.layer?.backgroundColor = item.accentColor.cgColor
-        runningDot.layer?.backgroundColor = item.accentColor.cgColor
-        runningDot.isHidden = !item.hasRunningProcess
         attentionIcon.isHidden = !item.hasAgentAttention
 
         if item.hasAgentAttention {
@@ -715,8 +715,6 @@ private final class WorkspaceTabView: NSView {
 
     func applyTheme() {
         layer?.cornerRadius = WorkspaceToolbarChromeMetrics.tabCornerRadius
-        accentDot.layer?.cornerRadius = CormacDesign.Size.kindDot / 2
-        runningDot.layer?.cornerRadius = CormacDesign.Size.statusDot / 2
         attentionIcon.contentTintColor = CormacDesign.Color.agentAttentionIcon
         titleLabel.applyCormacLabelStyle(.captionMedium)
         branchLabel.applyCormacLabelStyle(.caption, color: .tertiaryLabelColor)

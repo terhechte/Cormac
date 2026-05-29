@@ -205,9 +205,9 @@ private struct CormacDesignSystemPreviewCatalog: View {
 
                 AppKitPreviewRow(title: "Workspace Tabs") {
                     let active = CormacWorkspaceTabPill()
-                    active.configure(.init(title: "Cormac", count: 5, accentColor: .systemGreen, hasRunningProcess: true, isActive: true))
+                    active.configure(.init(title: "Cormac", count: 5, accentColor: .systemGreen, isActive: true))
                     let inactive = CormacWorkspaceTabPill()
-                    inactive.configure(.init(title: "Experiments", count: 2, accentColor: .systemPurple, hasRunningProcess: false, isActive: false))
+                    inactive.configure(.init(title: "Experiments", count: 2, accentColor: .systemPurple, isActive: false))
                     return NSStackView(views: [active, inactive]).configuredHorizontal()
                 }
 
