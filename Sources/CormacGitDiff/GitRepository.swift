@@ -24,9 +24,24 @@ public final class GitRepository: @unchecked Sendable {
     }
 
     public func diff() async throws -> VikerGitDiff {
+        try await diff(mode: .worktree, contextLines: 3, pathspecs: [])
+    }
+
+    public func diff(
+        mode: VikerGitDiffMode,
+        contextLines: UInt64 = 3,
+        pathspecs: [String] = []
+    ) async throws -> VikerGitDiff {
         let path = rootURL.path
         return try await Task.detached(priority: .userInitiated) {
-            try vikerGitDiff(path: path, mode: .worktree, contextLines: 3, pathspecs: [])
+            try vikerGitDiff(path: path, mode: mode, contextLines: contextLines, pathspecs: pathspecs)
+        }.value
+    }
+
+    public func status() async throws -> VikerGitStatus {
+        let path = rootURL.path
+        return try await Task.detached(priority: .userInitiated) {
+            try vikerGitStatus(path: path)
         }.value
     }
 
@@ -36,9 +51,21 @@ public final class GitRepository: @unchecked Sendable {
         }
     }
 
+    public func unstageFile(_ path: String) async throws {
+        try await runVikerOperation {
+            try vikerGitUnstageFiles(path: self.rootURL.path, paths: [path])
+        }
+    }
+
     public func stageHunk(filePath: String, hunkID: String) async throws {
         try await runVikerOperation {
             try vikerGitStageHunk(path: self.rootURL.path, filePath: filePath, hunkId: hunkID)
+        }
+    }
+
+    public func unstageHunk(filePath: String, hunkID: String) async throws {
+        try await runVikerOperation {
+            try vikerGitUnstageHunk(path: self.rootURL.path, filePath: filePath, hunkId: hunkID)
         }
     }
 
@@ -52,6 +79,10 @@ public final class GitRepository: @unchecked Sendable {
 
     public func stagePatch(_ patch: String) async throws {
         try await applyPatch(patch, arguments: ["apply", "--cached", "--unidiff-zero", "--whitespace=nowarn", "-"])
+    }
+
+    public func unstagePatch(_ patch: String) async throws {
+        try await applyPatch(patch, arguments: ["apply", "-R", "--cached", "--unidiff-zero", "--whitespace=nowarn", "-"])
     }
 
     public func dropPatch(_ patch: String) async throws {

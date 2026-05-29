@@ -77,6 +77,7 @@ enum ShortcutCommand: String, CaseIterable {
     case showFileNavigatorFiles
     case showFileNavigatorInteractions
     case toggleWorkNotesSidebar
+    case toggleGitReviewScreen
     case composeTerminalCommand
     case toggleMinimap
     case toggleWorkspaceMinimap
@@ -176,6 +177,8 @@ enum ShortcutCommand: String, CaseIterable {
             return "Show File Navigator AI Interactions"
         case .toggleWorkNotesSidebar:
             return "Toggle Work Notes"
+        case .toggleGitReviewScreen:
+            return "Toggle Git Review"
         case .composeTerminalCommand:
             return "Command Composer…"
         case .toggleMinimap:
@@ -253,6 +256,7 @@ enum ShortcutCommand: String, CaseIterable {
              .showFileNavigatorFiles,
              .showFileNavigatorInteractions,
              .toggleWorkNotesSidebar,
+             .toggleGitReviewScreen,
              .toggleMinimap,
              .toggleWorkspaceMinimap,
              .toggleMaximizeActiveEntry:
@@ -332,6 +336,8 @@ enum ShortcutCommand: String, CaseIterable {
             return .init(menu: .view, order: 2, group: 0)
         case .toggleWorkNotesSidebar:
             return .init(menu: .view, order: 10, group: 1)
+        case .toggleGitReviewScreen:
+            return .init(menu: .view, order: 11, group: 1)
         case .toggleMinimap:
             return .init(menu: .view, order: 20, group: 2)
         case .toggleWorkspaceMinimap:
@@ -706,6 +712,8 @@ final class ShortcutManager {
             return ShortcutBinding(keyEquivalent: "2", modifiers: [.command, .option])
         case .toggleWorkNotesSidebar:
             return ShortcutBinding(keyEquivalent: "0", modifiers: [.command, .option])
+        case .toggleGitReviewScreen:
+            return ShortcutBinding(keyEquivalent: "g", modifiers: [.command, .option])
         case .composeTerminalCommand:
             return ShortcutBinding(keyEquivalent: "j", modifiers: [.command])
         case .toggleMinimap:

@@ -23,6 +23,7 @@ struct CormacLaunchOptions {
         case palette
         case search
         case composer
+        case gitReview = "git-review"
         case minimap
         case workspaceMinimap = "workspace-minimap"
     }

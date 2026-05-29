@@ -209,6 +209,9 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NST
     private weak var workspaceMinimapPreviousResponder: NSResponder?
 
     let overlayHost = WorkspaceOverlayHost()
+    private var gitReviewScreen: GitReviewScreenView?
+    private var gitReviewWorkspaceID: Workspace.ID?
+    private var gitReviewRepositoryURL: URL?
 
     /// Lazily-installed transient HUD that surfaces scrollback-bookmark
     /// captures and step-prev/next previews. Lives in the workspace
@@ -1807,6 +1810,14 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NST
 
     @objc func toggleWorkNotesSidebar(_ sender: Any?) {
         setWorkNotesVisible(!isWorkNotesVisible, animated: true)
+    }
+
+    @objc func toggleGitReviewScreen(_ sender: Any?) {
+        if gitReviewScreen != nil {
+            exitGitReviewScreen()
+        } else {
+            enterGitReviewScreen()
+        }
     }
 
     /// Called from the surface-close notification handler when the quick
@@ -3820,6 +3831,16 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NST
             return
         }
 
+        if gitReviewScreen?.containsResponder(responder) == true {
+            activeVimTargetID = nil
+            visibleVimHelpEntryID = nil
+            if vimEngine.mode != .insert {
+                _ = vimEngine.reset(to: .insert)
+            }
+            updateVimModeIndicators()
+            return
+        }
+
         var view: NSView? = (responder as? NSView) ?? (responder as? NSWindow)?.contentView
         while let current = view {
             if let container = current as? EntryContainerView,
@@ -3918,6 +3939,7 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NST
         tabBarView.applyTheme()
         fileNavigatorSidebar.applyTheme()
         workNotesSidebar.applyTheme()
+        gitReviewScreen?.applyTheme()
         statusBarView.applyTheme()
         indexingIndicator.applyTheme()
         noWorkspacesView.applyTheme()
@@ -4219,6 +4241,121 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NST
         }
     }
 
+    private func enterGitReviewScreen() {
+        guard let workspace else {
+            NSSound.beep()
+            return
+        }
+
+        if maximizedOverlay != nil {
+            exitMaximized()
+        }
+
+        let workspaceID = workspace.id
+        let workingDirectory = workspaceWorkingDirectory(for: workspaceID)
+        Task { [weak self, workspaceID, workingDirectory] in
+            do {
+                let repositoryURL = try await GitRepository.discover(from: workingDirectory)
+                await MainActor.run {
+                    guard let self,
+                          self.store.activeWorkspaceID == workspaceID else {
+                        return
+                    }
+                    self.installGitReviewScreen(repositoryURL: repositoryURL.standardizedFileURL, workspaceID: workspaceID)
+                }
+            } catch {
+                await MainActor.run {
+                    self?.presentGitReviewError(error)
+                }
+            }
+        }
+    }
+
+    private func installGitReviewScreen(repositoryURL: URL, workspaceID: Workspace.ID) {
+        exitGitReviewScreen()
+
+        let screen = GitReviewScreenView(repositoryURL: repositoryURL)
+        screen.translatesAutoresizingMaskIntoConstraints = false
+        screen.onClose = { [weak self] in
+            self?.exitGitReviewScreen()
+        }
+        screen.onCommit = { [weak self] in
+            self?.showGitReviewCommit(repositoryURL: repositoryURL)
+        }
+        screen.onPush = { [weak self] in
+            self?.showGitReviewPush(repositoryURL: repositoryURL)
+        }
+        screen.onRepositoryDidChange = { [weak self] in
+            self?.refreshStatusBar()
+            self?.refreshSidebarsForActiveWorkspace()
+        }
+
+        rootContentView.addSubview(screen, positioned: .below, relativeTo: overlayHost)
+        NSLayoutConstraint.activate([
+            screen.leadingAnchor.constraint(equalTo: rootContentView.leadingAnchor),
+            screen.trailingAnchor.constraint(equalTo: rootContentView.trailingAnchor),
+            screen.topAnchor.constraint(equalTo: rootContentView.topAnchor),
+            screen.bottomAnchor.constraint(equalTo: statusBarView.topAnchor),
+        ])
+
+        gitReviewScreen = screen
+        gitReviewWorkspaceID = workspaceID
+        gitReviewRepositoryURL = repositoryURL
+        screen.reload()
+        screen.window?.makeFirstResponder(screen)
+    }
+
+    private func exitGitReviewScreen() {
+        gitReviewScreen?.removeFromSuperview()
+        gitReviewScreen = nil
+        gitReviewWorkspaceID = nil
+        gitReviewRepositoryURL = nil
+        if let workspaceID = store.activeWorkspaceID {
+            restoreFocusToActiveEntry(in: workspaceID)
+        }
+    }
+
+    private func refreshGitReviewScreenIfNeeded() {
+        guard gitReviewScreen != nil else { return }
+        guard let workspaceID = store.activeWorkspaceID else {
+            exitGitReviewScreen()
+            return
+        }
+        if gitReviewWorkspaceID != workspaceID {
+            exitGitReviewScreen()
+            return
+        }
+    }
+
+    private func presentGitReviewError(_ error: Error) {
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = "Git review unavailable"
+        alert.informativeText = error.localizedDescription
+        alert.addButton(withTitle: "OK")
+        if let window {
+            alert.beginSheetModal(for: window)
+        } else {
+            alert.runModal()
+        }
+    }
+
+    private func showGitReviewCommit(repositoryURL: URL) {
+        guard let git = WorkspaceStatusBarGitSummary.load(workingDirectory: repositoryURL) else {
+            NSSound.beep()
+            return
+        }
+        showGitCommitDialog(git: git)
+    }
+
+    private func showGitReviewPush(repositoryURL: URL) {
+        guard let git = WorkspaceStatusBarGitSummary.load(workingDirectory: repositoryURL) else {
+            NSSound.beep()
+            return
+        }
+        showGitPushDialog(git: git)
+    }
+
     private func configureStatusBarActions() {
         statusBarView.onPathClick = { [weak self] anchor in
             self?.showStatusBarPathMenu(anchor: anchor)
@@ -4407,6 +4544,7 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NST
     private func gitStatusActionDidComplete() {
         refreshStatusBar()
         refreshSidebarsForActiveWorkspace()
+        gitReviewScreen?.reload()
     }
 
     private func dismissGitActionOverlay() {
@@ -4445,6 +4583,7 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NST
         refreshMaximizedOverlayIfNeeded()
         refreshSidebarsForActiveWorkspace()
         refreshStatusBar()
+        refreshGitReviewScreenIfNeeded()
     }
 
     private func ensureWorkspaceInfrastructure(for workspace: Workspace) {

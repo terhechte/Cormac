@@ -1,11 +1,11 @@
 import Foundation
 
-enum GitDiffPatchBuilder {
-    static func patch(for file: DiffFile, hunk: DiffHunk) -> String {
+public enum GitDiffPatchBuilder {
+    public static func patch(for file: DiffFile, hunk: DiffHunk) -> String {
         normalizedPatch(lines: file.patchHeaderLines + hunk.rawLines)
     }
 
-    static func patch(for file: DiffFile, hunk: DiffHunk, line: DiffLine) -> String? {
+    public static func patch(for file: DiffFile, hunk: DiffHunk, line: DiffLine) -> String? {
         guard line.isChange else { return nil }
         let header: String
         switch line.type {
