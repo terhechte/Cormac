@@ -16,6 +16,7 @@ final class EntryHeaderModel {
     var hasHistory: Bool = false
     var vimModeVisible: Bool = false
     var vimMode: VimMode = .insert
+    var editorControlsVisible: Bool = false
     var codingAgentItems: [CodingAgentPickerItem] = []
     var codingAgentSelectedClientID: UUID? = nil
     var themeRevision: Int = 0
@@ -24,12 +25,15 @@ final class EntryHeaderModel {
     @ObservationIgnored var onClose: (() -> Void)?
     @ObservationIgnored var onHistory: (() -> Void)?
     @ObservationIgnored var onVimModeToggle: (() -> Void)?
+    @ObservationIgnored var onEditorSave: (() -> Void)?
+    @ObservationIgnored var onEditorActionMenu: ((NSView?) -> Void)?
     @ObservationIgnored var onCodingAgentSelection: ((CodingAgentPickerSelection) -> Void)?
     @ObservationIgnored var onCodingAgentPastConversations: (() -> Void)?
 }
 
 struct EntryHeaderView: View {
     @Bindable var model: EntryHeaderModel
+    @State private var editorActionMenuAnchor: NSView?
 
     var body: some View {
         HStack(spacing: CormacDesign.Padding.CardHeader.itemSpacing) {
@@ -46,6 +50,11 @@ struct EntryHeaderView: View {
             }
 
             Spacer(minLength: 4)
+
+            if model.editorControlsVisible {
+                editorSaveButton
+                editorActionButton
+            }
 
             if model.vimModeVisible {
                 vimBadge
@@ -130,6 +139,41 @@ struct EntryHeaderView: View {
         return model.codingAgentItems.first?.title ?? ""
     }
 
+    private var editorSaveButton: some View {
+        Button {
+            model.onEditorSave?()
+        } label: {
+            Text("Save")
+                .font(.system(size: CormacDesign.Typography.captionSmall, weight: .semibold))
+                .foregroundStyle(textColor)
+                .padding(.horizontal, 6)
+                .frame(height: CormacDesign.Size.headerButton.height)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help("Save")
+    }
+
+    private var editorActionButton: some View {
+        Button {
+            model.onEditorActionMenu?(editorActionMenuAnchor)
+        } label: {
+            Image(systemName: "ellipsis.circle")
+                .font(.system(size: CormacDesign.Typography.body, weight: .semibold))
+                .foregroundStyle(textColor)
+                .frame(
+                    width: CormacDesign.Size.headerButton.width,
+                    height: CormacDesign.Size.headerButton.height
+                )
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .background(HeaderActionMenuAnchor { view in
+            editorActionMenuAnchor = view
+        })
+        .help("Editor actions")
+    }
+
     private var pastConversationsButton: some View {
         headerSymbolButton(
             systemName: "clock.arrow.circlepath",
@@ -139,7 +183,7 @@ struct EntryHeaderView: View {
     }
 
     private var vimBadge: some View {
-        let label = model.vimMode == .normal ? "NOR" : "INS"
+        let label = model.vimMode == .normal ? "NORM" : "INS"
         let color: Color = model.vimMode == .normal
             ? .blue
             : Color(nsColor: CormacDesign.Color.vimModeAccent)
@@ -172,5 +216,23 @@ struct EntryHeaderView: View {
             tint: textColor,
             action: action
         )
+    }
+}
+
+private struct HeaderActionMenuAnchor: NSViewRepresentable {
+    let onResolve: (NSView) -> Void
+
+    func makeNSView(context: Context) -> NSView {
+        let view = NSView(frame: .zero)
+        DispatchQueue.main.async {
+            onResolve(view)
+        }
+        return view
+    }
+
+    func updateNSView(_ view: NSView, context: Context) {
+        DispatchQueue.main.async {
+            onResolve(view)
+        }
     }
 }

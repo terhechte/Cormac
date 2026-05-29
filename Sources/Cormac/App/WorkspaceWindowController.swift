@@ -3342,6 +3342,14 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NST
                 let paneID = workspace.activePaneID.flatMap { entry.splitTree.contains($0) ? $0 : nil }
                     ?? entry.splitTree.firstPaneID
                 let content = paneContentsByWorkspace[workspace.id]?[paneID]
+                if let editor = content as? EditorContent {
+                    container.setVimModeIndicator(
+                        isVisible: enabled && editor.showsHeaderVimModeControl,
+                        mode: editor.headerVimMode
+                    )
+                    container.setVimShortcutHelp(isVisible: false, title: "", rows: [])
+                    continue
+                }
                 let isVimCapable = content is any VimCommandHandling && !(content is TerminalContent)
                 let isActive = workspace.id == activeWorkspaceID && entry.id == activeEntryID
                 let mode: VimMode = isActive && vimEngine.mode != .insert ? .normal : .insert
@@ -3370,6 +3378,12 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NST
         guard AppPreferences.shared.vimBindingsEnabled else { return }
 
         activateEntry(entryID, paneID: nil, in: workspaceID, scroll: false)
+        if let editor = editorContent(for: entryID, in: workspaceID) {
+            editor.toggleVimMode()
+            updateVimModeIndicators()
+            return
+        }
+
         guard let target = activeVimTarget() else {
             updateVimModeIndicators()
             return
@@ -4807,6 +4821,9 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NST
         content.onFileURLChange = { [weak self] url in
             self?.handleEditorDocumentURLChange(url, entryID: entryID, in: workspaceID)
         }
+        content.onVimModeChange = { [weak self] _ in
+            self?.updateVimModeIndicators()
+        }
         return content
     }
 
@@ -5200,6 +5217,12 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NST
         container.onVimModeToggleRequest = { [weak self] in
             self?.toggleVimMode(for: entry.id, in: workspaceID)
         }
+        container.onEditorSaveRequest = { [weak self] in
+            self?.editorContent(for: entry.id, in: workspaceID)?.save()
+        }
+        container.onEditorActionMenuRequest = { [weak self] anchorView in
+            self?.editorContent(for: entry.id, in: workspaceID)?.showEditorActionsMenu(from: anchorView)
+        }
         container.onCodingAgentPickerSelection = { [weak self] selection in
             switch selection {
             case .client(let clientID):
@@ -5214,6 +5237,20 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NST
         configureCodingAgentPicker(for: entry, in: workspaceID, container: container)
 
         return container
+    }
+
+    private func editorContent(
+        for entryID: WorkspaceEntry.ID,
+        in workspaceID: Workspace.ID
+    ) -> EditorContent? {
+        guard let workspace = store.workspace(with: workspaceID),
+              let entry = workspace.entry(with: entryID) else {
+            return nil
+        }
+        let paneID = workspace.activeEntryID == entryID
+            ? (workspace.activePaneID.flatMap { entry.splitTree.contains($0) ? $0 : nil } ?? entry.splitTree.firstPaneID)
+            : entry.splitTree.firstPaneID
+        return paneContentsByWorkspace[workspaceID]?[paneID] as? EditorContent
     }
 
     private func refreshCodingAgentPickers() {
