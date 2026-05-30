@@ -126,6 +126,7 @@ public struct DiffLine: Identifiable, Sendable, Equatable {
     }
 
     public let id: String
+    public let sourceID: String
     public let type: LineType
     public let prefix: String
     public let content: String
@@ -138,6 +139,7 @@ public struct DiffLine: Identifiable, Sendable, Equatable {
     public let highlights: [VikerGitPatchHighlight]
 
     public init(
+        sourceID: String? = nil,
         type: LineType,
         prefix: String? = nil,
         content: String,
@@ -159,7 +161,8 @@ public struct DiffLine: Identifiable, Sendable, Equatable {
         self.precedingOldLineNumber = precedingOldLineNumber
         self.precedingNewLineNumber = precedingNewLineNumber
         self.highlights = highlights
-        self.id = "\(indexInHunk):\(oldLineNumber.map(String.init) ?? "-"):\(newLineNumber.map(String.init) ?? "-"):\(raw)"
+        self.sourceID = sourceID ?? "\(indexInHunk):\(oldLineNumber.map(String.init) ?? "-"):\(newLineNumber.map(String.init) ?? "-"):\(raw)"
+        self.id = self.sourceID
     }
 
     public var isChange: Bool {
@@ -250,6 +253,7 @@ public extension DiffHunk {
             let newLine = line.newLine.map(Int.clampedFromUInt64)
             let raw = "\(prefix)\(line.content)"
             let diffLine = DiffLine(
+                sourceID: line.id,
                 type: type,
                 prefix: prefix,
                 content: line.content,

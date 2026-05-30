@@ -52,10 +52,15 @@ final class GitReviewScreenView: NSView, NSTextFieldDelegate, NSSearchFieldDeleg
     private let repositoryLabel = NSTextField.cormacLabel("", style: .caption, color: .secondaryLabelColor)
     private let commitButton = NSButton.cormacButton(title: "Commit", target: nil, action: nil, style: .toolbarCompact)
     private let pushButton = NSButton.cormacButton(title: "Push", target: nil, action: nil, style: .toolbarCompact)
-    private let refreshButton = NSButton.cormacButton(title: "Refresh", target: nil, action: nil, style: .toolbarCompact)
     private let copyCommentsButton = NSButton.cormacButton(title: "Copy Comments", target: nil, action: nil, style: .toolbarCompact)
-    private let vimButton = NSButton.cormacButton(title: "VIM", target: nil, action: nil, style: .toolbarCompact)
-    private let closeButton = NSButton.cormacButton(title: "Done", target: nil, action: nil, style: .toolbarCompact)
+    private let autoRefreshLabel = NSTextField.cormacLabel("Watching", style: .caption, color: .secondaryLabelColor)
+    private let closeButton = NSButton.cormacIconButton(
+        symbolName: "xmark",
+        accessibilityLabel: "Close Git Review",
+        target: nil,
+        action: nil,
+        style: .toolbarToggle
+    )
 
     private let leftSidebar = NSView()
     private let leftBackground = CormacSidebarBackgroundView()
@@ -78,6 +83,17 @@ final class GitReviewScreenView: NSView, NSTextFieldDelegate, NSSearchFieldDeleg
     private let diffSummaryLabel = NSTextField.cormacLabel("", style: .caption, color: .secondaryLabelColor)
     private let diffScrollView = NSScrollView()
     private let diffStackView = NSStackView()
+    private let editorContainer = NSView()
+    private let editorToolbar = NSView()
+    private let editorTitleLabel = NSTextField.cormacLabel("", style: .captionMedium)
+    private let closeEditorButton = NSButton.cormacIconButton(
+        symbolName: "xmark",
+        accessibilityLabel: "Close Editor",
+        target: nil,
+        action: nil,
+        style: .toolbarToggle
+    )
+    private let editorHostView = NSView()
 
     private let rightSidebar = NSView()
     private let rightBackground = CormacSidebarBackgroundView()
@@ -88,6 +104,9 @@ final class GitReviewScreenView: NSView, NSTextFieldDelegate, NSSearchFieldDeleg
 
     private var loadTask: Task<Void, Never>?
     private var referenceTask: Task<Void, Never>?
+    private var changePollTimer: Timer?
+    private var isPollingChanges = false
+    private var lastChangeFingerprint: String?
     private var allFiles: [GitReviewFile] = []
     private var visibleFiles: [GitReviewFile] = []
     private var branches: [GitReviewReference] = []
@@ -103,10 +122,13 @@ final class GitReviewScreenView: NSView, NSTextFieldDelegate, NSSearchFieldDeleg
     private var isTreeMode = false
     private var sidebarMode: SidebarMode = .files
     private var diffPresentationMode: DiffPresentationMode = .unified
-    private var vimBindingsEnabled = false
     private var focusedRegion: GitReviewFocusRegion = .sidebar
     private var branchName = ""
     private var headRevision = ""
+    private var embeddedEditor: EditorContent?
+    private var commentComposer: GitReviewCommentComposerView?
+    private var commentEditor: EditorContent?
+    private var activeCommentDraft: GitReviewCommentDraft?
 
     init(repositoryURL: URL) {
         self.repositoryURL = repositoryURL.standardizedFileURL
@@ -134,6 +156,15 @@ final class GitReviewScreenView: NSView, NSTextFieldDelegate, NSSearchFieldDeleg
         super.keyDown(with: event)
     }
 
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if window == nil {
+            stopChangePolling()
+        } else {
+            startChangePolling()
+        }
+    }
+
     func containsResponder(_ responder: NSResponder?) -> Bool {
         var view = responder as? NSView
         while let current = view {
@@ -149,6 +180,11 @@ final class GitReviewScreenView: NSView, NSTextFieldDelegate, NSSearchFieldDeleg
         windowBar.layer?.backgroundColor = CormacDesign.Color.stripBackground.cgColor
         mainContainer.layer?.backgroundColor = CormacDesign.Color.appBackground.cgColor
         diffToolbar.layer?.backgroundColor = CormacDesign.Color.stripBackground.cgColor
+        editorToolbar.layer?.backgroundColor = CormacDesign.Color.stripBackground.cgColor
+        styleTopBarButton(commitButton, isPrimary: true)
+        styleTopBarButton(pushButton, isPrimary: false)
+        styleTopBarButton(copyCommentsButton, isPrimary: false)
+        updateFilterButtonStates()
         sidebarStackView.arrangedSubviews.forEach { $0.needsDisplay = true }
         rightStackView.arrangedSubviews.forEach { $0.needsDisplay = true }
     }
@@ -223,22 +259,24 @@ final class GitReviewScreenView: NSView, NSTextFieldDelegate, NSSearchFieldDeleg
         repositoryLabel.stringValue = repositoryURL.path
         repositoryLabel.lineBreakMode = .byTruncatingMiddle
 
-        for button in [commitButton, pushButton, refreshButton, copyCommentsButton, vimButton, closeButton] {
+        for button in [commitButton, pushButton, copyCommentsButton, closeButton] {
             button.target = self
         }
         commitButton.action = #selector(commitPressed(_:))
         pushButton.action = #selector(pushPressed(_:))
-        refreshButton.action = #selector(refreshPressed(_:))
         copyCommentsButton.action = #selector(copyCommentsPressed(_:))
-        vimButton.action = #selector(toggleVimPressed(_:))
         closeButton.action = #selector(closePressed(_:))
+        closeButton.constrainToCormacIconButtonSize(.toolbarToggle)
+        styleTopBarButton(commitButton, isPrimary: true)
+        styleTopBarButton(pushButton, isPrimary: false)
+        styleTopBarButton(copyCommentsButton, isPrimary: false)
 
         let titleStack = NSStackView(views: [titleLabel, repositoryLabel])
         titleStack.orientation = .vertical
         titleStack.spacing = 2
         titleStack.alignment = .leading
 
-        let actionStack = NSStackView(views: [commitButton, pushButton, refreshButton, copyCommentsButton, vimButton, closeButton])
+        let actionStack = NSStackView(views: [commitButton, pushButton, copyCommentsButton, autoRefreshLabel, closeButton])
         actionStack.orientation = .horizontal
         actionStack.spacing = 8
         actionStack.alignment = .centerY
@@ -278,6 +316,7 @@ final class GitReviewScreenView: NSView, NSTextFieldDelegate, NSSearchFieldDeleg
         for button in [stagedFilterButton, unstagedFilterButton, newFilterButton, deletedFilterButton] {
             button.target = self
             button.setButtonType(.toggle)
+            styleFilterButton(button, isActive: false)
         }
         stagedFilterButton.action = #selector(toggleStagedFilter(_:))
         unstagedFilterButton.action = #selector(toggleUnstagedFilter(_:))
@@ -385,6 +424,7 @@ final class GitReviewScreenView: NSView, NSTextFieldDelegate, NSSearchFieldDeleg
         diffScrollView.hasHorizontalScroller = true
         diffScrollView.drawsBackground = false
         mainContainer.addSubview(diffScrollView)
+        setupEditorArea()
 
         diffStackView.orientation = .vertical
         diffStackView.alignment = .leading
@@ -419,6 +459,54 @@ final class GitReviewScreenView: NSView, NSTextFieldDelegate, NSSearchFieldDeleg
             diffStackView.topAnchor.constraint(equalTo: document.topAnchor),
             diffStackView.bottomAnchor.constraint(equalTo: document.bottomAnchor),
             diffStackView.widthAnchor.constraint(greaterThanOrEqualTo: diffScrollView.contentView.widthAnchor),
+        ])
+    }
+
+    private func setupEditorArea() {
+        editorContainer.translatesAutoresizingMaskIntoConstraints = false
+        editorContainer.wantsLayer = true
+        editorContainer.layer?.backgroundColor = CormacDesign.Color.appBackground.cgColor
+        editorContainer.isHidden = true
+        mainContainer.addSubview(editorContainer)
+
+        editorToolbar.translatesAutoresizingMaskIntoConstraints = false
+        editorToolbar.wantsLayer = true
+        editorContainer.addSubview(editorToolbar)
+
+        closeEditorButton.target = self
+        closeEditorButton.action = #selector(closeEmbeddedEditorPressed(_:))
+        closeEditorButton.constrainToCormacIconButtonSize(.toolbarToggle)
+
+        let toolbarStack = NSStackView(views: [editorTitleLabel, closeEditorButton])
+        toolbarStack.orientation = .horizontal
+        toolbarStack.spacing = 10
+        toolbarStack.alignment = .centerY
+        toolbarStack.translatesAutoresizingMaskIntoConstraints = false
+        editorToolbar.addSubview(toolbarStack)
+        editorTitleLabel.setContentHuggingPriority(.defaultLow, for: .horizontal)
+
+        editorHostView.translatesAutoresizingMaskIntoConstraints = false
+        editorContainer.addSubview(editorHostView)
+
+        NSLayoutConstraint.activate([
+            editorContainer.leadingAnchor.constraint(equalTo: mainContainer.leadingAnchor),
+            editorContainer.trailingAnchor.constraint(equalTo: mainContainer.trailingAnchor),
+            editorContainer.topAnchor.constraint(equalTo: mainContainer.topAnchor),
+            editorContainer.bottomAnchor.constraint(equalTo: mainContainer.bottomAnchor),
+
+            editorToolbar.leadingAnchor.constraint(equalTo: editorContainer.leadingAnchor),
+            editorToolbar.trailingAnchor.constraint(equalTo: editorContainer.trailingAnchor),
+            editorToolbar.topAnchor.constraint(equalTo: editorContainer.topAnchor),
+            editorToolbar.heightAnchor.constraint(equalToConstant: 46),
+
+            toolbarStack.leadingAnchor.constraint(equalTo: editorToolbar.leadingAnchor, constant: 12),
+            toolbarStack.trailingAnchor.constraint(equalTo: editorToolbar.trailingAnchor, constant: -12),
+            toolbarStack.centerYAnchor.constraint(equalTo: editorToolbar.centerYAnchor),
+
+            editorHostView.leadingAnchor.constraint(equalTo: editorContainer.leadingAnchor),
+            editorHostView.trailingAnchor.constraint(equalTo: editorContainer.trailingAnchor),
+            editorHostView.topAnchor.constraint(equalTo: editorToolbar.bottomAnchor),
+            editorHostView.bottomAnchor.constraint(equalTo: editorContainer.bottomAnchor),
         ])
     }
 
@@ -474,6 +562,8 @@ final class GitReviewScreenView: NSView, NSTextFieldDelegate, NSSearchFieldDeleg
     private func applyLoadedState(_ state: GitReviewLoadedState) {
         branchName = state.branchName
         headRevision = state.headRevision
+        lastChangeFingerprint = state.changeFingerprint
+        autoRefreshLabel.stringValue = "Watching"
         titleLabel.stringValue = state.branchName.isEmpty ? "Git Review" : "Git Review: \(state.branchName)"
         repositoryLabel.stringValue = "\(repositoryURL.path)  •  \(state.fileStatuses.count) changed"
 
@@ -713,7 +803,7 @@ final class GitReviewScreenView: NSView, NSTextFieldDelegate, NSSearchFieldDeleg
     }
 
     private func makeFileHeader(_ group: GitReviewDiffGroup) -> NSView {
-        let header = NSView()
+        let header = GitReviewHoverSurfaceView()
         header.translatesAutoresizingMaskIntoConstraints = false
         CormacDiffStyling.applyFileHeaderStyle(header)
 
@@ -743,6 +833,7 @@ final class GitReviewScreenView: NSView, NSTextFieldDelegate, NSSearchFieldDeleg
         stack.alignment = .centerY
         stack.translatesAutoresizingMaskIntoConstraints = false
         header.addSubview(stack)
+        header.hoverViews = [comment]
         title.setContentHuggingPriority(.defaultLow, for: .horizontal)
 
         NSLayoutConstraint.activate([
@@ -762,7 +853,7 @@ final class GitReviewScreenView: NSView, NSTextFieldDelegate, NSSearchFieldDeleg
         outer.alignment = .leading
         outer.spacing = 0
 
-        let header = NSView()
+        let header = GitReviewHoverSurfaceView()
         header.translatesAutoresizingMaskIntoConstraints = false
         CormacDiffStyling.applyHunkHeaderStyle(header)
 
@@ -791,6 +882,7 @@ final class GitReviewScreenView: NSView, NSTextFieldDelegate, NSSearchFieldDeleg
         stack.alignment = .centerY
         stack.translatesAutoresizingMaskIntoConstraints = false
         header.addSubview(stack)
+        header.hoverViews = [comment]
         title.setContentHuggingPriority(.defaultLow, for: .horizontal)
         outer.addArrangedSubview(header)
 
@@ -828,20 +920,30 @@ final class GitReviewScreenView: NSView, NSTextFieldDelegate, NSSearchFieldDeleg
         lineIndex: Int
     ) -> NSView {
         let payload = GitReviewLinePayload(group: group, hunk: hunk, hunkIndex: hunkIndex, line: line, lineIndex: lineIndex)
+        let canMutateLine = sidebarMode == .files && line.isChange
+        let actions = GitReviewLineActions(
+            canEdit: line.newLineNumber != nil && line.type != .removed && (group.source == .worktree || group.source == .staged),
+            canStage: canMutateLine && group.source == .worktree,
+            canUnstage: canMutateLine && group.source == .staged,
+            canDiscard: canMutateLine && group.source == .worktree,
+            onComment: { [weak self] in self?.editComment(payload: payload) },
+            onEdit: { [weak self] in self?.editLine(payload: payload) },
+            onStage: { [weak self] in self?.stageLine(payload: payload) },
+            onUnstage: { [weak self] in self?.unstageLine(payload: payload) },
+            onDiscard: { [weak self] in self?.discardLine(payload: payload) }
+        )
         switch diffPresentationMode {
         case .unified:
             return GitReviewUnifiedLineView(
                 line: line,
                 hasComment: comments[location(file: group.file, hunk: hunk, line: line)] != nil,
-                onComment: { [weak self] in self?.editComment(payload: payload) },
-                onEdit: { [weak self] in self?.editLine(payload: payload) }
+                actions: actions
             )
         case .split:
             return GitReviewSplitLineView(
                 line: line,
                 hasComment: comments[location(file: group.file, hunk: hunk, line: line)] != nil,
-                onComment: { [weak self] in self?.editComment(payload: payload) },
-                onEdit: { [weak self] in self?.editLine(payload: payload) }
+                actions: actions
             )
         }
     }
@@ -924,24 +1026,18 @@ final class GitReviewScreenView: NSView, NSTextFieldDelegate, NSSearchFieldDeleg
         onPush?()
     }
 
-    @objc private func refreshPressed(_ sender: Any?) {
-        reload()
-    }
-
     @objc private func copyCommentsPressed(_ sender: Any?) {
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(makeCommentsPrompt(), forType: .string)
         diffSummaryLabel.stringValue = "Copied \(comments.count) review comment\(comments.count == 1 ? "" : "s")"
     }
 
-    @objc private func toggleVimPressed(_ sender: Any?) {
-        vimBindingsEnabled.toggle()
-        vimButton.contentTintColor = vimBindingsEnabled ? CormacDesign.Color.sidebarControlActive : CormacDesign.Color.sidebarControlInactive
-        window?.makeFirstResponder(self)
-    }
-
     @objc private func closePressed(_ sender: Any?) {
         onClose?()
+    }
+
+    @objc private func closeEmbeddedEditorPressed(_ sender: Any?) {
+        closeEmbeddedEditor(reloadDiff: true)
     }
 
     @objc private func sidebarModeChanged(_ sender: NSSegmentedControl) {
@@ -975,6 +1071,7 @@ final class GitReviewScreenView: NSView, NSTextFieldDelegate, NSSearchFieldDeleg
             activeFilters.insert(filter)
             button.state = .on
         }
+        updateFilterButtonStates()
         applyFileFilters()
         renderSidebar()
         renderDiff()
@@ -1041,9 +1138,52 @@ final class GitReviewScreenView: NSView, NSTextFieldDelegate, NSSearchFieldDeleg
     @objc private func dropHunkPressed(_ sender: GitReviewPayloadButton) {
         guard let payload = sender.payload as? GitReviewHunkPayload else { return }
         confirm("Drop hunk?", detail: "This discards the selected hunk from the working tree.") {
-            let patch = GitDiffPatchBuilder.patch(for: payload.group.file, hunk: payload.hunk)
             self.runOperation("Dropping hunk") {
-                try await self.repository.dropPatch(patch)
+                try await self.repository.discardHunk(
+                    filePath: payload.group.file.pathForGit,
+                    hunkID: payload.hunk.sourceID
+                )
+            }
+        }
+    }
+
+    private func stageLine(payload: GitReviewLinePayload) {
+        guard payload.line.isChange else {
+            NSSound.beep()
+            return
+        }
+        runOperation("Staging line") {
+            try await self.repository.stageLine(
+                filePath: payload.group.file.pathForGit,
+                lineID: payload.line.sourceID
+            )
+        }
+    }
+
+    private func unstageLine(payload: GitReviewLinePayload) {
+        guard payload.line.isChange else {
+            NSSound.beep()
+            return
+        }
+        runOperation("Unstaging line") {
+            try await self.repository.unstageLine(
+                filePath: payload.group.file.pathForGit,
+                lineID: payload.line.sourceID
+            )
+        }
+    }
+
+    private func discardLine(payload: GitReviewLinePayload) {
+        guard payload.line.isChange else {
+            NSSound.beep()
+            return
+        }
+        confirm("Discard line?", detail: "This discards the selected line from the working tree.") {
+            self.runOperation("Discarding line") {
+                try await self.repository.discardLine(
+                    filePath: payload.group.file.pathForGit,
+                    lineID: payload.line.sourceID
+                )
             }
         }
     }
@@ -1140,21 +1280,25 @@ final class GitReviewScreenView: NSView, NSTextFieldDelegate, NSSearchFieldDeleg
         referenceTask?.cancel()
         clearStack(diffStackView)
         diffStackView.addArrangedSubview(messageLabel("Loading \(reference.title)..."))
-        let repositoryURL = repositoryURL
+        let repository = repository
         let contextLines = contextLines
         referenceTask = Task { [weak self] in
-            let result = await Task.detached(priority: .userInitiated) {
-                GitReviewGitCommand.diff(reference: reference, repositoryURL: repositoryURL, contextLines: contextLines)
-            }.value
-            guard !Task.isCancelled else { return }
-            await MainActor.run {
-                guard let self else { return }
-                if result.succeeded {
-                    self.referenceFiles = DiffParser.parse(result.output)
-                    self.renderDiff()
-                } else {
-                    self.referenceFiles = []
-                    self.showError(result.output)
+            do {
+                let diff = try await repository.diffReference(
+                    reference.diffReferenceName,
+                    contextLines: contextLines,
+                    findRenames: true
+                )
+                guard !Task.isCancelled else { return }
+                await MainActor.run {
+                    self?.referenceFiles = DiffFile.files(from: diff)
+                    self?.renderDiff()
+                }
+            } catch {
+                guard !Task.isCancelled else { return }
+                await MainActor.run {
+                    self?.referenceFiles = []
+                    self?.showError(error.localizedDescription)
                 }
             }
         }
@@ -1204,6 +1348,55 @@ final class GitReviewScreenView: NSView, NSTextFieldDelegate, NSSearchFieldDeleg
         }
     }
 
+    // MARK: - Auto Refresh
+
+    private func startChangePolling() {
+        guard changePollTimer == nil else { return }
+        let timer = Timer(timeInterval: 2.0, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.pollForRepositoryChanges()
+            }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        changePollTimer = timer
+    }
+
+    private func stopChangePolling() {
+        changePollTimer?.invalidate()
+        changePollTimer = nil
+        isPollingChanges = false
+    }
+
+    private func pollForRepositoryChanges() {
+        guard !isPollingChanges,
+              embeddedEditor == nil,
+              commentComposer == nil,
+              window != nil else {
+            return
+        }
+
+        isPollingChanges = true
+        autoRefreshLabel.stringValue = "Watching"
+        let repository = repository
+        Task { [weak self] in
+            let fingerprint = try? await repository.changeSnapshot().gitReviewFingerprint
+            await MainActor.run {
+                guard let self else { return }
+                self.isPollingChanges = false
+                guard let fingerprint else {
+                    self.autoRefreshLabel.stringValue = "Watch paused"
+                    return
+                }
+                if let previous = self.lastChangeFingerprint, previous != fingerprint {
+                    self.autoRefreshLabel.stringValue = "Refreshing"
+                    self.reload()
+                } else if self.lastChangeFingerprint == nil {
+                    self.lastChangeFingerprint = fingerprint
+                }
+            }
+        }
+    }
+
     // MARK: - Comments & Editing
 
     private func editComment(payload: GitReviewHunkPayload) {
@@ -1216,42 +1409,7 @@ final class GitReviewScreenView: NSView, NSTextFieldDelegate, NSSearchFieldDeleg
     }
 
     private func editComment(location: DiffLocation, snippet: String) {
-        let alert = NSAlert()
-        alert.messageText = "Review Comment"
-        alert.informativeText = location.displayString
-        alert.addButton(withTitle: "Save")
-        alert.addButton(withTitle: "Delete")
-        alert.addButton(withTitle: "Cancel")
-
-        let input = NSTextField(frame: NSRect(x: 0, y: 0, width: 460, height: 26))
-        input.stringValue = comments[location]?.body ?? ""
-        alert.accessoryView = input
-
-        let apply: (NSApplication.ModalResponse) -> Void = { response in
-            switch response {
-            case .alertFirstButtonReturn:
-                let body = input.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
-                if body.isEmpty {
-                    self.comments.removeValue(forKey: location)
-                } else {
-                    self.comments[location] = GitReviewComment(location: location, body: body, snippet: snippet)
-                }
-                self.renderDiff()
-            case .alertSecondButtonReturn:
-                self.comments.removeValue(forKey: location)
-                self.renderDiff()
-            default:
-                break
-            }
-        }
-
-        if let window {
-            alert.beginSheetModal(for: window) { response in
-                MainActor.assumeIsolated { apply(response) }
-            }
-        } else {
-            apply(alert.runModal())
-        }
+        presentCommentComposer(location: location, snippet: snippet)
     }
 
     private func editLine(payload: GitReviewLinePayload) {
@@ -1266,41 +1424,170 @@ final class GitReviewScreenView: NSView, NSTextFieldDelegate, NSSearchFieldDeleg
             NSSound.beep()
             return
         }
+        openEmbeddedEditor(fileURL: fileURL, displayPath: payload.group.file.pathForGit, lineNumber: lineNumber)
+    }
 
-        let alert = NSAlert()
-        alert.messageText = "Edit Line \(lineNumber)"
-        alert.informativeText = payload.group.file.pathForGit
-        alert.addButton(withTitle: "Save")
-        alert.addButton(withTitle: "Cancel")
-        let input = NSTextField(frame: NSRect(x: 0, y: 0, width: 560, height: 26))
-        input.stringValue = payload.line.content
-        alert.accessoryView = input
+    private func openEmbeddedEditor(fileURL: URL, displayPath: String, lineNumber: Int) {
+        closeEmbeddedEditor(reloadDiff: false)
+        do {
+            let editor = try EditorContent(
+                url: fileURL,
+                showsToolbar: false,
+                autosaves: true,
+                workspaceRootURL: repositoryURL,
+                loadsLSPs: false,
+                vimBindingsEnabled: AppPreferences.shared.vimBindingsEnabled
+            )
+            embeddedEditor = editor
+            editorTitleLabel.stringValue = "\(displayPath):\(lineNumber)"
+            editor.view.translatesAutoresizingMaskIntoConstraints = false
+            editorHostView.addSubview(editor.view)
+            NSLayoutConstraint.activate([
+                editor.view.leadingAnchor.constraint(equalTo: editorHostView.leadingAnchor),
+                editor.view.trailingAnchor.constraint(equalTo: editorHostView.trailingAnchor),
+                editor.view.topAnchor.constraint(equalTo: editorHostView.topAnchor),
+                editor.view.bottomAnchor.constraint(equalTo: editorHostView.bottomAnchor),
+            ])
 
-        let save: () -> Void = {
-            do {
-                var text = try String(contentsOf: fileURL, encoding: .utf8)
-                let hadTrailingNewline = text.hasSuffix("\n")
-                var lines = text.components(separatedBy: "\n")
-                if hadTrailingNewline { lines.removeLast() }
-                let index = lineNumber - 1
-                guard lines.indices.contains(index) else { throw CocoaError(.fileReadCorruptFile) }
-                lines[index] = input.stringValue
-                text = lines.joined(separator: "\n") + (hadTrailingNewline ? "\n" : "")
-                try text.write(to: fileURL, atomically: true, encoding: .utf8)
-                self.reload()
-            } catch {
-                self.diffSummaryLabel.stringValue = error.localizedDescription
+            diffToolbar.isHidden = true
+            diffScrollView.isHidden = true
+            editorContainer.isHidden = false
+            editorContainer.alphaValue = 1
+
+            DispatchQueue.main.async { [weak editor] in
+                editor?.jumpTo(row: UInt64(max(0, lineNumber - 1)), column: 0)
+                editor?.makeFirstResponder()
+                editor?.viewportDidChange()
             }
+        } catch {
+            diffSummaryLabel.stringValue = error.localizedDescription
         }
+    }
 
-        if let window {
-            alert.beginSheetModal(for: window) { response in
-                guard response == .alertFirstButtonReturn else { return }
-                MainActor.assumeIsolated { save() }
-            }
-        } else if alert.runModal() == .alertFirstButtonReturn {
-            save()
+    private func closeEmbeddedEditor(reloadDiff: Bool) {
+        guard let editor = embeddedEditor else {
+            editorContainer.isHidden = true
+            diffToolbar.isHidden = false
+            diffScrollView.isHidden = false
+            return
         }
+        editor.flushPendingAutosave()
+        editor.save()
+        editor.willClose()
+        editor.view.removeFromSuperview()
+        embeddedEditor = nil
+        editorContainer.isHidden = true
+        diffToolbar.isHidden = false
+        diffScrollView.isHidden = false
+        window?.makeFirstResponder(self)
+        if reloadDiff {
+            reload()
+        }
+    }
+
+    private func presentCommentComposer(location: DiffLocation, snippet: String) {
+        dismissCommentComposer()
+
+        do {
+            let directory = FileManager.default.temporaryDirectory
+                .appendingPathComponent("CormacGitReviewComments", isDirectory: true)
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            let tempURL = directory.appendingPathComponent("\(UUID().uuidString).md")
+            let existingBody = comments[location]?.body ?? ""
+            try existingBody.write(to: tempURL, atomically: true, encoding: .utf8)
+
+            let editor = try EditorContent(
+                url: tempURL,
+                showsToolbar: false,
+                autosaves: true,
+                forcedSyntaxLanguage: .markdown,
+                workspaceRootURL: repositoryURL,
+                loadsLSPs: false,
+                vimBindingsEnabled: AppPreferences.shared.vimBindingsEnabled
+            )
+            let composer = GitReviewCommentComposerView(
+                title: "Review Comment",
+                subtitle: location.displayString,
+                canDelete: comments[location] != nil
+            )
+            composer.translatesAutoresizingMaskIntoConstraints = false
+            composer.onSave = { [weak self] in
+                self?.saveCommentComposer()
+            }
+            composer.onDelete = { [weak self] in
+                self?.deleteCommentComposer()
+            }
+            composer.onCancel = { [weak self] in
+                self?.dismissCommentComposer()
+            }
+
+            addSubview(composer)
+            NSLayoutConstraint.activate([
+                composer.leadingAnchor.constraint(equalTo: leadingAnchor),
+                composer.trailingAnchor.constraint(equalTo: trailingAnchor),
+                composer.topAnchor.constraint(equalTo: topAnchor),
+                composer.bottomAnchor.constraint(equalTo: bottomAnchor),
+            ])
+
+            editor.view.translatesAutoresizingMaskIntoConstraints = false
+            composer.editorHost.addSubview(editor.view)
+            NSLayoutConstraint.activate([
+                editor.view.leadingAnchor.constraint(equalTo: composer.editorHost.leadingAnchor),
+                editor.view.trailingAnchor.constraint(equalTo: composer.editorHost.trailingAnchor),
+                editor.view.topAnchor.constraint(equalTo: composer.editorHost.topAnchor),
+                editor.view.bottomAnchor.constraint(equalTo: composer.editorHost.bottomAnchor),
+            ])
+
+            activeCommentDraft = GitReviewCommentDraft(location: location, snippet: snippet, tempURL: tempURL)
+            commentComposer = composer
+            commentEditor = editor
+            DispatchQueue.main.async { [weak editor] in
+                editor?.makeFirstResponder()
+            }
+        } catch {
+            diffSummaryLabel.stringValue = error.localizedDescription
+        }
+    }
+
+    private func saveCommentComposer() {
+        guard let draft = activeCommentDraft,
+              let editor = commentEditor else { return }
+        editor.flushPendingAutosave()
+        editor.save()
+        do {
+            let body = try String(contentsOf: draft.tempURL, encoding: .utf8)
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            if body.isEmpty {
+                comments.removeValue(forKey: draft.location)
+            } else {
+                comments[draft.location] = GitReviewComment(location: draft.location, body: body, snippet: draft.snippet)
+            }
+            dismissCommentComposer()
+            renderDiff()
+        } catch {
+            diffSummaryLabel.stringValue = error.localizedDescription
+        }
+    }
+
+    private func deleteCommentComposer() {
+        guard let draft = activeCommentDraft else { return }
+        comments.removeValue(forKey: draft.location)
+        dismissCommentComposer()
+        renderDiff()
+    }
+
+    private func dismissCommentComposer() {
+        commentEditor?.flushPendingAutosave()
+        commentEditor?.willClose()
+        commentEditor?.view.removeFromSuperview()
+        if let tempURL = activeCommentDraft?.tempURL {
+            try? FileManager.default.removeItem(at: tempURL)
+        }
+        commentComposer?.removeFromSuperview()
+        commentComposer = nil
+        commentEditor = nil
+        activeCommentDraft = nil
+        window?.makeFirstResponder(self)
     }
 
     private func makeCommentsPrompt() -> String {
@@ -1380,7 +1667,9 @@ final class GitReviewScreenView: NSView, NSTextFieldDelegate, NSSearchFieldDeleg
     // MARK: - Keyboard
 
     private func handleReviewKey(_ event: NSEvent) -> Bool {
-        guard vimBindingsEnabled,
+        guard AppPreferences.shared.vimBindingsEnabled,
+              embeddedEditor == nil,
+              commentComposer == nil,
               event.modifierFlags.intersection([.command, .control, .option]).isEmpty else {
             return false
         }
@@ -1505,6 +1794,43 @@ final class GitReviewScreenView: NSView, NSTextFieldDelegate, NSSearchFieldDeleg
         return container
     }
 
+    private func styleTopBarButton(_ button: NSButton, isPrimary: Bool) {
+        button.bezelStyle = .rounded
+        button.isBordered = true
+        button.controlSize = .small
+        button.focusRingType = .none
+        button.font = .systemFont(ofSize: 12, weight: .medium)
+        button.contentTintColor = isPrimary ? CormacDesign.Color.composerPrimaryButtonForeground : CormacDesign.Color.composerButtonForeground
+        button.toolTip = button.title
+    }
+
+    private func updateFilterButtonStates() {
+        styleFilterButton(stagedFilterButton, isActive: activeFilters.contains(.staged))
+        styleFilterButton(unstagedFilterButton, isActive: activeFilters.contains(.unstaged))
+        styleFilterButton(newFilterButton, isActive: activeFilters.contains(.new))
+        styleFilterButton(deletedFilterButton, isActive: activeFilters.contains(.deleted))
+    }
+
+    private func styleFilterButton(_ button: NSButton, isActive: Bool) {
+        button.isBordered = false
+        button.bezelStyle = .regularSquare
+        button.focusRingType = .none
+        button.font = .systemFont(ofSize: 11, weight: .medium)
+        button.wantsLayer = true
+        button.layer?.cornerRadius = 7
+        button.layer?.masksToBounds = true
+        button.layer?.backgroundColor = (isActive
+            ? CormacDesign.Color.sidebarControlActive.withAlphaComponent(0.22)
+            : CormacDesign.Color.sidebarControlInactive.withAlphaComponent(0.08)).cgColor
+        button.layer?.borderWidth = 1
+        button.layer?.borderColor = (isActive
+            ? CormacDesign.Color.sidebarControlActive.withAlphaComponent(0.55)
+            : CormacDesign.Color.elevatedBorder.withAlphaComponent(0.35)).cgColor
+        button.contentTintColor = isActive
+            ? CormacDesign.Color.sidebarControlActive
+            : CormacDesign.Color.sidebarControlInactive
+    }
+
     private func actionButton(_ title: String, action: Selector, payload: Any?) -> GitReviewPayloadButton {
         let button = GitReviewPayloadButton(title: title, target: self, action: action)
         button.payload = payload
@@ -1544,6 +1870,147 @@ private enum GitReviewFocusRegion {
 @MainActor
 private final class GitReviewFlippedDocumentView: NSView {
     override var isFlipped: Bool { true }
+}
+
+@MainActor
+private final class GitReviewHoverSurfaceView: NSView {
+    var hoverViews: [NSView] = [] {
+        didSet { setHoverViewsVisible(false) }
+    }
+
+    private var trackingArea: NSTrackingArea?
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let trackingArea {
+            removeTrackingArea(trackingArea)
+        }
+        let area = NSTrackingArea(
+            rect: bounds,
+            options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect],
+            owner: self,
+            userInfo: nil
+        )
+        addTrackingArea(area)
+        trackingArea = area
+    }
+
+    override func mouseEntered(with event: NSEvent) {
+        setHoverViewsVisible(true)
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        setHoverViewsVisible(false)
+    }
+
+    private func setHoverViewsVisible(_ visible: Bool) {
+        hoverViews.forEach { view in
+            view.alphaValue = visible ? 1 : 0
+            (view as? NSControl)?.isEnabled = visible
+        }
+    }
+}
+
+@MainActor
+private final class GitReviewCommentComposerView: NSView {
+    var onSave: (() -> Void)?
+    var onDelete: (() -> Void)?
+    var onCancel: (() -> Void)?
+
+    let editorHost = NSView()
+
+    private let surface = CormacComposerSurface()
+    private let titleLabel = NSTextField.cormacLabel("", style: .titleSmall, color: CormacDesign.Color.composerPrimaryText)
+    private let subtitleLabel = NSTextField.cormacLabel("", style: .caption, color: CormacDesign.Color.composerSecondaryText)
+    private let saveButton = NSButton.cormacButton(title: "Save", target: nil, action: nil, style: .toolbarCompact)
+    private let deleteButton = NSButton.cormacButton(title: "Delete", target: nil, action: nil, style: .toolbarCompact)
+    private let cancelButton = NSButton.cormacButton(title: "Cancel", target: nil, action: nil, style: .toolbarCompact)
+
+    init(title: String, subtitle: String, canDelete: Bool) {
+        super.init(frame: .zero)
+        setup(title: title, subtitle: subtitle, canDelete: canDelete)
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    private func setup(title: String, subtitle: String, canDelete: Bool) {
+        wantsLayer = true
+        layer?.backgroundColor = NSColor.black.withAlphaComponent(0.22).cgColor
+
+        surface.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(surface)
+
+        titleLabel.stringValue = title
+        subtitleLabel.stringValue = subtitle
+        subtitleLabel.lineBreakMode = .byTruncatingMiddle
+        editorHost.translatesAutoresizingMaskIntoConstraints = false
+        editorHost.applyCormacLayer(
+            backgroundColor: CormacDesign.Color.composerPromptBackground,
+            cornerRadius: CormacDesign.CornerRadius.overlay,
+            borderColor: CormacDesign.Color.composerPromptBorder,
+            borderWidth: 1
+        )
+
+        saveButton.target = self
+        saveButton.action = #selector(savePressed(_:))
+        deleteButton.target = self
+        deleteButton.action = #selector(deletePressed(_:))
+        cancelButton.target = self
+        cancelButton.action = #selector(cancelPressed(_:))
+        deleteButton.isHidden = !canDelete
+
+        saveButton.applyGitReviewComposerButtonStyle(primary: true)
+        deleteButton.applyGitReviewComposerButtonStyle(primary: false)
+        cancelButton.applyGitReviewComposerButtonStyle(primary: false)
+
+        let titleStack = NSStackView(views: [titleLabel, subtitleLabel])
+        titleStack.orientation = .vertical
+        titleStack.spacing = 3
+        titleStack.alignment = .leading
+
+        let buttonStack = NSStackView(views: [deleteButton, cancelButton, saveButton])
+        buttonStack.orientation = .horizontal
+        buttonStack.spacing = 8
+        buttonStack.alignment = .centerY
+
+        for view in [titleStack, editorHost, buttonStack] {
+            view.translatesAutoresizingMaskIntoConstraints = false
+            surface.addSubview(view)
+        }
+
+        NSLayoutConstraint.activate([
+            surface.centerXAnchor.constraint(equalTo: centerXAnchor),
+            surface.centerYAnchor.constraint(equalTo: centerYAnchor),
+            surface.widthAnchor.constraint(equalToConstant: 680),
+            surface.heightAnchor.constraint(equalToConstant: 390),
+
+            titleStack.leadingAnchor.constraint(equalTo: surface.leadingAnchor, constant: 22),
+            titleStack.trailingAnchor.constraint(equalTo: surface.trailingAnchor, constant: -22),
+            titleStack.topAnchor.constraint(equalTo: surface.topAnchor, constant: 18),
+
+            editorHost.leadingAnchor.constraint(equalTo: surface.leadingAnchor, constant: 22),
+            editorHost.trailingAnchor.constraint(equalTo: surface.trailingAnchor, constant: -22),
+            editorHost.topAnchor.constraint(equalTo: titleStack.bottomAnchor, constant: 14),
+            editorHost.bottomAnchor.constraint(equalTo: buttonStack.topAnchor, constant: -14),
+
+            buttonStack.trailingAnchor.constraint(equalTo: surface.trailingAnchor, constant: -22),
+            buttonStack.bottomAnchor.constraint(equalTo: surface.bottomAnchor, constant: -18),
+        ])
+    }
+
+    @objc private func savePressed(_ sender: Any?) {
+        onSave?()
+    }
+
+    @objc private func deletePressed(_ sender: Any?) {
+        onDelete?()
+    }
+
+    @objc private func cancelPressed(_ sender: Any?) {
+        onCancel?()
+    }
 }
 
 private enum GitReviewSidebarRow {
@@ -1588,10 +2055,28 @@ private final class GitReviewLinePayload: NSObject {
     }
 }
 
+private struct GitReviewLineActions {
+    let canEdit: Bool
+    let canStage: Bool
+    let canUnstage: Bool
+    let canDiscard: Bool
+    let onComment: () -> Void
+    let onEdit: () -> Void
+    let onStage: () -> Void
+    let onUnstage: () -> Void
+    let onDiscard: () -> Void
+}
+
 private struct GitReviewComment: Hashable {
     let location: DiffLocation
     let body: String
     let snippet: String
+}
+
+private struct GitReviewCommentDraft {
+    let location: DiffLocation
+    let snippet: String
+    let tempURL: URL
 }
 
 private struct GitReviewSearchMatch {
@@ -1614,6 +2099,49 @@ private struct GitReviewReference: Sendable {
     let kind: Kind
     let title: String
     let subtitle: String
+
+    init(id: String, kind: Kind, title: String, subtitle: String) {
+        self.id = id
+        self.kind = kind
+        self.title = title
+        self.subtitle = subtitle
+    }
+
+    init(commit: VikerGitCommitSummary) {
+        let decorations = commit.decorations.isEmpty ? "" : " \(commit.decorations.joined(separator: " "))"
+        self.init(
+            id: "commit:\(commit.oid)",
+            kind: .commit(commit.oid),
+            title: commit.shortOid,
+            subtitle: "\(commit.summary)\(decorations)"
+        )
+    }
+
+    var diffReferenceName: String {
+        switch kind {
+        case .branch:
+            let name = title.replacingOccurrences(of: " (current)", with: "")
+            return "HEAD...\(name)"
+        case .stash(let index):
+            return "stash@{\(index)}"
+        case .commit(let oid):
+            return oid
+        }
+    }
+}
+
+private extension VikerGitChangeSnapshot {
+    var gitReviewFingerprint: String {
+        [
+            repositoryRoot,
+            head ?? "",
+            indexTree ?? "",
+            stagedSignature,
+            unstagedSignature,
+            untrackedSignature,
+            statusSignature,
+        ].joined(separator: "\u{1e}")
+    }
 }
 
 private struct GitReviewFile: Sendable {
@@ -1687,6 +2215,7 @@ private struct GitReviewFile: Sendable {
 private struct GitReviewLoadedState: Sendable {
     let branchName: String
     let headRevision: String
+    let changeFingerprint: String
     let fileStatuses: [VikerGitFileStatus]
     let worktreeFiles: [DiffFile]
     let stagedFiles: [DiffFile]
@@ -1698,12 +2227,14 @@ private struct GitReviewLoadedState: Sendable {
         async let statusValue = repository.status()
         async let worktreeDiff = repository.diff(mode: .worktree, contextLines: contextLines)
         async let stagedDiff = repository.diff(mode: .staged, contextLines: contextLines)
-        async let commitsValue = GitReviewGitCommand.commits(repositoryURL: repository.rootURL)
+        async let commitsValue = repository.listCommits(limit: 60)
+        async let snapshotValue = repository.changeSnapshot()
 
         let status = try await statusValue
         let worktree = try await worktreeDiff
         let staged = try await stagedDiff
-        let commits = await commitsValue
+        let commits = try await commitsValue
+        let snapshot = try await snapshotValue
 
         let branchReferences = status.branches
             .filter { !$0.isRemote }
@@ -1732,76 +2263,13 @@ private struct GitReviewLoadedState: Sendable {
         return GitReviewLoadedState(
             branchName: status.branch ?? "detached",
             headRevision: status.head ?? "",
+            changeFingerprint: snapshot.gitReviewFingerprint,
             fileStatuses: status.files,
             worktreeFiles: DiffFile.files(from: worktree),
             stagedFiles: DiffFile.files(from: staged),
             branches: branchReferences,
             stashes: stashReferences,
-            commits: commits
-        )
-    }
-}
-
-private struct GitReviewGitCommandResult: Sendable {
-    let terminationStatus: Int32
-    let output: String
-    var succeeded: Bool { terminationStatus == 0 }
-}
-
-private enum GitReviewGitCommand {
-    static func commits(repositoryURL: URL) async -> [GitReviewReference] {
-        await Task.detached(priority: .utility) {
-            let result = run(["log", "--oneline", "--decorate", "-n", "60"], in: repositoryURL)
-            guard result.succeeded else { return [] }
-            return result.output
-                .split(separator: "\n", omittingEmptySubsequences: true)
-                .compactMap { rawLine -> GitReviewReference? in
-                    let line = String(rawLine)
-                    guard let space = line.firstIndex(of: " ") else { return nil }
-                    let oid = String(line[..<space])
-                    let message = String(line[line.index(after: space)...])
-                    return GitReviewReference(id: "commit:\(oid)", kind: .commit(oid), title: oid, subtitle: message)
-                }
-        }.value
-    }
-
-    static func diff(reference: GitReviewReference, repositoryURL: URL, contextLines: UInt64) -> GitReviewGitCommandResult {
-        let unified = "--unified=\(contextLines)"
-        switch reference.kind {
-        case .branch:
-            let name = reference.title.replacingOccurrences(of: " (current)", with: "")
-            return run(["diff", "--find-renames", unified, "HEAD...\(name)"], in: repositoryURL)
-        case .stash(let index):
-            return run(["stash", "show", "-p", "--find-renames", unified, "stash@{\(index)}"], in: repositoryURL)
-        case .commit(let oid):
-            return run(["show", "--format=", "--find-renames", unified, oid], in: repositoryURL)
-        }
-    }
-
-    static func run(_ arguments: [String], in directory: URL) -> GitReviewGitCommandResult {
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: "/usr/bin/env")
-        process.arguments = ["git"] + arguments
-        process.currentDirectoryURL = directory
-
-        let outputPipe = Pipe()
-        let errorPipe = Pipe()
-        process.standardOutput = outputPipe
-        process.standardError = errorPipe
-
-        do {
-            try process.run()
-            process.waitUntilExit()
-        } catch {
-            return GitReviewGitCommandResult(terminationStatus: 1, output: error.localizedDescription)
-        }
-
-        let output = outputPipe.fileHandleForReading.readDataToEndOfFile()
-        let error = errorPipe.fileHandleForReading.readDataToEndOfFile()
-        let data = output + error
-        return GitReviewGitCommandResult(
-            terminationStatus: process.terminationStatus,
-            output: String(data: data, encoding: .utf8) ?? ""
+            commits: commits.map(GitReviewReference.init(commit:))
         )
     }
 }
@@ -2066,16 +2534,42 @@ private final class GitReviewReferenceRowView: NSView {
 
 @MainActor
 private final class GitReviewUnifiedLineView: NSView {
-    init(line: DiffLine, hasComment: Bool, onComment: @escaping () -> Void, onEdit: @escaping () -> Void) {
+    private var hoverControls: [NSView] = []
+    private var trackingArea: NSTrackingArea?
+
+    init(line: DiffLine, hasComment: Bool, actions: GitReviewLineActions) {
         super.init(frame: .zero)
-        setup(line: line, hasComment: hasComment, onComment: onComment, onEdit: onEdit)
+        setup(line: line, hasComment: hasComment, actions: actions)
     }
 
     required init?(coder: NSCoder) {
         fatalError("init(coder:) has not been implemented")
     }
 
-    private func setup(line: DiffLine, hasComment: Bool, onComment: @escaping () -> Void, onEdit: @escaping () -> Void) {
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let trackingArea {
+            removeTrackingArea(trackingArea)
+        }
+        let area = NSTrackingArea(
+            rect: bounds,
+            options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect],
+            owner: self,
+            userInfo: nil
+        )
+        addTrackingArea(area)
+        trackingArea = area
+    }
+
+    override func mouseEntered(with event: NSEvent) {
+        setHoverControlsVisible(true)
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        setHoverControlsVisible(false)
+    }
+
+    private func setup(line: DiffLine, hasComment: Bool, actions: GitReviewLineActions) {
         wantsLayer = true
         translatesAutoresizingMaskIntoConstraints = false
         layer?.backgroundColor = CormacDiffStyling.backgroundColor(for: lineKind(line.type)).cgColor
@@ -2085,11 +2579,32 @@ private final class GitReviewUnifiedLineView: NSView {
         let prefix = NSTextField.cormacLabel(line.prefix, style: .monospaceBody, color: CormacDiffStyling.textColor(for: lineKind(line.type)))
         let code = NSTextField.cormacLabel(line.content, style: .monospaceBody, color: CormacDiffStyling.textColor(for: lineKind(line.type)))
         code.lineBreakMode = .byClipping
-        let comment = GitReviewInlineButton(symbolName: hasComment ? "text.bubble.fill" : "text.bubble", actionHandler: onComment)
-        let edit = GitReviewInlineButton(symbolName: "pencil", actionHandler: onEdit)
-        edit.isHidden = line.newLineNumber == nil || line.type == .removed
+        let comment = GitReviewInlineButton(
+            symbolName: hasComment ? "text.bubble.fill" : "text.bubble",
+            accessibilityLabel: "Comment",
+            actionHandler: actions.onComment
+        )
+        let edit = GitReviewInlineButton(symbolName: "pencil", accessibilityLabel: "Edit Line", actionHandler: actions.onEdit)
+        let stage = GitReviewInlineButton(symbolName: "plus", accessibilityLabel: "Stage Line", actionHandler: actions.onStage)
+        let unstage = GitReviewInlineButton(symbolName: "minus", accessibilityLabel: "Unstage Line", actionHandler: actions.onUnstage)
+        let discard = GitReviewInlineButton(symbolName: "trash", accessibilityLabel: "Discard Line", actionHandler: actions.onDiscard)
+        edit.isEnabled = actions.canEdit
+        stage.isEnabled = actions.canStage
+        unstage.isEnabled = actions.canUnstage
+        discard.isEnabled = actions.canDiscard
 
-        for view in [oldNumber, newNumber, prefix, code, comment, edit] {
+        let buttons = [comment]
+            + (actions.canEdit ? [edit] : [])
+            + (actions.canStage ? [stage] : [])
+            + (actions.canUnstage ? [unstage] : [])
+            + (actions.canDiscard ? [discard] : [])
+        let actionStack = NSStackView(views: buttons)
+        actionStack.orientation = .horizontal
+        actionStack.spacing = 4
+        actionStack.alignment = .centerY
+        hoverControls = buttons
+
+        for view in [oldNumber, newNumber, prefix, code, actionStack] {
             view.translatesAutoresizingMaskIntoConstraints = false
             addSubview(view)
         }
@@ -2110,37 +2625,85 @@ private final class GitReviewUnifiedLineView: NSView {
             prefix.centerYAnchor.constraint(equalTo: centerYAnchor),
             prefix.widthAnchor.constraint(equalToConstant: 16),
             code.leadingAnchor.constraint(equalTo: prefix.trailingAnchor, constant: 4),
-            code.trailingAnchor.constraint(lessThanOrEqualTo: comment.leadingAnchor, constant: -8),
+            code.trailingAnchor.constraint(lessThanOrEqualTo: actionStack.leadingAnchor, constant: -8),
             code.centerYAnchor.constraint(equalTo: centerYAnchor),
-            comment.trailingAnchor.constraint(equalTo: edit.leadingAnchor, constant: -4),
-            comment.centerYAnchor.constraint(equalTo: centerYAnchor),
-            edit.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -8),
-            edit.centerYAnchor.constraint(equalTo: centerYAnchor),
+            actionStack.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -8),
+            actionStack.centerYAnchor.constraint(equalTo: centerYAnchor),
         ])
+        setHoverControlsVisible(false)
+    }
+
+    private func setHoverControlsVisible(_ visible: Bool) {
+        hoverControls.forEach { control in
+            control.alphaValue = visible ? 1 : 0
+            (control as? NSControl)?.isEnabled = visible
+        }
     }
 }
 
 @MainActor
 private final class GitReviewSplitLineView: NSView {
-    init(line: DiffLine, hasComment: Bool, onComment: @escaping () -> Void, onEdit: @escaping () -> Void) {
+    private var hoverControls: [NSView] = []
+    private var trackingArea: NSTrackingArea?
+
+    init(line: DiffLine, hasComment: Bool, actions: GitReviewLineActions) {
         super.init(frame: .zero)
-        setup(line: line, hasComment: hasComment, onComment: onComment, onEdit: onEdit)
+        setup(line: line, hasComment: hasComment, actions: actions)
     }
 
     required init?(coder: NSCoder) {
         fatalError("init(coder:) has not been implemented")
     }
 
-    private func setup(line: DiffLine, hasComment: Bool, onComment: @escaping () -> Void, onEdit: @escaping () -> Void) {
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let trackingArea {
+            removeTrackingArea(trackingArea)
+        }
+        let area = NSTrackingArea(
+            rect: bounds,
+            options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect],
+            owner: self,
+            userInfo: nil
+        )
+        addTrackingArea(area)
+        trackingArea = area
+    }
+
+    override func mouseEntered(with event: NSEvent) {
+        setHoverControlsVisible(true)
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        setHoverControlsVisible(false)
+    }
+
+    private func setup(line: DiffLine, hasComment: Bool, actions: GitReviewLineActions) {
         wantsLayer = true
         translatesAutoresizingMaskIntoConstraints = false
         let left = splitHalf(line: line, side: .old)
         let right = splitHalf(line: line, side: .new)
-        let comment = GitReviewInlineButton(symbolName: hasComment ? "text.bubble.fill" : "text.bubble", actionHandler: onComment)
-        let edit = GitReviewInlineButton(symbolName: "pencil", actionHandler: onEdit)
-        edit.isHidden = line.newLineNumber == nil || line.type == .removed
+        let comment = GitReviewInlineButton(
+            symbolName: hasComment ? "text.bubble.fill" : "text.bubble",
+            accessibilityLabel: "Comment",
+            actionHandler: actions.onComment
+        )
+        let edit = GitReviewInlineButton(symbolName: "pencil", accessibilityLabel: "Edit Line", actionHandler: actions.onEdit)
+        let stage = GitReviewInlineButton(symbolName: "plus", accessibilityLabel: "Stage Line", actionHandler: actions.onStage)
+        let unstage = GitReviewInlineButton(symbolName: "minus", accessibilityLabel: "Unstage Line", actionHandler: actions.onUnstage)
+        let discard = GitReviewInlineButton(symbolName: "trash", accessibilityLabel: "Discard Line", actionHandler: actions.onDiscard)
+        let buttons = [comment]
+            + (actions.canEdit ? [edit] : [])
+            + (actions.canStage ? [stage] : [])
+            + (actions.canUnstage ? [unstage] : [])
+            + (actions.canDiscard ? [discard] : [])
+        let actionStack = NSStackView(views: buttons)
+        actionStack.orientation = .horizontal
+        actionStack.spacing = 4
+        actionStack.alignment = .centerY
+        hoverControls = buttons
 
-        for view in [left, right, comment, edit] {
+        for view in [left, right, actionStack] {
             view.translatesAutoresizingMaskIntoConstraints = false
             addSubview(view)
         }
@@ -2155,12 +2718,11 @@ private final class GitReviewSplitLineView: NSView {
             right.topAnchor.constraint(equalTo: topAnchor),
             right.bottomAnchor.constraint(equalTo: bottomAnchor),
             right.widthAnchor.constraint(equalTo: left.widthAnchor),
-            comment.leadingAnchor.constraint(equalTo: right.trailingAnchor, constant: 8),
-            comment.centerYAnchor.constraint(equalTo: centerYAnchor),
-            edit.leadingAnchor.constraint(equalTo: comment.trailingAnchor, constant: 4),
-            edit.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -8),
-            edit.centerYAnchor.constraint(equalTo: centerYAnchor),
+            actionStack.leadingAnchor.constraint(equalTo: right.trailingAnchor, constant: 8),
+            actionStack.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -8),
+            actionStack.centerYAnchor.constraint(equalTo: centerYAnchor),
         ])
+        setHoverControlsVisible(false)
     }
 
     private enum Side {
@@ -2210,21 +2772,30 @@ private final class GitReviewSplitLineView: NSView {
         ])
         return container
     }
+
+    private func setHoverControlsVisible(_ visible: Bool) {
+        hoverControls.forEach { control in
+            control.alphaValue = visible ? 1 : 0
+            (control as? NSControl)?.isEnabled = visible
+        }
+    }
 }
 
 @MainActor
 private final class GitReviewInlineButton: NSButton {
     private let actionHandler: () -> Void
 
-    init(symbolName: String, actionHandler: @escaping () -> Void) {
+    init(symbolName: String, accessibilityLabel: String, actionHandler: @escaping () -> Void) {
         self.actionHandler = actionHandler
         super.init(frame: .zero)
-        image = NSImage(systemSymbolName: symbolName, accessibilityDescription: nil)
+        image = NSImage(systemSymbolName: symbolName, accessibilityDescription: accessibilityLabel)
         imagePosition = .imageOnly
         imageScaling = .scaleProportionallyDown
         bezelStyle = .inline
         isBordered = false
         contentTintColor = CormacDesign.Color.sidebarControlInactive
+        toolTip = accessibilityLabel
+        setAccessibilityLabel(accessibilityLabel)
         target = self
         action = #selector(pressed(_:))
         translatesAutoresizingMaskIntoConstraints = false
@@ -2240,6 +2811,19 @@ private final class GitReviewInlineButton: NSButton {
 
     @objc private func pressed(_ sender: Any?) {
         actionHandler()
+    }
+}
+
+private extension NSButton {
+    func applyGitReviewComposerButtonStyle(primary: Bool) {
+        bezelStyle = .rounded
+        isBordered = true
+        controlSize = .small
+        focusRingType = .none
+        font = .systemFont(ofSize: 12, weight: .medium)
+        contentTintColor = primary
+            ? CormacDesign.Color.composerPrimaryButtonForeground
+            : CormacDesign.Color.composerButtonForeground
     }
 }
 
