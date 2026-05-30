@@ -3135,6 +3135,9 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NST
         if overlayHost.isPresenting {
             return interceptOverlayKey(event)
         }
+        if let gitReviewScreen, gitReviewScreen.handleWindowKeyDown(event) {
+            return true
+        }
         return interceptVimKey(event)
     }
 
@@ -4302,7 +4305,10 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NST
         gitReviewWorkspaceID = workspaceID
         gitReviewRepositoryURL = repositoryURL
         screen.reload()
-        screen.window?.makeFirstResponder(screen)
+        screen.focusForKeyboardNavigation()
+        DispatchQueue.main.async { [weak screen] in
+            screen?.focusForKeyboardNavigation()
+        }
     }
 
     private func exitGitReviewScreen() {
