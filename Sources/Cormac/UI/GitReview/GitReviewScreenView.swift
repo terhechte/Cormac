@@ -957,26 +957,33 @@ final class GitReviewScreenView: NSView, NSTextFieldDelegate, NSSearchFieldDeleg
         case .unified:
             lineView = GitReviewUnifiedLineView(
                 line: line,
-                hasComment: comments[location(file: group.file, hunk: hunk, line: line)] != nil,
-                actions: actions
+                hasComment: comments[location(file: group.file, hunk: hunk, line: line)] != nil
             )
         case .split:
             lineView = GitReviewSplitLineView(
                 line: line,
-                hasComment: comments[location(file: group.file, hunk: hunk, line: line)] != nil,
-                actions: actions
+                hasComment: comments[location(file: group.file, hunk: hunk, line: line)] != nil
             )
         }
-        return selectableDiffRow(lineView, cursor: diffCursor(group: group, kind: .line(hunkIndex, lineIndex)))
+        return selectableDiffRow(
+            lineView,
+            cursor: diffCursor(group: group, kind: .line(hunkIndex, lineIndex)),
+            pinnedHoverActions: makeLineActionViews(actions: actions, hasComment: comments[location(file: group.file, hunk: hunk, line: line)] != nil)
+        )
     }
 
-    private func selectableDiffRow(_ content: NSView, cursor: GitReviewDiffCursor) -> NSView {
+    private func selectableDiffRow(
+        _ content: NSView,
+        cursor: GitReviewDiffCursor,
+        pinnedHoverActions: [NSView] = []
+    ) -> NSView {
         let row = GitReviewSelectableDiffRowView()
         row.translatesAutoresizingMaskIntoConstraints = false
         row.isSelected = selectedDiffCursor == cursor
         content.translatesAutoresizingMaskIntoConstraints = false
         row.addSubview(content)
         row.installSelectionOverlay()
+        row.configurePinnedHoverActions(pinnedHoverActions)
         NSLayoutConstraint.activate([
             content.leadingAnchor.constraint(equalTo: row.leadingAnchor),
             content.trailingAnchor.constraint(equalTo: row.trailingAnchor),
@@ -986,6 +993,24 @@ final class GitReviewScreenView: NSView, NSTextFieldDelegate, NSSearchFieldDeleg
         ])
         diffRowViews[cursor] = row
         return row
+    }
+
+    private func makeLineActionViews(actions: GitReviewLineActions, hasComment: Bool) -> [NSView] {
+        let comment = GitReviewInlineButton(
+            symbolName: hasComment ? "text.bubble.fill" : "text.bubble",
+            accessibilityLabel: "Comment",
+            actionHandler: actions.onComment
+        )
+        let edit = GitReviewInlineButton(symbolName: "pencil", accessibilityLabel: "Edit Line", actionHandler: actions.onEdit)
+        let stage = GitReviewInlineButton(symbolName: "plus", accessibilityLabel: "Stage Line", actionHandler: actions.onStage)
+        let unstage = GitReviewInlineButton(symbolName: "minus", accessibilityLabel: "Unstage Line", actionHandler: actions.onUnstage)
+        let discard = GitReviewInlineButton(symbolName: "trash", accessibilityLabel: "Discard Line", actionHandler: actions.onDiscard)
+
+        return [comment]
+            + (actions.canEdit ? [edit] : [])
+            + (actions.canStage ? [stage] : [])
+            + (actions.canUnstage ? [unstage] : [])
+            + (actions.canDiscard ? [discard] : [])
     }
 
     private func diffCursor(group: GitReviewDiffGroup, kind: GitReviewDiffCursor.Kind) -> GitReviewDiffCursor {
@@ -2276,6 +2301,11 @@ private enum GitReviewSelectedDiffTarget {
 @MainActor
 private final class GitReviewSelectableDiffRowView: NSView {
     private let selectionOverlay = GitReviewSelectionOverlayView()
+    private var pinnedActionStack: NSStackView?
+    private var pinnedActionLeadingConstraint: NSLayoutConstraint?
+    private var trackingArea: NSTrackingArea?
+    private weak var observedClipView: NSClipView?
+    private var scrollObserver: NSObjectProtocol?
 
     var isSelected = false {
         didSet { applySelectionStyle() }
@@ -2315,11 +2345,150 @@ private final class GitReviewSelectableDiffRowView: NSView {
         applySelectionStyle()
     }
 
+    func configurePinnedHoverActions(_ actions: [NSView]) {
+        pinnedActionStack?.removeFromSuperview()
+        pinnedActionStack = nil
+        pinnedActionLeadingConstraint = nil
+        removeScrollObserver()
+
+        guard !actions.isEmpty else { return }
+
+        let actionStack = NSStackView(views: actions)
+        actionStack.orientation = .horizontal
+        actionStack.spacing = 4
+        actionStack.alignment = .centerY
+        actionStack.edgeInsets = NSEdgeInsets(top: 2, left: 5, bottom: 2, right: 5)
+        actionStack.wantsLayer = true
+        actionStack.layer?.cornerRadius = 6
+        actionStack.layer?.backgroundColor = CormacDesign.Color.floatingChromeBackground.withAlphaComponent(0.94).cgColor
+        actionStack.layer?.borderWidth = 1
+        actionStack.layer?.borderColor = CormacDesign.Color.elevatedBorder.withAlphaComponent(0.78).cgColor
+        actionStack.setContentHuggingPriority(.required, for: .horizontal)
+        actionStack.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(actionStack, positioned: .above, relativeTo: selectionOverlay)
+
+        let leading = actionStack.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 8)
+        NSLayoutConstraint.activate([
+            leading,
+            actionStack.centerYAnchor.constraint(equalTo: centerYAnchor),
+            actionStack.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -8),
+        ])
+
+        pinnedActionStack = actionStack
+        pinnedActionLeadingConstraint = leading
+        updatePinnedActionsPosition()
+        setPinnedActionsVisible(false)
+    }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let trackingArea {
+            removeTrackingArea(trackingArea)
+        }
+        guard pinnedActionStack != nil else { return }
+        let area = NSTrackingArea(
+            rect: bounds,
+            options: [.mouseEnteredAndExited, .mouseMoved, .activeInKeyWindow, .inVisibleRect],
+            owner: self,
+            userInfo: nil
+        )
+        addTrackingArea(area)
+        trackingArea = area
+    }
+
+    override func mouseEntered(with event: NSEvent) {
+        updatePinnedActionsPosition()
+        setPinnedActionsVisible(true)
+    }
+
+    override func mouseMoved(with event: NSEvent) {
+        updatePinnedActionsPosition()
+        setPinnedActionsVisible(true)
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        setPinnedActionsVisible(false)
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if window == nil {
+            removeScrollObserver()
+        } else {
+            installScrollObserverIfNeeded()
+            updatePinnedActionsPosition()
+            setPinnedActionsVisible(false)
+        }
+    }
+
+    override func viewDidMoveToSuperview() {
+        super.viewDidMoveToSuperview()
+        installScrollObserverIfNeeded()
+        updatePinnedActionsPosition()
+    }
+
+    override func layout() {
+        super.layout()
+        updatePinnedActionsPosition()
+    }
+
     private func applySelectionStyle() {
         wantsLayer = true
         layer?.backgroundColor = NSColor.clear.cgColor
         layer?.borderWidth = 0
         selectionOverlay.isHidden = !isSelected
+    }
+
+    private func installScrollObserverIfNeeded() {
+        guard pinnedActionStack != nil,
+              let clipView = enclosingScrollView?.contentView,
+              observedClipView !== clipView else { return }
+        removeScrollObserver()
+        observedClipView = clipView
+        clipView.postsBoundsChangedNotifications = true
+        scrollObserver = NotificationCenter.default.addObserver(
+            forName: NSView.boundsDidChangeNotification,
+            object: clipView,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor in
+                self?.updatePinnedActionsPosition()
+            }
+        }
+    }
+
+    private func removeScrollObserver() {
+        if let scrollObserver {
+            NotificationCenter.default.removeObserver(scrollObserver)
+        }
+        scrollObserver = nil
+        observedClipView = nil
+    }
+
+    private func updatePinnedActionsPosition() {
+        guard let actionStack = pinnedActionStack,
+              let leading = pinnedActionLeadingConstraint,
+              let scrollView = enclosingScrollView,
+              let documentView = scrollView.documentView else { return }
+
+        actionStack.layoutSubtreeIfNeeded()
+        let visibleInDocument = scrollView.contentView.documentVisibleRect
+        let visibleInRow = convert(visibleInDocument, from: documentView)
+        let actionWidth = max(actionStack.fittingSize.width, 1)
+        let inset: CGFloat = 8
+        let minLeading = bounds.minX + inset
+        let maxLeading = max(minLeading, bounds.maxX - actionWidth - inset)
+        let desiredLeading = visibleInRow.maxX - actionWidth - inset
+        leading.constant = min(max(desiredLeading, minLeading), maxLeading)
+    }
+
+    private func setPinnedActionsVisible(_ visible: Bool) {
+        guard let actionStack = pinnedActionStack else { return }
+        actionStack.isHidden = !visible
+        actionStack.alphaValue = visible ? 1 : 0
+        actionStack.arrangedSubviews.forEach { view in
+            (view as? NSControl)?.isEnabled = visible
+        }
     }
 }
 
@@ -2350,7 +2519,7 @@ private final class GitReviewHoverSurfaceView: NSView {
         }
         let area = NSTrackingArea(
             rect: bounds,
-            options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect],
+            options: [.mouseEnteredAndExited, .mouseMoved, .activeInKeyWindow, .inVisibleRect],
             owner: self,
             userInfo: nil
         )
@@ -2363,6 +2532,15 @@ private final class GitReviewHoverSurfaceView: NSView {
     }
 
     override func mouseExited(with event: NSEvent) {
+        setHoverViewsVisible(false)
+    }
+
+    override func mouseMoved(with event: NSEvent) {
+        setHoverViewsVisible(true)
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
         setHoverViewsVisible(false)
     }
 
@@ -2997,42 +3175,19 @@ private final class GitReviewReferenceRowView: NSView {
 
 @MainActor
 private final class GitReviewUnifiedLineView: NSView {
-    private var hoverControls: [NSView] = []
-    private var trackingArea: NSTrackingArea?
+    private let hasComment: Bool
 
-    init(line: DiffLine, hasComment: Bool, actions: GitReviewLineActions) {
+    init(line: DiffLine, hasComment: Bool) {
+        self.hasComment = hasComment
         super.init(frame: .zero)
-        setup(line: line, hasComment: hasComment, actions: actions)
+        setup(line: line)
     }
 
     required init?(coder: NSCoder) {
         fatalError("init(coder:) has not been implemented")
     }
 
-    override func updateTrackingAreas() {
-        super.updateTrackingAreas()
-        if let trackingArea {
-            removeTrackingArea(trackingArea)
-        }
-        let area = NSTrackingArea(
-            rect: bounds,
-            options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect],
-            owner: self,
-            userInfo: nil
-        )
-        addTrackingArea(area)
-        trackingArea = area
-    }
-
-    override func mouseEntered(with event: NSEvent) {
-        setHoverControlsVisible(true)
-    }
-
-    override func mouseExited(with event: NSEvent) {
-        setHoverControlsVisible(false)
-    }
-
-    private func setup(line: DiffLine, hasComment: Bool, actions: GitReviewLineActions) {
+    private func setup(line: DiffLine) {
         wantsLayer = true
         translatesAutoresizingMaskIntoConstraints = false
         layer?.backgroundColor = CormacDiffStyling.backgroundColor(for: lineKind(line.type)).cgColor
@@ -3042,32 +3197,13 @@ private final class GitReviewUnifiedLineView: NSView {
         let prefix = NSTextField.cormacLabel(line.prefix, style: .monospaceBody, color: CormacDiffStyling.textColor(for: lineKind(line.type)))
         let code = NSTextField.cormacLabel(line.content, style: .monospaceBody, color: CormacDiffStyling.textColor(for: lineKind(line.type)))
         code.lineBreakMode = .byClipping
-        let comment = GitReviewInlineButton(
-            symbolName: hasComment ? "text.bubble.fill" : "text.bubble",
-            accessibilityLabel: "Comment",
-            actionHandler: actions.onComment
-        )
-        let edit = GitReviewInlineButton(symbolName: "pencil", accessibilityLabel: "Edit Line", actionHandler: actions.onEdit)
-        let stage = GitReviewInlineButton(symbolName: "plus", accessibilityLabel: "Stage Line", actionHandler: actions.onStage)
-        let unstage = GitReviewInlineButton(symbolName: "minus", accessibilityLabel: "Unstage Line", actionHandler: actions.onUnstage)
-        let discard = GitReviewInlineButton(symbolName: "trash", accessibilityLabel: "Discard Line", actionHandler: actions.onDiscard)
-        edit.isEnabled = actions.canEdit
-        stage.isEnabled = actions.canStage
-        unstage.isEnabled = actions.canUnstage
-        discard.isEnabled = actions.canDiscard
 
-        let buttons = [comment]
-            + (actions.canEdit ? [edit] : [])
-            + (actions.canStage ? [stage] : [])
-            + (actions.canUnstage ? [unstage] : [])
-            + (actions.canDiscard ? [discard] : [])
-        let actionStack = NSStackView(views: buttons)
-        actionStack.orientation = .horizontal
-        actionStack.spacing = 4
-        actionStack.alignment = .centerY
-        hoverControls = buttons
+        let commentIndicator = NSView()
+        commentIndicator.wantsLayer = true
+        commentIndicator.layer?.backgroundColor = CormacDesign.Color.diffCommentIndicator.cgColor
+        commentIndicator.isHidden = !hasComment
 
-        for view in [oldNumber, newNumber, prefix, code, actionStack] {
+        for view in [oldNumber, newNumber, prefix, code, commentIndicator] {
             view.translatesAutoresizingMaskIntoConstraints = false
             addSubview(view)
         }
@@ -3088,19 +3224,13 @@ private final class GitReviewUnifiedLineView: NSView {
             prefix.centerYAnchor.constraint(equalTo: centerYAnchor),
             prefix.widthAnchor.constraint(equalToConstant: 16),
             code.leadingAnchor.constraint(equalTo: prefix.trailingAnchor, constant: 4),
-            code.trailingAnchor.constraint(lessThanOrEqualTo: actionStack.leadingAnchor, constant: -8),
+            code.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -8),
             code.centerYAnchor.constraint(equalTo: centerYAnchor),
-            actionStack.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -8),
-            actionStack.centerYAnchor.constraint(equalTo: centerYAnchor),
+            commentIndicator.trailingAnchor.constraint(equalTo: trailingAnchor),
+            commentIndicator.topAnchor.constraint(equalTo: topAnchor),
+            commentIndicator.bottomAnchor.constraint(equalTo: bottomAnchor),
+            commentIndicator.widthAnchor.constraint(equalToConstant: 3),
         ])
-        setHoverControlsVisible(false)
-    }
-
-    private func setHoverControlsVisible(_ visible: Bool) {
-        hoverControls.forEach { control in
-            control.alphaValue = visible ? 1 : 0
-            (control as? NSControl)?.isEnabled = visible
-        }
     }
 }
 
@@ -3112,14 +3242,12 @@ private final class GitReviewSplitLineView: NSView {
     private let hasComment: Bool
     private let lineFont = CormacLabelStyle.monospaceBody.font
     private let numberFont = CormacLabelStyle.monospaceDigitSmall.font
-    private var hoverControls: [NSView] = []
-    private var trackingArea: NSTrackingArea?
 
-    init(line: DiffLine, hasComment: Bool, actions: GitReviewLineActions) {
+    init(line: DiffLine, hasComment: Bool) {
         self.line = line
         self.hasComment = hasComment
         super.init(frame: .zero)
-        setup(actions: actions)
+        setup()
     }
 
     required init?(coder: NSCoder) {
@@ -3132,35 +3260,12 @@ private final class GitReviewSplitLineView: NSView {
         NSSize(width: Self.minimumWidth, height: CormacDesign.Size.diffLineHeight)
     }
 
-    override func updateTrackingAreas() {
-        super.updateTrackingAreas()
-        if let trackingArea {
-            removeTrackingArea(trackingArea)
-        }
-        let area = NSTrackingArea(
-            rect: bounds,
-            options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect],
-            owner: self,
-            userInfo: nil
-        )
-        addTrackingArea(area)
-        trackingArea = area
-    }
-
-    override func mouseEntered(with event: NSEvent) {
-        setHoverControlsVisible(true)
-    }
-
-    override func mouseExited(with event: NSEvent) {
-        setHoverControlsVisible(false)
-    }
-
     override func draw(_ dirtyRect: NSRect) {
         let rowBounds = bounds
         CormacDiffStyling.backgroundColor(for: .context).setFill()
         rowBounds.fill()
 
-        let contentWidth = max(0, rowBounds.width - Metrics.actionReserveWidth)
+        let contentWidth = max(0, rowBounds.width)
         let halfWidth = floor(contentWidth / 2)
         let leftRect = NSRect(x: 0, y: 0, width: halfWidth, height: rowBounds.height)
         let rightRect = NSRect(x: halfWidth, y: 0, width: halfWidth, height: rowBounds.height)
@@ -3173,43 +3278,17 @@ private final class GitReviewSplitLineView: NSView {
 
         if hasComment {
             CormacDesign.Color.diffCommentIndicator.setFill()
-            NSRect(x: rowBounds.maxX - Metrics.actionReserveWidth, y: 0, width: 3, height: rowBounds.height).fill()
+            NSRect(x: rowBounds.maxX - 3, y: 0, width: 3, height: rowBounds.height).fill()
         }
     }
 
-    private func setup(actions: GitReviewLineActions) {
+    private func setup() {
         wantsLayer = true
         translatesAutoresizingMaskIntoConstraints = false
-        let comment = GitReviewInlineButton(
-            symbolName: hasComment ? "text.bubble.fill" : "text.bubble",
-            accessibilityLabel: "Comment",
-            actionHandler: actions.onComment
-        )
-        let edit = GitReviewInlineButton(symbolName: "pencil", accessibilityLabel: "Edit Line", actionHandler: actions.onEdit)
-        let stage = GitReviewInlineButton(symbolName: "plus", accessibilityLabel: "Stage Line", actionHandler: actions.onStage)
-        let unstage = GitReviewInlineButton(symbolName: "minus", accessibilityLabel: "Unstage Line", actionHandler: actions.onUnstage)
-        let discard = GitReviewInlineButton(symbolName: "trash", accessibilityLabel: "Discard Line", actionHandler: actions.onDiscard)
-        let buttons = [comment]
-            + (actions.canEdit ? [edit] : [])
-            + (actions.canStage ? [stage] : [])
-            + (actions.canUnstage ? [unstage] : [])
-            + (actions.canDiscard ? [discard] : [])
-        let actionStack = NSStackView(views: buttons)
-        actionStack.orientation = .horizontal
-        actionStack.spacing = 4
-        actionStack.alignment = .centerY
-        hoverControls = buttons
-
-        actionStack.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(actionStack)
-
         NSLayoutConstraint.activate([
             heightAnchor.constraint(equalToConstant: CormacDesign.Size.diffLineHeight),
             widthAnchor.constraint(greaterThanOrEqualToConstant: Self.minimumWidth),
-            actionStack.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -8),
-            actionStack.centerYAnchor.constraint(equalTo: centerYAnchor),
         ])
-        setHoverControlsVisible(false)
     }
 
     private enum Side {
@@ -3300,15 +3379,7 @@ private final class GitReviewSplitLineView: NSView {
         )
     }
 
-    private func setHoverControlsVisible(_ visible: Bool) {
-        hoverControls.forEach { control in
-            control.alphaValue = visible ? 1 : 0
-            (control as? NSControl)?.isEnabled = visible
-        }
-    }
-
     private enum Metrics {
-        static let actionReserveWidth: CGFloat = 112
         static let gutterWidth: CGFloat = 52
         static let numberWidth: CGFloat = 38
         static let prefixX: CGFloat = 60
