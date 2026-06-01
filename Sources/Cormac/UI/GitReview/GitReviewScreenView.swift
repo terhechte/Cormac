@@ -804,15 +804,15 @@ final class GitReviewScreenView: NSView, NSTextFieldDelegate, NSSearchFieldDeleg
         CormacDiffStyling.applyFileContainerStyle(outer)
 
         let header = makeFileHeader(group)
-        outer.addArrangedSubview(selectableDiffRow(header, cursor: diffCursor(group: group, kind: .fileHeader)))
+        addFullWidthArrangedSubview(selectableDiffRow(header, cursor: diffCursor(group: group, kind: .fileHeader)), to: outer)
 
         if group.file.isBinary {
-            outer.addArrangedSubview(messageLabel("Binary file not shown."))
+            addFullWidthArrangedSubview(messageLabel("Binary file not shown."), to: outer)
         } else if group.file.hunks.isEmpty {
-            outer.addArrangedSubview(messageLabel("No text hunks to show."))
+            addFullWidthArrangedSubview(messageLabel("No text hunks to show."), to: outer)
         } else {
             for (hunkIndex, hunk) in group.file.hunks.enumerated() {
-                outer.addArrangedSubview(makeHunkView(group: group, hunk: hunk, hunkIndex: hunkIndex))
+                addFullWidthArrangedSubview(makeHunkView(group: group, hunk: hunk, hunkIndex: hunkIndex), to: outer)
             }
         }
 
@@ -872,6 +872,7 @@ final class GitReviewScreenView: NSView, NSTextFieldDelegate, NSSearchFieldDeleg
         outer.orientation = .vertical
         outer.alignment = .leading
         outer.spacing = 0
+        outer.translatesAutoresizingMaskIntoConstraints = false
 
         let header = GitReviewHoverSurfaceView()
         header.translatesAutoresizingMaskIntoConstraints = false
@@ -904,7 +905,7 @@ final class GitReviewScreenView: NSView, NSTextFieldDelegate, NSSearchFieldDeleg
         header.addSubview(stack)
         header.hoverViews = [comment]
         title.setContentHuggingPriority(.defaultLow, for: .horizontal)
-        outer.addArrangedSubview(selectableDiffRow(header, cursor: diffCursor(group: group, kind: .hunk(hunkIndex))))
+        addFullWidthArrangedSubview(selectableDiffRow(header, cursor: diffCursor(group: group, kind: .hunk(hunkIndex))), to: outer)
 
         NSLayoutConstraint.activate([
             header.heightAnchor.constraint(equalToConstant: CormacDesign.Size.diffHunkHeaderHeight),
@@ -915,21 +916,27 @@ final class GitReviewScreenView: NSView, NSTextFieldDelegate, NSSearchFieldDeleg
         ])
 
         if let comment = comments[location(file: group.file, hunk: hunk, line: nil)] {
-            outer.addArrangedSubview(makeCommentBubble(comment))
+            addFullWidthArrangedSubview(makeCommentBubble(comment), to: outer)
         }
 
         for (lineIndex, line) in hunk.lines.enumerated() {
-            outer.addArrangedSubview(makeLineView(group: group, hunk: hunk, hunkIndex: hunkIndex, line: line, lineIndex: lineIndex))
+            addFullWidthArrangedSubview(makeLineView(group: group, hunk: hunk, hunkIndex: hunkIndex, line: line, lineIndex: lineIndex), to: outer)
             if let comment = comments[location(file: group.file, hunk: hunk, line: line)] {
-                outer.addArrangedSubview(makeCommentBubble(comment))
+                addFullWidthArrangedSubview(makeCommentBubble(comment), to: outer)
             }
         }
 
         let contextAfter = actionButton("More Context", action: #selector(moreContextPressed(_:)), payload: nil)
         let contextRow = paddedRow(contextAfter)
-        outer.addArrangedSubview(contextRow)
+        addFullWidthArrangedSubview(contextRow, to: outer)
 
         return outer
+    }
+
+    private func addFullWidthArrangedSubview(_ view: NSView, to stack: NSStackView) {
+        view.translatesAutoresizingMaskIntoConstraints = false
+        stack.addArrangedSubview(view)
+        view.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
     }
 
     private func makeLineView(
