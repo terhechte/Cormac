@@ -49,11 +49,9 @@ final class GitReviewScreenView: NSView, NSTextFieldDelegate, NSSearchFieldDeleg
 
     private let windowBar = NSView()
     private let titleLabel = NSTextField.cormacLabel("Git Review", style: .titleSmall)
-    private let repositoryLabel = NSTextField.cormacLabel("", style: .caption, color: .secondaryLabelColor)
     private let commitButton = NSButton.cormacButton(title: "Commit", target: nil, action: nil, style: .toolbarCompact)
     private let pushButton = NSButton.cormacButton(title: "Push", target: nil, action: nil, style: .toolbarCompact)
     private let copyCommentsButton = NSButton.cormacButton(title: "Copy Comments", target: nil, action: nil, style: .toolbarCompact)
-    private let autoRefreshLabel = NSTextField.cormacLabel("Watching", style: .caption, color: .secondaryLabelColor)
     private let closeButton = NSButton.cormacIconButton(
         symbolName: "xmark",
         accessibilityLabel: "Close Git Review",
@@ -83,6 +81,9 @@ final class GitReviewScreenView: NSView, NSTextFieldDelegate, NSSearchFieldDeleg
     private let diffSummaryLabel = NSTextField.cormacLabel("", style: .caption, color: .secondaryLabelColor)
     private let diffScrollView = NSScrollView()
     private let diffStackView = NSStackView()
+    private let diffVimStatusBar = NSView()
+    private let diffVimStatusLabel = NSTextField.cormacLabel("", style: .monospaceCaption, color: .secondaryLabelColor)
+    private var diffVimStatusBarHeightConstraint: NSLayoutConstraint?
     private let editorContainer = NSView()
     private let editorToolbar = NSView()
     private let editorTitleLabel = NSTextField.cormacLabel("", style: .captionMedium)
@@ -104,6 +105,7 @@ final class GitReviewScreenView: NSView, NSTextFieldDelegate, NSSearchFieldDeleg
 
     private var loadTask: Task<Void, Never>?
     private var referenceTask: Task<Void, Never>?
+    private var preferencesObserver: GitReviewNotificationObserver?
     private var changePollTimer: Timer?
     private var isPollingChanges = false
     private var lastChangeFingerprint: String?
@@ -119,13 +121,17 @@ final class GitReviewScreenView: NSView, NSTextFieldDelegate, NSSearchFieldDeleg
     private var searchMatches: [GitReviewSearchMatch] = []
     private var selectedDiffCursor: GitReviewDiffCursor?
     private var diffRowViews: [GitReviewDiffCursor: GitReviewSelectableDiffRowView] = [:]
-    private var diffNavigationMode: GitReviewDiffNavigationMode = .hunk
+    private var diffNavigationMode: GitReviewDiffNavigationMode = .hunk {
+        didSet { updateDiffVimStatusBar() }
+    }
     private var contextLines: UInt64 = 3
     private var activeFilters = Set<ReviewFilter>()
     private var isTreeMode = false
     private var sidebarMode: SidebarMode = .files
     private var diffPresentationMode: DiffPresentationMode = .unified
-    private var focusedRegion: GitReviewFocusRegion = .sidebar
+    private var focusedRegion: GitReviewFocusRegion = .sidebar {
+        didSet { updateDiffVimStatusBar() }
+    }
     private var branchName = ""
     private var headRevision = ""
     private var embeddedEditor: EditorContent?
@@ -143,10 +149,16 @@ final class GitReviewScreenView: NSView, NSTextFieldDelegate, NSSearchFieldDeleg
         super.init(frame: .zero)
         setupViews()
         applyTheme()
+        installPreferenceObserver()
+        updateDiffVimStatusBar()
     }
 
     required init?(coder: NSCoder) {
         fatalError("init(coder:) has not been implemented")
+    }
+
+    deinit {
+        preferencesObserver?.remove()
     }
 
     override var acceptsFirstResponder: Bool { true }
@@ -198,6 +210,8 @@ final class GitReviewScreenView: NSView, NSTextFieldDelegate, NSSearchFieldDeleg
         windowBar.layer?.backgroundColor = CormacDesign.Color.stripBackground.cgColor
         mainContainer.layer?.backgroundColor = CormacDesign.Color.appBackground.cgColor
         diffToolbar.layer?.backgroundColor = CormacDesign.Color.stripBackground.cgColor
+        diffVimStatusBar.layer?.backgroundColor = CormacDesign.Color.stripBackground.cgColor
+        diffVimStatusBar.layer?.borderColor = CormacDesign.Color.elevatedBorder.withAlphaComponent(0.45).cgColor
         editorToolbar.layer?.backgroundColor = CormacDesign.Color.stripBackground.cgColor
         styleTopBarButton(commitButton, isPrimary: true)
         styleTopBarButton(pushButton, isPrimary: false)
@@ -205,6 +219,43 @@ final class GitReviewScreenView: NSView, NSTextFieldDelegate, NSSearchFieldDeleg
         updateFilterButtonStates()
         sidebarStackView.arrangedSubviews.forEach { $0.needsDisplay = true }
         rightStackView.arrangedSubviews.forEach { $0.needsDisplay = true }
+        updateDiffVimStatusBar()
+    }
+
+    private func installPreferenceObserver() {
+        let token = NotificationCenter.default.addObserver(
+            forName: AppPreferences.didChange,
+            object: nil,
+            queue: .main
+        ) { [weak self] notification in
+            guard let key = notification.userInfo?[AppPreferences.changedKeyInfoKey] as? String,
+                  key == AppPreferences.Key.vimBindingsEnabled.rawValue else {
+                return
+            }
+            Task { @MainActor [weak self] in
+                self?.updateDiffVimStatusBar()
+            }
+        }
+        preferencesObserver = GitReviewNotificationObserver(token)
+    }
+
+    private func updateDiffVimStatusBar() {
+        let visible = AppPreferences.shared.vimBindingsEnabled && embeddedEditor == nil
+        diffVimStatusBar.isHidden = !visible
+        diffVimStatusBarHeightConstraint?.constant = visible ? 24 : 0
+        guard visible else { return }
+
+        switch focusedRegion {
+        case .sidebar:
+            diffVimStatusLabel.stringValue = "Sidebar  Enter/l diff  j/k files  Space stage file  / search"
+        case .diff:
+            switch diffNavigationMode {
+            case .hunk:
+                diffVimStatusLabel.stringValue = "Hunk mode  Ctrl+D/U jump hunks  j/k hunks  Space stage hunk  a line mode  Esc sidebar"
+            case .line:
+                diffVimStatusLabel.stringValue = "Line mode  Ctrl+D/U jump hunks  j/k lines  Space stage line  Esc hunk mode"
+            }
+        }
     }
 
     func reload() {
@@ -251,7 +302,7 @@ final class GitReviewScreenView: NSView, NSTextFieldDelegate, NSSearchFieldDeleg
             windowBar.leadingAnchor.constraint(equalTo: leadingAnchor),
             windowBar.trailingAnchor.constraint(equalTo: trailingAnchor),
             windowBar.topAnchor.constraint(equalTo: topAnchor),
-            windowBar.heightAnchor.constraint(equalToConstant: 48),
+            windowBar.heightAnchor.constraint(equalToConstant: 40),
 
             leftSidebar.leadingAnchor.constraint(equalTo: leadingAnchor),
             leftSidebar.topAnchor.constraint(equalTo: windowBar.bottomAnchor),
@@ -274,9 +325,6 @@ final class GitReviewScreenView: NSView, NSTextFieldDelegate, NSSearchFieldDeleg
         windowBar.translatesAutoresizingMaskIntoConstraints = false
         windowBar.wantsLayer = true
 
-        repositoryLabel.stringValue = repositoryURL.path
-        repositoryLabel.lineBreakMode = .byTruncatingMiddle
-
         for button in [commitButton, pushButton, copyCommentsButton, closeButton] {
             button.target = self
         }
@@ -289,25 +337,20 @@ final class GitReviewScreenView: NSView, NSTextFieldDelegate, NSSearchFieldDeleg
         styleTopBarButton(pushButton, isPrimary: false)
         styleTopBarButton(copyCommentsButton, isPrimary: false)
 
-        let titleStack = NSStackView(views: [titleLabel, repositoryLabel])
-        titleStack.orientation = .vertical
-        titleStack.spacing = 2
-        titleStack.alignment = .leading
-
-        let actionStack = NSStackView(views: [commitButton, pushButton, copyCommentsButton, autoRefreshLabel, closeButton])
+        let actionStack = NSStackView(views: [commitButton, pushButton, copyCommentsButton, closeButton])
         actionStack.orientation = .horizontal
         actionStack.spacing = 8
         actionStack.alignment = .centerY
 
-        titleStack.translatesAutoresizingMaskIntoConstraints = false
+        titleLabel.translatesAutoresizingMaskIntoConstraints = false
         actionStack.translatesAutoresizingMaskIntoConstraints = false
-        windowBar.addSubview(titleStack)
+        windowBar.addSubview(titleLabel)
         windowBar.addSubview(actionStack)
 
         NSLayoutConstraint.activate([
-            titleStack.leadingAnchor.constraint(equalTo: windowBar.leadingAnchor, constant: 14),
-            titleStack.centerYAnchor.constraint(equalTo: windowBar.centerYAnchor),
-            titleStack.trailingAnchor.constraint(lessThanOrEqualTo: actionStack.leadingAnchor, constant: -20),
+            titleLabel.leadingAnchor.constraint(equalTo: windowBar.leadingAnchor, constant: 14),
+            titleLabel.centerYAnchor.constraint(equalTo: windowBar.centerYAnchor),
+            titleLabel.trailingAnchor.constraint(lessThanOrEqualTo: actionStack.leadingAnchor, constant: -20),
 
             actionStack.trailingAnchor.constraint(equalTo: windowBar.trailingAnchor, constant: -12),
             actionStack.centerYAnchor.constraint(equalTo: windowBar.centerYAnchor),
@@ -355,11 +398,13 @@ final class GitReviewScreenView: NSView, NSTextFieldDelegate, NSSearchFieldDeleg
         statusFilters.orientation = .horizontal
         statusFilters.spacing = 6
         statusFilters.alignment = .centerY
+        statusFilters.setContentHuggingPriority(.required, for: .horizontal)
+        treeModeControl.setContentHuggingPriority(.required, for: .horizontal)
 
         let filterStack = NSStackView(views: [treeModeControl, statusFilters, typeFilterField, fileSearchField])
         filterStack.orientation = .vertical
         filterStack.spacing = 8
-        filterStack.alignment = .width
+        filterStack.alignment = .leading
 
         sidebarStackView.orientation = .vertical
         sidebarStackView.alignment = .width
@@ -393,7 +438,11 @@ final class GitReviewScreenView: NSView, NSTextFieldDelegate, NSSearchFieldDeleg
             filterStack.trailingAnchor.constraint(equalTo: leftSidebar.trailingAnchor, constant: -10),
             filterStack.topAnchor.constraint(equalTo: sidebarModeControl.bottomAnchor, constant: 10),
 
+            statusFilters.trailingAnchor.constraint(lessThanOrEqualTo: filterStack.trailingAnchor),
+            treeModeControl.trailingAnchor.constraint(lessThanOrEqualTo: filterStack.trailingAnchor),
+            typeFilterField.widthAnchor.constraint(equalTo: filterStack.widthAnchor),
             typeFilterField.heightAnchor.constraint(equalToConstant: CormacDesign.Size.sidebarSearchHeight),
+            fileSearchField.widthAnchor.constraint(equalTo: filterStack.widthAnchor),
             fileSearchField.heightAnchor.constraint(equalToConstant: CormacDesign.Size.sidebarSearchHeight),
 
             sidebarScrollView.leadingAnchor.constraint(equalTo: leftSidebar.leadingAnchor),
@@ -442,6 +491,16 @@ final class GitReviewScreenView: NSView, NSTextFieldDelegate, NSSearchFieldDeleg
         diffScrollView.hasHorizontalScroller = true
         diffScrollView.drawsBackground = false
         mainContainer.addSubview(diffScrollView)
+
+        diffVimStatusBar.translatesAutoresizingMaskIntoConstraints = false
+        diffVimStatusBar.wantsLayer = true
+        diffVimStatusBar.layer?.borderWidth = 1
+        diffVimStatusBar.layer?.borderColor = CormacDesign.Color.elevatedBorder.withAlphaComponent(0.45).cgColor
+        diffVimStatusBar.addSubview(diffVimStatusLabel)
+        diffVimStatusLabel.translatesAutoresizingMaskIntoConstraints = false
+        diffVimStatusLabel.lineBreakMode = .byTruncatingTail
+        mainContainer.addSubview(diffVimStatusBar)
+
         setupEditorArea()
 
         diffStackView.orientation = .vertical
@@ -454,6 +513,9 @@ final class GitReviewScreenView: NSView, NSTextFieldDelegate, NSSearchFieldDeleg
         document.translatesAutoresizingMaskIntoConstraints = false
         document.addSubview(diffStackView)
         diffScrollView.documentView = document
+
+        let vimStatusHeight = diffVimStatusBar.heightAnchor.constraint(equalToConstant: 0)
+        diffVimStatusBarHeightConstraint = vimStatusHeight
 
         NSLayoutConstraint.activate([
             diffToolbar.leadingAnchor.constraint(equalTo: mainContainer.leadingAnchor),
@@ -470,7 +532,16 @@ final class GitReviewScreenView: NSView, NSTextFieldDelegate, NSSearchFieldDeleg
             diffScrollView.leadingAnchor.constraint(equalTo: mainContainer.leadingAnchor),
             diffScrollView.trailingAnchor.constraint(equalTo: mainContainer.trailingAnchor),
             diffScrollView.topAnchor.constraint(equalTo: diffToolbar.bottomAnchor),
-            diffScrollView.bottomAnchor.constraint(equalTo: mainContainer.bottomAnchor),
+            diffScrollView.bottomAnchor.constraint(equalTo: diffVimStatusBar.topAnchor),
+
+            diffVimStatusBar.leadingAnchor.constraint(equalTo: mainContainer.leadingAnchor),
+            diffVimStatusBar.trailingAnchor.constraint(equalTo: mainContainer.trailingAnchor),
+            diffVimStatusBar.bottomAnchor.constraint(equalTo: mainContainer.bottomAnchor),
+            vimStatusHeight,
+
+            diffVimStatusLabel.leadingAnchor.constraint(equalTo: diffVimStatusBar.leadingAnchor, constant: 12),
+            diffVimStatusLabel.trailingAnchor.constraint(lessThanOrEqualTo: diffVimStatusBar.trailingAnchor, constant: -12),
+            diffVimStatusLabel.centerYAnchor.constraint(equalTo: diffVimStatusBar.centerYAnchor),
 
             diffStackView.leadingAnchor.constraint(equalTo: document.leadingAnchor),
             diffStackView.trailingAnchor.constraint(equalTo: document.trailingAnchor),
@@ -581,9 +652,7 @@ final class GitReviewScreenView: NSView, NSTextFieldDelegate, NSSearchFieldDeleg
         branchName = state.branchName
         headRevision = state.headRevision
         lastChangeFingerprint = state.changeFingerprint
-        autoRefreshLabel.stringValue = "Watching"
         titleLabel.stringValue = state.branchName.isEmpty ? "Git Review" : "Git Review: \(state.branchName)"
-        repositoryLabel.stringValue = "\(repositoryURL.path)  •  \(state.fileStatuses.count) changed"
 
         allFiles = GitReviewFile.merge(
             statuses: state.fileStatuses,
@@ -1598,7 +1667,6 @@ final class GitReviewScreenView: NSView, NSTextFieldDelegate, NSSearchFieldDeleg
         }
 
         isPollingChanges = true
-        autoRefreshLabel.stringValue = "Watching"
         let repository = repository
         Task { [weak self] in
             let fingerprint = try? await repository.changeSnapshot().gitReviewFingerprint
@@ -1606,11 +1674,9 @@ final class GitReviewScreenView: NSView, NSTextFieldDelegate, NSSearchFieldDeleg
                 guard let self else { return }
                 self.isPollingChanges = false
                 guard let fingerprint else {
-                    self.autoRefreshLabel.stringValue = "Watch paused"
                     return
                 }
                 if let previous = self.lastChangeFingerprint, previous != fingerprint {
-                    self.autoRefreshLabel.stringValue = "Refreshing"
                     self.reload()
                 } else if self.lastChangeFingerprint == nil {
                     self.lastChangeFingerprint = fingerprint
@@ -1673,6 +1739,8 @@ final class GitReviewScreenView: NSView, NSTextFieldDelegate, NSSearchFieldDeleg
 
             diffToolbar.isHidden = true
             diffScrollView.isHidden = true
+            diffVimStatusBar.isHidden = true
+            diffVimStatusBarHeightConstraint?.constant = 0
             editorContainer.isHidden = false
             editorContainer.alphaValue = 1
 
@@ -1691,6 +1759,7 @@ final class GitReviewScreenView: NSView, NSTextFieldDelegate, NSSearchFieldDeleg
             editorContainer.isHidden = true
             diffToolbar.isHidden = false
             diffScrollView.isHidden = false
+            updateDiffVimStatusBar()
             return
         }
         editor.flushPendingAutosave()
@@ -1701,6 +1770,7 @@ final class GitReviewScreenView: NSView, NSTextFieldDelegate, NSSearchFieldDeleg
         editorContainer.isHidden = true
         diffToolbar.isHidden = false
         diffScrollView.isHidden = false
+        updateDiffVimStatusBar()
         window?.makeFirstResponder(self)
         if reloadDiff {
             reload()
@@ -2478,6 +2548,18 @@ private enum GitReviewFocusRegion {
 private enum GitReviewDiffNavigationMode {
     case hunk
     case line
+}
+
+private final class GitReviewNotificationObserver: @unchecked Sendable {
+    private let token: NSObjectProtocol
+
+    init(_ token: NSObjectProtocol) {
+        self.token = token
+    }
+
+    func remove() {
+        NotificationCenter.default.removeObserver(token)
+    }
 }
 
 private struct GitReviewDiffCursor: Hashable {
