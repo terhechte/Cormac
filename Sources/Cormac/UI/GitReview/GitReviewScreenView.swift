@@ -1,4 +1,5 @@
 import AppKit
+import CormacACP
 import CormacDesignSystem
 import CormacGitDiff
 import Foundation
@@ -102,11 +103,30 @@ final class GitReviewScreenView: NSView, NSTextFieldDelegate, NSSearchFieldDeleg
     private let rightTitleLabel = NSTextField.cormacLabel("Review", style: .captionMedium, color: CormacDesign.Color.sidebarSecondaryText)
     private let rightScrollView = NSScrollView()
     private let rightStackView = NSStackView()
+    private let chatSidebarContainer = NSView()
+    private let chatHeaderView = NSView()
+    private let chatTitleLabel = NSTextField.cormacLabel("Ask AI", style: .captionMedium)
+    private let chatSubtitleLabel = NSTextField.cormacLabel("", style: .caption, color: CormacDesign.Color.sidebarSecondaryText)
+    private let closeChatButton = NSButton.cormacIconButton(
+        symbolName: "xmark",
+        accessibilityLabel: "Close AI Chat",
+        target: nil,
+        action: nil,
+        style: .toolbarToggle
+    )
+    private let chatSetupView = NSView()
+    private let chatAgentPopup = NSPopUpButton()
+    private let chatConversationPopup = NSPopUpButton()
+    private let chatLoadConversationsButton = NSButton.cormacButton(title: "Load Conversations", target: nil, action: nil, style: .toolbarCompact)
+    private let chatStartButton = NSButton.cormacButton(title: "Start Chat", target: nil, action: nil, style: .toolbarCompact)
+    private let chatStatusLabel = NSTextField.cormacLabel("", style: .caption, color: CormacDesign.Color.sidebarSecondaryText)
+    private let chatHostView = NSView()
     private var rightWidthConstraint: NSLayoutConstraint?
 
     private var loadTask: Task<Void, Never>?
     private var referenceTask: Task<Void, Never>?
     private var preferencesObserver: GitReviewNotificationObserver?
+    private var acpClientsObserver: GitReviewNotificationObserver?
     private var changePollTimer: Timer?
     private var isPollingChanges = false
     private var lastChangeFingerprint: String?
@@ -140,6 +160,12 @@ final class GitReviewScreenView: NSView, NSTextFieldDelegate, NSSearchFieldDeleg
     private var commentComposer: GitReviewCommentComposerView?
     private var commentEditor: EditorContent?
     private var activeCommentDraft: GitReviewCommentDraft?
+    private var chatSessions: [GitReviewAIChatKey: GitReviewAIChatSession] = [:]
+    private var activeChatKey: GitReviewAIChatKey?
+    private var pendingChatRequest: GitReviewAIChatRequest?
+    private var loadedChatConversations: [ACPAgentPastConversation] = []
+    private var chatConversationLoadTask: Task<Void, Never>?
+    private weak var activeChatContentView: NSView?
 
     fileprivate static let diffHorizontalInset: CGFloat = 14
     fileprivate static let diffTopInset: CGFloat = 14
@@ -166,6 +192,12 @@ final class GitReviewScreenView: NSView, NSTextFieldDelegate, NSSearchFieldDeleg
 
     deinit {
         preferencesObserver?.remove()
+        acpClientsObserver?.remove()
+        chatConversationLoadTask?.cancel()
+        let chatContents = chatSessions.values.map(\.content)
+        Task { @MainActor in
+            chatContents.forEach { $0.willClose() }
+        }
     }
 
     override var acceptsFirstResponder: Bool { true }
@@ -225,9 +257,13 @@ final class GitReviewScreenView: NSView, NSTextFieldDelegate, NSSearchFieldDeleg
         diffVimStatusBar.layer?.backgroundColor = CormacDesign.Color.stripBackground.cgColor
         diffVimStatusBar.layer?.borderColor = CormacDesign.Color.elevatedBorder.withAlphaComponent(0.45).cgColor
         editorToolbar.layer?.backgroundColor = CormacDesign.Color.stripBackground.cgColor
+        chatHeaderView.layer?.backgroundColor = CormacDesign.Color.stripBackground.cgColor
+        chatSetupView.layer?.backgroundColor = CormacDesign.Color.diffFileBackground.cgColor
         styleTopBarButton(commitButton, isPrimary: true)
         styleTopBarButton(pushButton, isPrimary: false)
         styleTopBarButton(copyCommentsButton, isPrimary: false)
+        styleTopBarButton(chatLoadConversationsButton, isPrimary: false)
+        styleTopBarButton(chatStartButton, isPrimary: true)
         updateFilterButtonStates()
         sidebarStackView.arrangedSubviews.forEach { $0.needsDisplay = true }
         rightStackView.arrangedSubviews.forEach { $0.needsDisplay = true }
@@ -246,9 +282,23 @@ final class GitReviewScreenView: NSView, NSTextFieldDelegate, NSSearchFieldDeleg
             }
             Task { @MainActor [weak self] in
                 self?.updateDiffVimStatusBar()
+                self?.chatSessions.values.forEach {
+                    $0.content.setComposerVimBindingsEnabled(AppPreferences.shared.vimBindingsEnabled)
+                }
             }
         }
         preferencesObserver = GitReviewNotificationObserver(token)
+
+        let acpToken = NotificationCenter.default.addObserver(
+            forName: ACPClientStore.didChange,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                self?.populateChatAgentPopup()
+            }
+        }
+        acpClientsObserver = GitReviewNotificationObserver(acpToken)
     }
 
     private func updateDiffVimStatusBar() {
@@ -263,9 +313,9 @@ final class GitReviewScreenView: NSView, NSTextFieldDelegate, NSSearchFieldDeleg
         case .diff:
             switch diffNavigationMode {
             case .hunk:
-                diffVimStatusLabel.stringValue = "Hunk mode  Ctrl+D/U jump hunks  j/k hunks  Space stage hunk  a line mode  Esc sidebar"
+                diffVimStatusLabel.stringValue = "Hunk mode  Ctrl+D/U jump hunks  j/k hunks  Space stage hunk  i chat  a line mode  Esc sidebar"
             case .line:
-                diffVimStatusLabel.stringValue = "Line mode  Ctrl+D/U jump hunks  j/k lines  Space stage line  Esc hunk mode"
+                diffVimStatusLabel.stringValue = "Line mode  Ctrl+D/U jump hunks  j/k lines  Space stage line  i chat  Esc hunk mode"
             }
         }
     }
@@ -633,6 +683,8 @@ final class GitReviewScreenView: NSView, NSTextFieldDelegate, NSSearchFieldDeleg
         rightScrollView.translatesAutoresizingMaskIntoConstraints = false
         rightSidebar.addSubview(rightScrollView)
 
+        setupChatSidebar()
+
         NSLayoutConstraint.activate([
             rightBackground.leadingAnchor.constraint(equalTo: rightSidebar.leadingAnchor),
             rightBackground.trailingAnchor.constraint(equalTo: rightSidebar.trailingAnchor),
@@ -654,6 +706,123 @@ final class GitReviewScreenView: NSView, NSTextFieldDelegate, NSSearchFieldDeleg
             rightStackView.bottomAnchor.constraint(equalTo: document.bottomAnchor),
             rightStackView.widthAnchor.constraint(equalTo: rightScrollView.contentView.widthAnchor),
         ])
+    }
+
+    private func setupChatSidebar() {
+        chatSidebarContainer.translatesAutoresizingMaskIntoConstraints = false
+        chatSidebarContainer.isHidden = true
+        rightSidebar.addSubview(chatSidebarContainer)
+
+        chatHeaderView.translatesAutoresizingMaskIntoConstraints = false
+        chatHeaderView.wantsLayer = true
+        chatSidebarContainer.addSubview(chatHeaderView)
+
+        closeChatButton.target = self
+        closeChatButton.action = #selector(closeChatPressed(_:))
+        closeChatButton.constrainToCormacIconButtonSize(.toolbarToggle)
+
+        let titleStack = NSStackView(views: [chatTitleLabel, chatSubtitleLabel])
+        titleStack.orientation = .vertical
+        titleStack.spacing = 2
+        titleStack.alignment = .leading
+        titleStack.translatesAutoresizingMaskIntoConstraints = false
+        chatHeaderView.addSubview(titleStack)
+        closeChatButton.translatesAutoresizingMaskIntoConstraints = false
+        chatHeaderView.addSubview(closeChatButton)
+        chatSubtitleLabel.lineBreakMode = .byTruncatingMiddle
+
+        chatSetupView.translatesAutoresizingMaskIntoConstraints = false
+        chatSetupView.wantsLayer = true
+        chatSetupView.layer?.cornerRadius = 8
+        chatSetupView.layer?.borderWidth = 1
+        chatSetupView.layer?.borderColor = CormacDesign.Color.elevatedBorder.withAlphaComponent(0.65).cgColor
+        chatSidebarContainer.addSubview(chatSetupView)
+
+        chatAgentPopup.target = self
+        chatAgentPopup.action = #selector(chatAgentSelectionChanged(_:))
+        chatConversationPopup.target = self
+        chatConversationPopup.action = #selector(chatConversationSelectionChanged(_:))
+        chatLoadConversationsButton.target = self
+        chatLoadConversationsButton.action = #selector(loadChatConversationsPressed(_:))
+        chatStartButton.target = self
+        chatStartButton.action = #selector(startChatPressed(_:))
+        for control in [chatAgentPopup, chatConversationPopup] {
+            control.controlSize = .small
+            control.font = .systemFont(ofSize: 12)
+            control.focusRingType = .none
+        }
+        styleTopBarButton(chatLoadConversationsButton, isPrimary: false)
+        styleTopBarButton(chatStartButton, isPrimary: true)
+
+        let agentLabel = NSTextField.cormacLabel("Agent", style: .monospaceCaptionSemibold, color: CormacDesign.Color.sidebarSecondaryText)
+        let conversationLabel = NSTextField.cormacLabel("Conversation", style: .monospaceCaptionSemibold, color: CormacDesign.Color.sidebarSecondaryText)
+        let noteLabel = NSTextField.cormacLabel(
+            "Existing conversations are loaded directly by the ACP agent. Use a new chat to keep the original session untouched.",
+            style: .caption,
+            color: CormacDesign.Color.sidebarSecondaryText
+        )
+        noteLabel.maximumNumberOfLines = 0
+        noteLabel.lineBreakMode = .byWordWrapping
+
+        let setupStack = NSStackView(views: [
+            agentLabel,
+            chatAgentPopup,
+            conversationLabel,
+            chatConversationPopup,
+            chatLoadConversationsButton,
+            noteLabel,
+            chatStartButton,
+            chatStatusLabel,
+        ])
+        setupStack.orientation = .vertical
+        setupStack.spacing = 8
+        setupStack.alignment = .width
+        setupStack.translatesAutoresizingMaskIntoConstraints = false
+        chatSetupView.addSubview(setupStack)
+        chatStatusLabel.maximumNumberOfLines = 0
+        chatStatusLabel.lineBreakMode = .byWordWrapping
+
+        chatHostView.translatesAutoresizingMaskIntoConstraints = false
+        chatHostView.isHidden = true
+        chatSidebarContainer.addSubview(chatHostView)
+
+        NSLayoutConstraint.activate([
+            chatSidebarContainer.leadingAnchor.constraint(equalTo: rightSidebar.leadingAnchor),
+            chatSidebarContainer.trailingAnchor.constraint(equalTo: rightSidebar.trailingAnchor),
+            chatSidebarContainer.topAnchor.constraint(equalTo: rightSidebar.topAnchor),
+            chatSidebarContainer.bottomAnchor.constraint(equalTo: rightSidebar.bottomAnchor),
+
+            chatHeaderView.leadingAnchor.constraint(equalTo: chatSidebarContainer.leadingAnchor),
+            chatHeaderView.trailingAnchor.constraint(equalTo: chatSidebarContainer.trailingAnchor),
+            chatHeaderView.topAnchor.constraint(equalTo: chatSidebarContainer.topAnchor),
+            chatHeaderView.heightAnchor.constraint(equalToConstant: 52),
+
+            titleStack.leadingAnchor.constraint(equalTo: chatHeaderView.leadingAnchor, constant: 12),
+            titleStack.trailingAnchor.constraint(lessThanOrEqualTo: closeChatButton.leadingAnchor, constant: -10),
+            titleStack.centerYAnchor.constraint(equalTo: chatHeaderView.centerYAnchor),
+            closeChatButton.trailingAnchor.constraint(equalTo: chatHeaderView.trailingAnchor, constant: -10),
+            closeChatButton.centerYAnchor.constraint(equalTo: chatHeaderView.centerYAnchor),
+
+            chatSetupView.leadingAnchor.constraint(equalTo: chatSidebarContainer.leadingAnchor, constant: 10),
+            chatSetupView.trailingAnchor.constraint(equalTo: chatSidebarContainer.trailingAnchor, constant: -10),
+            chatSetupView.topAnchor.constraint(equalTo: chatHeaderView.bottomAnchor, constant: 10),
+
+            setupStack.leadingAnchor.constraint(equalTo: chatSetupView.leadingAnchor, constant: 10),
+            setupStack.trailingAnchor.constraint(equalTo: chatSetupView.trailingAnchor, constant: -10),
+            setupStack.topAnchor.constraint(equalTo: chatSetupView.topAnchor, constant: 10),
+            setupStack.bottomAnchor.constraint(equalTo: chatSetupView.bottomAnchor, constant: -10),
+
+            chatAgentPopup.heightAnchor.constraint(equalToConstant: CormacDesign.Size.sidebarSearchHeight),
+            chatConversationPopup.heightAnchor.constraint(equalToConstant: CormacDesign.Size.sidebarSearchHeight),
+
+            chatHostView.leadingAnchor.constraint(equalTo: chatSidebarContainer.leadingAnchor),
+            chatHostView.trailingAnchor.constraint(equalTo: chatSidebarContainer.trailingAnchor),
+            chatHostView.topAnchor.constraint(equalTo: chatHeaderView.bottomAnchor),
+            chatHostView.bottomAnchor.constraint(equalTo: chatSidebarContainer.bottomAnchor),
+        ])
+
+        populateChatAgentPopup()
+        populateChatConversationPopup(conversations: [])
     }
 
     // MARK: - Loading
@@ -999,9 +1168,10 @@ final class GitReviewScreenView: NSView, NSTextFieldDelegate, NSSearchFieldDeleg
 
         let source = badgeLabel(group.source.label, color: group.source == .staged ? .systemGreen : .secondaryLabelColor)
         let stats = badgeLabel("+\(group.file.addedLineCount) -\(group.file.removedLineCount)", color: .secondaryLabelColor)
+        let chat = actionButton("Chat", action: #selector(chatFilePressed(_:)), payload: group)
         let comment = actionButton("Comment", action: #selector(commentFilePressed(_:)), payload: group)
 
-        var views: [NSView] = [title, source, stats, comment]
+        var views: [NSView] = [title, source, stats, chat, comment]
         if sidebarMode == .files {
             switch group.source {
             case .staged:
@@ -1020,7 +1190,6 @@ final class GitReviewScreenView: NSView, NSTextFieldDelegate, NSSearchFieldDeleg
         stack.alignment = .centerY
         stack.translatesAutoresizingMaskIntoConstraints = false
         header.addSubview(stack)
-        header.hoverViews = [comment]
         title.setContentHuggingPriority(.defaultLow, for: .horizontal)
 
         NSLayoutConstraint.activate([
@@ -1043,9 +1212,10 @@ final class GitReviewScreenView: NSView, NSTextFieldDelegate, NSSearchFieldDeleg
         let title = NSTextField.cormacLabel(hunk.header, style: .monospaceCaptionMedium, color: .secondaryLabelColor)
         title.lineBreakMode = .byTruncatingMiddle
         let payload = GitReviewHunkPayload(group: group, hunk: hunk, hunkIndex: hunkIndex)
+        let chat = actionButton("Chat", action: #selector(chatHunkPressed(_:)), payload: payload)
         let comment = actionButton("Comment", action: #selector(commentHunkPressed(_:)), payload: payload)
 
-        var actions: [NSView] = [contextBefore, title, comment]
+        var actions: [NSView] = [contextBefore, title, chat, comment]
         if sidebarMode == .files {
             switch group.source {
             case .worktree:
@@ -1064,7 +1234,6 @@ final class GitReviewScreenView: NSView, NSTextFieldDelegate, NSSearchFieldDeleg
         stack.alignment = .centerY
         stack.translatesAutoresizingMaskIntoConstraints = false
         header.addSubview(stack)
-        header.hoverViews = [comment]
         title.setContentHuggingPriority(.defaultLow, for: .horizontal)
 
         NSLayoutConstraint.activate([
@@ -1317,7 +1486,15 @@ final class GitReviewScreenView: NSView, NSTextFieldDelegate, NSSearchFieldDeleg
     }
 
     private func renderRightSidebar() {
+        if activeChatKey != nil || pendingChatRequest != nil {
+            renderChatSidebar()
+            return
+        }
+
         clearStack(rightStackView)
+        rightTitleLabel.isHidden = false
+        rightScrollView.isHidden = false
+        chatSidebarContainer.isHidden = true
 
         if !searchMatches.isEmpty || !diffSearchField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             rightStackView.addArrangedSubview(sectionLabel("Search Results"))
@@ -1353,6 +1530,323 @@ final class GitReviewScreenView: NSView, NSTextFieldDelegate, NSSearchFieldDeleg
         rightWidthConstraint?.constant = shouldShow ? 288 : 0
         rightSidebar.isHidden = !shouldShow
         layoutSubtreeIfNeeded()
+    }
+
+    private func renderChatSidebar() {
+        guard let key = activeChatKey,
+              let request = chatSessions[key]?.request ?? pendingChatRequest else {
+            closeChatSidebar(keepSession: true)
+            return
+        }
+
+        rightTitleLabel.isHidden = true
+        rightScrollView.isHidden = true
+        chatSidebarContainer.isHidden = false
+        rightSidebar.isHidden = false
+        rightWidthConstraint?.constant = 440
+
+        chatTitleLabel.stringValue = request.title
+        chatSubtitleLabel.stringValue = request.subtitle
+
+        if let session = chatSessions[key] {
+            chatSetupView.isHidden = true
+            chatHostView.isHidden = false
+            embedChatContent(session.content)
+            DispatchQueue.main.async { [weak session] in
+                session?.content.makeFirstResponder()
+            }
+        } else {
+            activeChatContentView?.removeFromSuperview()
+            activeChatContentView = nil
+            chatHostView.isHidden = true
+            chatSetupView.isHidden = false
+            populateChatAgentPopup()
+            populateChatConversationPopup(conversations: loadedChatConversations)
+            updateChatSetupState()
+        }
+
+        layoutSubtreeIfNeeded()
+    }
+
+    private func openAIChat(request: GitReviewAIChatRequest) {
+        activeChatKey = request.key
+        pendingChatRequest = chatSessions[request.key]?.request ?? request
+        if chatSessions[request.key] == nil {
+            loadedChatConversations = []
+        }
+        renderRightSidebar()
+    }
+
+    private func closeChatSidebar(keepSession: Bool) {
+        let closedKey = activeChatKey
+        activeChatKey = nil
+        pendingChatRequest = nil
+        loadedChatConversations = []
+        chatConversationLoadTask?.cancel()
+        chatConversationLoadTask = nil
+        activeChatContentView?.removeFromSuperview()
+        activeChatContentView = nil
+        chatHostView.isHidden = true
+        chatSetupView.isHidden = true
+        chatSidebarContainer.isHidden = true
+        if !keepSession, let closedKey, let session = chatSessions.removeValue(forKey: closedKey) {
+            session.content.willClose()
+        }
+        renderRightSidebar()
+    }
+
+    private func embedChatContent(_ content: ACPAgentContent) {
+        let view = content.view
+        guard activeChatContentView !== view else { return }
+        activeChatContentView?.removeFromSuperview()
+        activeChatContentView = view
+        view.translatesAutoresizingMaskIntoConstraints = false
+        chatHostView.addSubview(view)
+        NSLayoutConstraint.activate([
+            view.leadingAnchor.constraint(equalTo: chatHostView.leadingAnchor),
+            view.trailingAnchor.constraint(equalTo: chatHostView.trailingAnchor),
+            view.topAnchor.constraint(equalTo: chatHostView.topAnchor),
+            view.bottomAnchor.constraint(equalTo: chatHostView.bottomAnchor),
+        ])
+    }
+
+    private func populateChatAgentPopup(selectedID: UUID? = nil) {
+        let clients = ACPClientStore.shared.clients
+        let preferredID = selectedID ?? selectedChatClientID() ?? ACPClientStore.shared.preferredClient?.id
+        chatAgentPopup.removeAllItems()
+        for client in clients {
+            chatAgentPopup.addItem(withTitle: client.name)
+            chatAgentPopup.lastItem?.representedObject = client.id.uuidString
+        }
+        if let preferredID,
+           let index = clients.firstIndex(where: { $0.id == preferredID }) {
+            chatAgentPopup.selectItem(at: index)
+        } else if !clients.isEmpty {
+            chatAgentPopup.selectItem(at: 0)
+        }
+        updateChatSetupState()
+    }
+
+    private func populateChatConversationPopup(conversations: [ACPAgentPastConversation]) {
+        chatConversationPopup.removeAllItems()
+        chatConversationPopup.addItem(withTitle: "New side chat")
+        chatConversationPopup.lastItem?.representedObject = ""
+        for conversation in conversations {
+            let title = conversation.title.trimmingCharacters(in: .whitespacesAndNewlines)
+            chatConversationPopup.addItem(withTitle: title.isEmpty ? "Untitled conversation" : title)
+            chatConversationPopup.lastItem?.representedObject = conversation.sessionID
+        }
+        chatConversationPopup.selectItem(at: 0)
+        updateChatSetupState()
+    }
+
+    private func updateChatSetupState() {
+        let hasClient = selectedChatClient() != nil
+        chatAgentPopup.isEnabled = hasClient
+        chatConversationPopup.isEnabled = hasClient && chatConversationLoadTask == nil
+        chatLoadConversationsButton.isEnabled = hasClient && chatConversationLoadTask == nil
+        chatStartButton.isEnabled = hasClient && pendingChatRequest != nil
+        if !hasClient {
+            chatStatusLabel.stringValue = "Configure an ACP agent in Settings > Coding Agents."
+        } else if chatConversationLoadTask != nil {
+            chatStatusLabel.stringValue = "Loading past conversations..."
+        } else if loadedChatConversations.isEmpty {
+            chatStatusLabel.stringValue = "Starting a new side chat keeps previous ACP conversations untouched."
+        } else {
+            chatStatusLabel.stringValue = "\(loadedChatConversations.count) conversation\(loadedChatConversations.count == 1 ? "" : "s") loaded for this workspace."
+        }
+    }
+
+    private func selectedChatClientID() -> UUID? {
+        guard let rawID = chatAgentPopup.selectedItem?.representedObject as? String else { return nil }
+        return UUID(uuidString: rawID)
+    }
+
+    private func selectedChatClient() -> ACPClientConfiguration? {
+        guard let id = selectedChatClientID() else { return nil }
+        return ACPClientStore.shared.client(id: id)
+    }
+
+    private func selectedChatConversationID() -> String? {
+        let rawID = (chatConversationPopup.selectedItem?.representedObject as? String)?
+            .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return rawID.isEmpty ? nil : rawID
+    }
+
+    private func chatACPConfiguration(client: ACPClientConfiguration, sessionID: String?) -> ACPAgentEntryConfiguration {
+        var client = client
+        client.environment.merge(
+            AgentHookBridge.shared.environmentVariables(
+                workspaceID: nil,
+                entryID: nil,
+                paneID: nil,
+                terminalRole: "git-review-chat"
+            )
+        ) { _, new in new }
+        return ACPAgentEntryConfiguration(client: client, sessionID: sessionID)
+    }
+
+    private func makeFileChatRequest(group: GitReviewDiffGroup) -> GitReviewAIChatRequest {
+        let title = "Ask AI"
+        let subtitle = group.file.pathForGit
+        let key = GitReviewAIChatKey(
+            source: group.source,
+            filePath: group.file.pathForGit,
+            scope: .file
+        )
+        let prompt = makeChatContextPrompt(
+            scope: "file",
+            displayName: group.file.pathForGit,
+            source: group.source.label,
+            diff: diffText(for: group.file)
+        )
+        return GitReviewAIChatRequest(key: key, title: title, subtitle: subtitle, initialPrompt: prompt)
+    }
+
+    private func makeHunkChatRequest(payload: GitReviewHunkPayload) -> GitReviewAIChatRequest {
+        let filePath = payload.group.file.pathForGit
+        let key = GitReviewAIChatKey(
+            source: payload.group.source,
+            filePath: filePath,
+            scope: .hunk(payload.hunk.sourceID)
+        )
+        let prompt = makeChatContextPrompt(
+            scope: "hunk",
+            displayName: "\(filePath) \(payload.hunk.header)",
+            source: payload.group.source.label,
+            diff: diffText(for: payload.hunk)
+        )
+        return GitReviewAIChatRequest(
+            key: key,
+            title: "Ask AI",
+            subtitle: "\(filePath) hunk \(payload.hunkIndex + 1)",
+            initialPrompt: prompt
+        )
+    }
+
+    private func makeChatContextPrompt(scope: String, displayName: String, source: String, diff: String) -> String {
+        [
+            "I am reviewing a local git diff in Cormac.",
+            "",
+            "Repository: \(repositoryURL.path)",
+            "Scope: \(scope)",
+            "Item: \(displayName)",
+            "Diff source: \(source)",
+            "",
+            "Use the diff below as context for this side chat. Answer questions about the change. Do not modify files unless I explicitly ask you to.",
+            "",
+            "```diff",
+            diff,
+            "```",
+        ].joined(separator: "\n")
+    }
+
+    private func diffText(for file: DiffFile) -> String {
+        guard !file.isBinary else { return "Binary file not shown: \(file.pathForGit)" }
+        let hunks = file.hunks.map(diffText(for:)).joined(separator: "\n")
+        return limitedChatDiff(hunks.isEmpty ? "No text hunks to show." : hunks)
+    }
+
+    private func diffText(for hunk: DiffHunk) -> String {
+        limitedChatDiff(([hunk.header] + hunk.rawLines).joined(separator: "\n"))
+    }
+
+    private func limitedChatDiff(_ text: String) -> String {
+        let limit = 60_000
+        guard text.count > limit else { return text }
+        let index = text.index(text.startIndex, offsetBy: limit)
+        return String(text[..<index]) + "\n\n[Diff context truncated at \(limit) characters.]"
+    }
+
+    @objc private func closeChatPressed(_ sender: Any?) {
+        closeChatSidebar(keepSession: true)
+    }
+
+    @objc private func chatAgentSelectionChanged(_ sender: Any?) {
+        loadedChatConversations = []
+        populateChatConversationPopup(conversations: [])
+        updateChatSetupState()
+    }
+
+    @objc private func chatConversationSelectionChanged(_ sender: Any?) {
+        updateChatSetupState()
+    }
+
+    @objc private func loadChatConversationsPressed(_ sender: Any?) {
+        guard let client = selectedChatClient() else {
+            NSSound.beep()
+            return
+        }
+        chatConversationLoadTask?.cancel()
+        loadedChatConversations = []
+        populateChatConversationPopup(conversations: [])
+        let configuration = chatACPConfiguration(client: client, sessionID: nil)
+        chatConversationLoadTask = Task { [weak self] in
+            do {
+                let conversations = try await ACPAgentSessionController.listPastConversations(
+                    configuration: configuration,
+                    workingDirectory: self?.repositoryURL.path ?? ""
+                )
+                guard !Task.isCancelled else { return }
+                await MainActor.run {
+                    self?.chatConversationLoadTask = nil
+                    self?.loadedChatConversations = conversations
+                    self?.populateChatConversationPopup(conversations: conversations)
+                    if conversations.isEmpty {
+                        self?.chatStatusLabel.stringValue = "No resumable ACP conversations were returned for this workspace."
+                    }
+                }
+            } catch {
+                guard !Task.isCancelled else { return }
+                await MainActor.run {
+                    self?.chatConversationLoadTask = nil
+                    self?.loadedChatConversations = []
+                    self?.populateChatConversationPopup(conversations: [])
+                    self?.chatStatusLabel.stringValue = error.localizedDescription
+                }
+            }
+        }
+        updateChatSetupState()
+    }
+
+    @objc private func startChatPressed(_ sender: Any?) {
+        guard let key = activeChatKey,
+              let request = pendingChatRequest,
+              let client = selectedChatClient() else {
+            NSSound.beep()
+            return
+        }
+
+        ACPClientStore.shared.selectClient(id: client.id)
+        let selectedSessionID = selectedChatConversationID()
+        let content = ACPAgentContent(
+            configuration: chatACPConfiguration(client: client, sessionID: selectedSessionID),
+            workingDirectory: repositoryURL.path,
+            isVimBindingsEnabled: AppPreferences.shared.vimBindingsEnabled
+        )
+        let session = GitReviewAIChatSession(
+            key: key,
+            request: request,
+            client: client,
+            content: content,
+            selectedBaseSessionID: selectedSessionID
+        )
+        content.onSessionIDChange = { [weak session] sessionID in
+            session?.sessionID = sessionID
+        }
+        content.onTitleChange = { [weak self, weak session] title in
+            guard let self,
+                  let session,
+                  self.activeChatKey == session.key else { return }
+            self.chatStatusLabel.stringValue = title
+        }
+        chatSessions[key] = session
+        pendingChatRequest = request
+        renderRightSidebar()
+
+        DispatchQueue.main.async { [weak content, prompt = request.initialPrompt] in
+            content?.sendPrompt(prompt)
+        }
     }
 
     // MARK: - Actions
@@ -1465,10 +1959,20 @@ final class GitReviewScreenView: NSView, NSTextFieldDelegate, NSSearchFieldDeleg
         }
     }
 
+    @objc private func chatFilePressed(_ sender: GitReviewPayloadButton) {
+        guard let group = sender.payload as? GitReviewDiffGroup else { return }
+        openAIChat(request: makeFileChatRequest(group: group))
+    }
+
     @objc private func commentFilePressed(_ sender: GitReviewPayloadButton) {
         guard let group = sender.payload as? GitReviewDiffGroup else { return }
         let location = DiffLocation(filePath: group.file.pathForGit, hunkHeader: "file", oldLine: nil, newLine: nil, kind: "file")
         editComment(location: location, snippet: group.file.displayName)
+    }
+
+    @objc private func chatHunkPressed(_ sender: GitReviewPayloadButton) {
+        guard let payload = sender.payload as? GitReviewHunkPayload else { return }
+        openAIChat(request: makeHunkChatRequest(payload: payload))
     }
 
     @objc private func commentHunkPressed(_ sender: GitReviewPayloadButton) {
@@ -2176,6 +2680,13 @@ final class GitReviewScreenView: NSView, NSTextFieldDelegate, NSSearchFieldDeleg
                 editSelectedDiffTarget()
             }
             return true
+        case "i":
+            if focusedRegion == .diff {
+                chatSelectedDiffTarget()
+            } else if let group = currentDiffGroups().first {
+                openAIChat(request: makeFileChatRequest(group: group))
+            }
+            return true
         case "y":
             copyCommentsPressed(nil)
             return true
@@ -2490,6 +3001,19 @@ final class GitReviewScreenView: NSView, NSTextFieldDelegate, NSSearchFieldDeleg
         }
     }
 
+    private func chatSelectedDiffTarget() {
+        guard let target = selectedDiffTarget() else { return }
+        switch target {
+        case .file(let group):
+            openAIChat(request: makeFileChatRequest(group: group))
+        case .hunk(let payload):
+            openAIChat(request: makeHunkChatRequest(payload: payload))
+        case .line(let payload):
+            let hunkPayload = GitReviewHunkPayload(group: payload.group, hunk: payload.hunk, hunkIndex: payload.hunkIndex)
+            openAIChat(request: makeHunkChatRequest(payload: hunkPayload))
+        }
+    }
+
     private func editSelectedDiffTarget() {
         guard case .line(let payload) = selectedDiffTarget() else {
             NSSound.beep()
@@ -2651,6 +3175,48 @@ private enum GitReviewSelectedDiffTarget {
     case file(GitReviewDiffGroup)
     case hunk(GitReviewHunkPayload)
     case line(GitReviewLinePayload)
+}
+
+private struct GitReviewAIChatKey: Hashable {
+    enum Scope: Hashable {
+        case file
+        case hunk(String)
+    }
+
+    let source: GitReviewScreenView.DiffSource
+    let filePath: String
+    let scope: Scope
+}
+
+private struct GitReviewAIChatRequest {
+    let key: GitReviewAIChatKey
+    let title: String
+    let subtitle: String
+    let initialPrompt: String
+}
+
+@MainActor
+private final class GitReviewAIChatSession {
+    let key: GitReviewAIChatKey
+    let request: GitReviewAIChatRequest
+    let client: ACPClientConfiguration
+    let content: ACPAgentContent
+    let selectedBaseSessionID: String?
+    var sessionID: String?
+
+    init(
+        key: GitReviewAIChatKey,
+        request: GitReviewAIChatRequest,
+        client: ACPClientConfiguration,
+        content: ACPAgentContent,
+        selectedBaseSessionID: String?
+    ) {
+        self.key = key
+        self.request = request
+        self.client = client
+        self.content = content
+        self.selectedBaseSessionID = selectedBaseSessionID
+    }
 }
 
 private extension NSUserInterfaceItemIdentifier {

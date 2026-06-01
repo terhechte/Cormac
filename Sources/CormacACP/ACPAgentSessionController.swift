@@ -289,17 +289,54 @@ public actor ACPAgentSessionController {
             cursor = response.nextCursor?.nilIfEmpty
         } while cursor != nil
 
-        return conversations.sorted { lhs, rhs in
-            switch (lhs.updatedAt, rhs.updatedAt) {
-            case let (left?, right?):
-                return left > right
-            case (_?, nil):
-                return true
-            case (nil, _?):
-                return false
-            case (nil, nil):
-                return lhs.title.localizedCaseInsensitiveCompare(rhs.title) == .orderedAscending
-            }
+        return Self.sortedPastConversations(conversations)
+    }
+
+    public static func listPastConversations(
+        configuration: ACPAgentEntryConfiguration,
+        workingDirectory: String
+    ) async throws -> [ACPAgentPastConversation] {
+        let client = Client()
+        let eventSink: @Sendable (ACPAgentEvent) -> Void = { _ in }
+        let permissionBroker = ACPPermissionBroker(eventSink: eventSink)
+        let delegate = ACPHostDelegate(
+            rootPath: workingDirectory,
+            permissionBroker: permissionBroker,
+            hostEnvironment: configuration.client.environment
+        )
+
+        do {
+            await client.setDelegate(delegate)
+            let launchEnvironment = await ACPAgentEnvironment.mergedEnvironment(
+                customEnvironment: configuration.client.environment
+            )
+            try await client.launch(
+                agentPath: configuration.client.executablePath,
+                arguments: configuration.client.arguments,
+                workingDirectory: workingDirectory,
+                environment: launchEnvironment
+            )
+            _ = try await client.initialize(
+                capabilities: ClientCapabilities(
+                    fs: FileSystemCapabilities(readTextFile: true, writeTextFile: true),
+                    terminal: true
+                ),
+                clientInfo: ClientInfo(name: "cormac", title: "Cormac", version: "1.0")
+            )
+
+            var conversations: [ACPAgentPastConversation] = []
+            var cursor: String?
+            repeat {
+                let response = try await client.listSessions(cwd: workingDirectory, cursor: cursor)
+                conversations.append(contentsOf: response.sessions.map(ACPAgentPastConversation.init(session:)))
+                cursor = response.nextCursor?.nilIfEmpty
+            } while cursor != nil
+
+            await client.terminate()
+            return sortedPastConversations(conversations)
+        } catch {
+            await client.terminate()
+            throw error
         }
     }
 
@@ -326,6 +363,21 @@ public actor ACPAgentSessionController {
     }
 
     public var isBusy: Bool { busy }
+
+    private static func sortedPastConversations(_ conversations: [ACPAgentPastConversation]) -> [ACPAgentPastConversation] {
+        conversations.sorted { lhs, rhs in
+            switch (lhs.updatedAt, rhs.updatedAt) {
+            case let (left?, right?):
+                return left > right
+            case (_?, nil):
+                return true
+            case (nil, _?):
+                return false
+            case (nil, nil):
+                return lhs.title.localizedCaseInsensitiveCompare(rhs.title) == .orderedAscending
+            }
+        }
+    }
 
     private func emitSessionOptions(
         modes: ModesInfo?,
