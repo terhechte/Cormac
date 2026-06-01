@@ -5,7 +5,7 @@ import Foundation
 import VikerKit
 
 @MainActor
-final class GitReviewScreenView: NSView, NSTextFieldDelegate, NSSearchFieldDelegate {
+final class GitReviewScreenView: NSView, NSTextFieldDelegate, NSSearchFieldDelegate, NSTableViewDataSource, NSTableViewDelegate {
     var onClose: (() -> Void)?
     var onCommit: (() -> Void)?
     var onPush: (() -> Void)?
@@ -80,7 +80,8 @@ final class GitReviewScreenView: NSView, NSTextFieldDelegate, NSSearchFieldDeleg
     private let diffSearchField = NSSearchField()
     private let diffSummaryLabel = NSTextField.cormacLabel("", style: .caption, color: .secondaryLabelColor)
     private let diffScrollView = NSScrollView()
-    private let diffStackView = NSStackView()
+    private let diffTableView = GitReviewDiffTableView()
+    private let diffTableColumn = NSTableColumn(identifier: .gitReviewDiffColumn)
     private let diffVimStatusBar = NSView()
     private let diffVimStatusLabel = NSTextField.cormacLabel("", style: .monospaceCaption, color: .secondaryLabelColor)
     private var diffVimStatusBarHeightConstraint: NSLayoutConstraint?
@@ -120,7 +121,8 @@ final class GitReviewScreenView: NSView, NSTextFieldDelegate, NSSearchFieldDeleg
     private var comments: [DiffLocation: GitReviewComment] = [:]
     private var searchMatches: [GitReviewSearchMatch] = []
     private var selectedDiffCursor: GitReviewDiffCursor?
-    private var diffRowViews: [GitReviewDiffCursor: GitReviewSelectableDiffRowView] = [:]
+    private var diffRows: [GitReviewDiffRow] = []
+    private var diffRowByCursor: [GitReviewDiffCursor: Int] = [:]
     private var diffNavigationMode: GitReviewDiffNavigationMode = .hunk {
         didSet { updateDiffVimStatusBar() }
     }
@@ -138,6 +140,11 @@ final class GitReviewScreenView: NSView, NSTextFieldDelegate, NSSearchFieldDeleg
     private var commentComposer: GitReviewCommentComposerView?
     private var commentEditor: EditorContent?
     private var activeCommentDraft: GitReviewCommentDraft?
+
+    fileprivate static let diffHorizontalInset: CGFloat = 14
+    fileprivate static let diffTopInset: CGFloat = 14
+    fileprivate static let diffBottomInset: CGFloat = 18
+    fileprivate static let diffFileSpacing: CGFloat = 12
 
     private var diffMinimumContentWidth: CGFloat {
         diffPresentationMode == .split ? GitReviewSplitLineView.minimumWidth : 760
@@ -184,6 +191,11 @@ final class GitReviewScreenView: NSView, NSTextFieldDelegate, NSSearchFieldDeleg
             return
         }
         super.keyDown(with: event)
+    }
+
+    override func layout() {
+        super.layout()
+        updateDiffTableColumnWidth()
     }
 
     override func viewDidMoveToWindow() {
@@ -491,6 +503,21 @@ final class GitReviewScreenView: NSView, NSTextFieldDelegate, NSSearchFieldDeleg
         diffScrollView.hasHorizontalScroller = true
         diffScrollView.drawsBackground = false
         mainContainer.addSubview(diffScrollView)
+        diffTableView.dataSource = self
+        diffTableView.delegate = self
+        diffTableView.headerView = nil
+        diffTableView.rowSizeStyle = .custom
+        diffTableView.intercellSpacing = .zero
+        diffTableView.backgroundColor = .clear
+        diffTableView.selectionHighlightStyle = .none
+        diffTableView.allowsColumnResizing = false
+        diffTableView.allowsColumnReordering = false
+        diffTableView.allowsEmptySelection = true
+        diffTableView.allowsMultipleSelection = false
+        diffTableView.columnAutoresizingStyle = .noColumnAutoresizing
+        diffTableColumn.minWidth = diffMinimumContentWidth + Self.diffHorizontalInset * 2
+        diffTableView.addTableColumn(diffTableColumn)
+        diffScrollView.documentView = diffTableView
 
         diffVimStatusBar.translatesAutoresizingMaskIntoConstraints = false
         diffVimStatusBar.wantsLayer = true
@@ -502,17 +529,6 @@ final class GitReviewScreenView: NSView, NSTextFieldDelegate, NSSearchFieldDeleg
         mainContainer.addSubview(diffVimStatusBar)
 
         setupEditorArea()
-
-        diffStackView.orientation = .vertical
-        diffStackView.alignment = .leading
-        diffStackView.spacing = 12
-        diffStackView.edgeInsets = NSEdgeInsets(top: 14, left: 14, bottom: 18, right: 14)
-        diffStackView.translatesAutoresizingMaskIntoConstraints = false
-
-        let document = GitReviewFlippedDocumentView()
-        document.translatesAutoresizingMaskIntoConstraints = false
-        document.addSubview(diffStackView)
-        diffScrollView.documentView = document
 
         let vimStatusHeight = diffVimStatusBar.heightAnchor.constraint(equalToConstant: 0)
         diffVimStatusBarHeightConstraint = vimStatusHeight
@@ -542,12 +558,6 @@ final class GitReviewScreenView: NSView, NSTextFieldDelegate, NSSearchFieldDeleg
             diffVimStatusLabel.leadingAnchor.constraint(equalTo: diffVimStatusBar.leadingAnchor, constant: 12),
             diffVimStatusLabel.trailingAnchor.constraint(lessThanOrEqualTo: diffVimStatusBar.trailingAnchor, constant: -12),
             diffVimStatusLabel.centerYAnchor.constraint(equalTo: diffVimStatusBar.centerYAnchor),
-
-            diffStackView.leadingAnchor.constraint(equalTo: document.leadingAnchor),
-            diffStackView.trailingAnchor.constraint(equalTo: document.trailingAnchor),
-            diffStackView.topAnchor.constraint(equalTo: document.topAnchor),
-            diffStackView.bottomAnchor.constraint(equalTo: document.bottomAnchor),
-            diffStackView.widthAnchor.constraint(greaterThanOrEqualTo: diffScrollView.contentView.widthAnchor),
         ])
     }
 
@@ -677,8 +687,9 @@ final class GitReviewScreenView: NSView, NSTextFieldDelegate, NSSearchFieldDeleg
     private func showError(_ message: String) {
         sidebarStatusLabel.stringValue = message
         clearStack(sidebarStackView)
-        clearStack(diffStackView)
-        diffStackView.addArrangedSubview(messageLabel(message))
+        selectedDiffCursor = nil
+        diffSummaryLabel.stringValue = "Git review unavailable"
+        setDiffRows([.spacer(Self.diffTopInset), .message(message), .spacer(Self.diffBottomInset)])
     }
 
     // MARK: - Sidebar Rendering
@@ -814,14 +825,11 @@ final class GitReviewScreenView: NSView, NSTextFieldDelegate, NSSearchFieldDeleg
     // MARK: - Diff Rendering
 
     private func renderDiff() {
-        clearStack(diffStackView)
-        diffRowViews = [:]
-
         let groups = currentDiffGroups()
         guard !groups.isEmpty else {
             selectedDiffCursor = nil
             diffSummaryLabel.stringValue = "No diff selected"
-            diffStackView.addArrangedSubview(messageLabel("Select files, a stash, a branch, or a commit to review."))
+            setDiffRows([.spacer(Self.diffTopInset), .message("Select files, a stash, a branch, or a commit to review."), .spacer(Self.diffBottomInset)])
             updateSearchMatches(groups: [])
             return
         }
@@ -833,11 +841,127 @@ final class GitReviewScreenView: NSView, NSTextFieldDelegate, NSSearchFieldDeleg
         let deletions = groups.reduce(0) { $0 + $1.file.removedLineCount }
         diffSummaryLabel.stringValue = "\(fileCount) file\(fileCount == 1 ? "" : "s"), \(hunkCount) hunk\(hunkCount == 1 ? "" : "s"), +\(additions) -\(deletions)"
 
-        for group in groups {
-            diffStackView.addArrangedSubview(makeFileDiffView(group))
-        }
+        setDiffRows(makeDiffRows(groups))
 
         updateSearchMatches(groups: groups)
+    }
+
+    private func setDiffRows(_ rows: [GitReviewDiffRow]) {
+        diffRows = rows
+        diffRowByCursor = Dictionary(uniqueKeysWithValues: rows.enumerated().compactMap { index, row in
+            row.cursor.map { ($0, index) }
+        })
+        updateDiffTableColumnWidth()
+        diffTableView.reloadData()
+    }
+
+    private func updateDiffTableColumnWidth() {
+        let visibleWidth = max(0, diffScrollView.contentView.bounds.width)
+        let minimumWidth = diffMinimumContentWidth + Self.diffHorizontalInset * 2
+        let width = max(visibleWidth, minimumWidth)
+        guard abs(diffTableColumn.width - width) > 0.5 else { return }
+        diffTableColumn.width = width
+        diffTableColumn.minWidth = minimumWidth
+        diffTableView.frame.size.width = width
+        if !diffRows.isEmpty {
+            diffTableView.noteHeightOfRows(withIndexesChanged: IndexSet(integersIn: 0..<diffRows.count))
+        }
+    }
+
+    private func makeDiffRows(_ groups: [GitReviewDiffGroup]) -> [GitReviewDiffRow] {
+        var rows: [GitReviewDiffRow] = [.spacer(Self.diffTopInset)]
+        for (groupIndex, group) in groups.enumerated() {
+            if groupIndex > 0 {
+                rows.append(.spacer(Self.diffFileSpacing))
+            }
+
+            let startIndex = rows.count
+            rows.append(.fileHeader(group, cursor: diffCursor(group: group, kind: .fileHeader)))
+
+            if group.file.isBinary {
+                rows.append(.message("Binary file not shown.", chrome: .file(.bottom)))
+            } else if group.file.hunks.isEmpty {
+                rows.append(.message("No text hunks to show.", chrome: .file(.bottom)))
+            } else {
+                for (hunkIndex, hunk) in group.file.hunks.enumerated() {
+                    rows.append(.hunkHeader(group: group, hunk: hunk, hunkIndex: hunkIndex, cursor: diffCursor(group: group, kind: .hunk(hunkIndex))))
+                    if let comment = comments[location(file: group.file, hunk: hunk, line: nil)] {
+                        rows.append(.comment(comment))
+                    }
+                    for (lineIndex, line) in hunk.lines.enumerated() {
+                        rows.append(.line(group: group, hunk: hunk, hunkIndex: hunkIndex, line: line, lineIndex: lineIndex, cursor: diffCursor(group: group, kind: .line(hunkIndex, lineIndex))))
+                        if let comment = comments[location(file: group.file, hunk: hunk, line: line)] {
+                            rows.append(.comment(comment))
+                        }
+                    }
+                    rows.append(.moreContext)
+                }
+            }
+
+            rows.markFileChrome(from: startIndex)
+        }
+        rows.append(.spacer(Self.diffBottomInset))
+        return rows
+    }
+
+    func numberOfRows(in tableView: NSTableView) -> Int {
+        guard tableView === diffTableView else { return 0 }
+        return diffRows.count
+    }
+
+    func tableView(_ tableView: NSTableView, heightOfRow row: Int) -> CGFloat {
+        guard tableView === diffTableView,
+              diffRows.indices.contains(row) else {
+            return CormacDesign.Size.diffLineHeight
+        }
+        return diffRows[row].height(availableWidth: diffTableColumn.width - Self.diffHorizontalInset * 2)
+    }
+
+    func tableView(_ tableView: NSTableView, rowViewForRow row: Int) -> NSTableRowView? {
+        guard tableView === diffTableView,
+              diffRows.indices.contains(row) else {
+            return nil
+        }
+        let rowView = tableView.makeView(withIdentifier: .gitReviewDiffRow, owner: self) as? GitReviewDiffTableRowView
+            ?? GitReviewDiffTableRowView()
+        rowView.identifier = .gitReviewDiffRow
+        rowView.chrome = diffRows[row].chrome
+        return rowView
+    }
+
+    func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
+        guard tableView === diffTableView,
+              diffRows.indices.contains(row) else {
+            return nil
+        }
+        let cell = tableView.makeView(withIdentifier: .gitReviewDiffCell, owner: self) as? GitReviewDiffTableCellView
+            ?? GitReviewDiffTableCellView()
+        cell.identifier = .gitReviewDiffCell
+        cell.configure(
+            content: makeDiffRowContent(diffRows[row]),
+            horizontalInset: Self.diffHorizontalInset,
+            minimumContentWidth: diffMinimumContentWidth
+        )
+        return cell
+    }
+
+    private func makeDiffRowContent(_ row: GitReviewDiffRow) -> NSView? {
+        switch row.kind {
+        case .spacer:
+            return nil
+        case .message(let text):
+            return messageLabel(text)
+        case .fileHeader(let group):
+            return selectableDiffRow(makeFileHeader(group), cursor: diffCursor(group: group, kind: .fileHeader))
+        case .hunkHeader(let group, let hunk, let hunkIndex):
+            return makeHunkHeaderView(group: group, hunk: hunk, hunkIndex: hunkIndex)
+        case .line(let group, let hunk, let hunkIndex, let line, let lineIndex):
+            return makeLineView(group: group, hunk: hunk, hunkIndex: hunkIndex, line: line, lineIndex: lineIndex)
+        case .comment(let comment):
+            return makeCommentBubble(comment)
+        case .moreContext:
+            return paddedRow(actionButton("More Context", action: #selector(moreContextPressed(_:)), payload: nil))
+        }
     }
 
     private func currentDiffGroups() -> [GitReviewDiffGroup] {
@@ -863,33 +987,6 @@ final class GitReviewScreenView: NSView, NSTextFieldDelegate, NSSearchFieldDeleg
     private var selectedReferenceTitle: String {
         let all = branches + stashes + commits
         return all.first(where: { $0.id == selectedReferenceID })?.title ?? "Reference"
-    }
-
-    private func makeFileDiffView(_ group: GitReviewDiffGroup) -> NSView {
-        let outer = NSStackView()
-        outer.orientation = .vertical
-        outer.alignment = .leading
-        outer.spacing = 0
-        outer.translatesAutoresizingMaskIntoConstraints = false
-        CormacDiffStyling.applyFileContainerStyle(outer)
-
-        let header = makeFileHeader(group)
-        addFullWidthArrangedSubview(selectableDiffRow(header, cursor: diffCursor(group: group, kind: .fileHeader)), to: outer)
-
-        if group.file.isBinary {
-            addFullWidthArrangedSubview(messageLabel("Binary file not shown."), to: outer)
-        } else if group.file.hunks.isEmpty {
-            addFullWidthArrangedSubview(messageLabel("No text hunks to show."), to: outer)
-        } else {
-            for (hunkIndex, hunk) in group.file.hunks.enumerated() {
-                addFullWidthArrangedSubview(makeHunkView(group: group, hunk: hunk, hunkIndex: hunkIndex), to: outer)
-            }
-        }
-
-        NSLayoutConstraint.activate([
-            outer.widthAnchor.constraint(greaterThanOrEqualToConstant: diffMinimumContentWidth),
-        ])
-        return outer
     }
 
     private func makeFileHeader(_ group: GitReviewDiffGroup) -> NSView {
@@ -937,13 +1034,7 @@ final class GitReviewScreenView: NSView, NSTextFieldDelegate, NSSearchFieldDeleg
         return header
     }
 
-    private func makeHunkView(group: GitReviewDiffGroup, hunk: DiffHunk, hunkIndex: Int) -> NSView {
-        let outer = NSStackView()
-        outer.orientation = .vertical
-        outer.alignment = .leading
-        outer.spacing = 0
-        outer.translatesAutoresizingMaskIntoConstraints = false
-
+    private func makeHunkHeaderView(group: GitReviewDiffGroup, hunk: DiffHunk, hunkIndex: Int) -> NSView {
         let header = GitReviewHoverSurfaceView()
         header.translatesAutoresizingMaskIntoConstraints = false
         CormacDiffStyling.applyHunkHeaderStyle(header)
@@ -951,11 +1042,11 @@ final class GitReviewScreenView: NSView, NSTextFieldDelegate, NSSearchFieldDeleg
         let contextBefore = actionButton("More Context", action: #selector(moreContextPressed(_:)), payload: nil)
         let title = NSTextField.cormacLabel(hunk.header, style: .monospaceCaptionMedium, color: .secondaryLabelColor)
         title.lineBreakMode = .byTruncatingMiddle
-        let comment = actionButton("Comment", action: #selector(commentHunkPressed(_:)), payload: GitReviewHunkPayload(group: group, hunk: hunk, hunkIndex: hunkIndex))
+        let payload = GitReviewHunkPayload(group: group, hunk: hunk, hunkIndex: hunkIndex)
+        let comment = actionButton("Comment", action: #selector(commentHunkPressed(_:)), payload: payload)
 
         var actions: [NSView] = [contextBefore, title, comment]
         if sidebarMode == .files {
-            let payload = GitReviewHunkPayload(group: group, hunk: hunk, hunkIndex: hunkIndex)
             switch group.source {
             case .worktree:
                 actions.append(actionButton("Stage", action: #selector(stageHunkPressed(_:)), payload: payload))
@@ -975,7 +1066,6 @@ final class GitReviewScreenView: NSView, NSTextFieldDelegate, NSSearchFieldDeleg
         header.addSubview(stack)
         header.hoverViews = [comment]
         title.setContentHuggingPriority(.defaultLow, for: .horizontal)
-        addFullWidthArrangedSubview(selectableDiffRow(header, cursor: diffCursor(group: group, kind: .hunk(hunkIndex))), to: outer)
 
         NSLayoutConstraint.activate([
             header.heightAnchor.constraint(equalToConstant: CormacDesign.Size.diffHunkHeaderHeight),
@@ -985,28 +1075,7 @@ final class GitReviewScreenView: NSView, NSTextFieldDelegate, NSSearchFieldDeleg
             stack.centerYAnchor.constraint(equalTo: header.centerYAnchor),
         ])
 
-        if let comment = comments[location(file: group.file, hunk: hunk, line: nil)] {
-            addFullWidthArrangedSubview(makeCommentBubble(comment), to: outer)
-        }
-
-        for (lineIndex, line) in hunk.lines.enumerated() {
-            addFullWidthArrangedSubview(makeLineView(group: group, hunk: hunk, hunkIndex: hunkIndex, line: line, lineIndex: lineIndex), to: outer)
-            if let comment = comments[location(file: group.file, hunk: hunk, line: line)] {
-                addFullWidthArrangedSubview(makeCommentBubble(comment), to: outer)
-            }
-        }
-
-        let contextAfter = actionButton("More Context", action: #selector(moreContextPressed(_:)), payload: nil)
-        let contextRow = paddedRow(contextAfter)
-        addFullWidthArrangedSubview(contextRow, to: outer)
-
-        return outer
-    }
-
-    private func addFullWidthArrangedSubview(_ view: NSView, to stack: NSStackView) {
-        view.translatesAutoresizingMaskIntoConstraints = false
-        stack.addArrangedSubview(view)
-        view.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
+        return selectableDiffRow(header, cursor: diffCursor(group: group, kind: .hunk(hunkIndex)))
     }
 
     private func makeLineView(
@@ -1068,7 +1137,6 @@ final class GitReviewScreenView: NSView, NSTextFieldDelegate, NSSearchFieldDeleg
             content.bottomAnchor.constraint(equalTo: row.bottomAnchor),
             row.widthAnchor.constraint(greaterThanOrEqualToConstant: diffMinimumContentWidth),
         ])
-        diffRowViews[cursor] = row
         return row
     }
 
@@ -1201,18 +1269,22 @@ final class GitReviewScreenView: NSView, NSTextFieldDelegate, NSSearchFieldDeleg
     }
 
     private func updateDiffCursorSelection() {
-        for (cursor, row) in diffRowViews {
-            row.isSelected = cursor == selectedDiffCursor
+        let visibleRows = diffTableView.rows(in: diffScrollView.contentView.documentVisibleRect)
+        if visibleRows.length > 0 {
+            diffTableView.reloadData(
+                forRowIndexes: IndexSet(integersIn: visibleRows.location..<(visibleRows.location + visibleRows.length)),
+                columnIndexes: IndexSet(integer: 0)
+            )
         }
         scrollSelectedDiffCursorIntoView()
     }
 
     private func scrollSelectedDiffCursorIntoView() {
         guard let selectedDiffCursor,
-              let row = diffRowViews[selectedDiffCursor] else {
+              let row = diffRowByCursor[selectedDiffCursor] else {
             return
         }
-        row.scrollToVisible(row.bounds.insetBy(dx: 0, dy: -32))
+        diffTableView.scrollRowToVisible(row)
     }
 
     // MARK: - Right Sidebar
@@ -1564,8 +1636,9 @@ final class GitReviewScreenView: NSView, NSTextFieldDelegate, NSSearchFieldDeleg
 
     private func loadReferenceDiff(_ reference: GitReviewReference) {
         referenceTask?.cancel()
-        clearStack(diffStackView)
-        diffStackView.addArrangedSubview(messageLabel("Loading \(reference.title)..."))
+        selectedDiffCursor = nil
+        diffSummaryLabel.stringValue = "Loading \(reference.title)..."
+        setDiffRows([.spacer(Self.diffTopInset), .message("Loading \(reference.title)..."), .spacer(Self.diffBottomInset)])
         let repository = repository
         let contextLines = contextLines
         referenceTask = Task { [weak self] in
@@ -2578,6 +2651,205 @@ private enum GitReviewSelectedDiffTarget {
     case file(GitReviewDiffGroup)
     case hunk(GitReviewHunkPayload)
     case line(GitReviewLinePayload)
+}
+
+private extension NSUserInterfaceItemIdentifier {
+    static let gitReviewDiffColumn = NSUserInterfaceItemIdentifier("GitReviewDiffColumn")
+    static let gitReviewDiffCell = NSUserInterfaceItemIdentifier("GitReviewDiffCell")
+    static let gitReviewDiffRow = NSUserInterfaceItemIdentifier("GitReviewDiffRow")
+}
+
+private enum GitReviewDiffFileChromePosition {
+    case single
+    case top
+    case middle
+    case bottom
+}
+
+private enum GitReviewDiffRowChrome {
+    case none
+    case file(GitReviewDiffFileChromePosition)
+}
+
+private enum GitReviewDiffRowKind {
+    case spacer(CGFloat)
+    case message(String)
+    case fileHeader(GitReviewDiffGroup)
+    case hunkHeader(group: GitReviewDiffGroup, hunk: DiffHunk, hunkIndex: Int)
+    case line(group: GitReviewDiffGroup, hunk: DiffHunk, hunkIndex: Int, line: DiffLine, lineIndex: Int)
+    case comment(GitReviewComment)
+    case moreContext
+}
+
+private struct GitReviewDiffRow {
+    var kind: GitReviewDiffRowKind
+    var cursor: GitReviewDiffCursor?
+    var chrome: GitReviewDiffRowChrome
+
+    static func spacer(_ height: CGFloat) -> GitReviewDiffRow {
+        GitReviewDiffRow(kind: .spacer(height), cursor: nil, chrome: .none)
+    }
+
+    static func message(_ text: String, chrome: GitReviewDiffRowChrome = .none) -> GitReviewDiffRow {
+        GitReviewDiffRow(kind: .message(text), cursor: nil, chrome: chrome)
+    }
+
+    static func fileHeader(_ group: GitReviewDiffGroup, cursor: GitReviewDiffCursor) -> GitReviewDiffRow {
+        GitReviewDiffRow(kind: .fileHeader(group), cursor: cursor, chrome: .none)
+    }
+
+    static func hunkHeader(group: GitReviewDiffGroup, hunk: DiffHunk, hunkIndex: Int, cursor: GitReviewDiffCursor) -> GitReviewDiffRow {
+        GitReviewDiffRow(kind: .hunkHeader(group: group, hunk: hunk, hunkIndex: hunkIndex), cursor: cursor, chrome: .none)
+    }
+
+    static func line(group: GitReviewDiffGroup, hunk: DiffHunk, hunkIndex: Int, line: DiffLine, lineIndex: Int, cursor: GitReviewDiffCursor) -> GitReviewDiffRow {
+        GitReviewDiffRow(kind: .line(group: group, hunk: hunk, hunkIndex: hunkIndex, line: line, lineIndex: lineIndex), cursor: cursor, chrome: .none)
+    }
+
+    static func comment(_ comment: GitReviewComment) -> GitReviewDiffRow {
+        GitReviewDiffRow(kind: .comment(comment), cursor: nil, chrome: .none)
+    }
+
+    static var moreContext: GitReviewDiffRow {
+        GitReviewDiffRow(kind: .moreContext, cursor: nil, chrome: .none)
+    }
+
+    func height(availableWidth: CGFloat) -> CGFloat {
+        switch kind {
+        case .spacer(let height):
+            return height
+        case .message:
+            return 32
+        case .fileHeader:
+            return 42
+        case .hunkHeader:
+            return CormacDesign.Size.diffHunkHeaderHeight
+        case .line:
+            return CormacDesign.Size.diffLineHeight
+        case .moreContext:
+            return 32
+        case .comment(let comment):
+            let width = max(260, availableWidth - 140)
+            let rect = NSString(string: comment.body).boundingRect(
+                with: NSSize(width: width, height: .greatestFiniteMagnitude),
+                options: [.usesLineFragmentOrigin, .usesFontLeading],
+                attributes: [.font: CormacLabelStyle.caption.font]
+            )
+            return max(44, ceil(rect.height) + 18)
+        }
+    }
+}
+
+private extension Array where Element == GitReviewDiffRow {
+    mutating func markFileChrome(from startIndex: Int) {
+        guard indices.contains(startIndex), startIndex < count else { return }
+        let endIndex = count - 1
+        if startIndex == endIndex {
+            self[startIndex].chrome = .file(.single)
+            return
+        }
+        for index in startIndex...endIndex {
+            if index == startIndex {
+                self[index].chrome = .file(.top)
+            } else if index == endIndex {
+                self[index].chrome = .file(.bottom)
+            } else {
+                self[index].chrome = .file(.middle)
+            }
+        }
+    }
+}
+
+@MainActor
+private final class GitReviewDiffTableView: NSTableView {
+    override func drawBackground(inClipRect clipRect: NSRect) {
+        CormacDesign.Color.appBackground.setFill()
+        clipRect.fill()
+    }
+}
+
+@MainActor
+private final class GitReviewDiffTableRowView: NSTableRowView {
+    var chrome: GitReviewDiffRowChrome = .none {
+        didSet { needsDisplay = true }
+    }
+
+    override var isEmphasized: Bool {
+        get { false }
+        set {}
+    }
+
+    override func drawBackground(in dirtyRect: NSRect) {
+        super.drawBackground(in: dirtyRect)
+        guard case .file(let position) = chrome else { return }
+
+        let rect = bounds.insetBy(dx: GitReviewScreenView.diffHorizontalInset, dy: 0)
+        CormacDesign.Color.diffFileBackground.setFill()
+        rect.fill()
+
+        let border = CormacDesign.Color.elevatedBorder
+        border.setStroke()
+        let path = NSBezierPath()
+        path.lineWidth = 1
+        let minX = rect.minX + 0.5
+        let maxX = rect.maxX - 0.5
+        let minY = rect.minY + 0.5
+        let maxY = rect.maxY - 0.5
+
+        path.move(to: NSPoint(x: minX, y: rect.minY))
+        path.line(to: NSPoint(x: minX, y: rect.maxY))
+        path.move(to: NSPoint(x: maxX, y: rect.minY))
+        path.line(to: NSPoint(x: maxX, y: rect.maxY))
+
+        switch position {
+        case .single:
+            let rounded = NSBezierPath(
+                roundedRect: NSRect(x: minX, y: minY, width: max(0, maxX - minX), height: max(0, maxY - minY)),
+                xRadius: CormacDesign.CornerRadius.card,
+                yRadius: CormacDesign.CornerRadius.card
+            )
+            rounded.lineWidth = 1
+            rounded.stroke()
+            return
+        case .top:
+            path.move(to: NSPoint(x: minX, y: minY))
+            path.line(to: NSPoint(x: maxX, y: minY))
+        case .middle:
+            break
+        case .bottom:
+            path.move(to: NSPoint(x: minX, y: maxY))
+            path.line(to: NSPoint(x: maxX, y: maxY))
+        }
+        path.stroke()
+    }
+
+    override func drawSelection(in dirtyRect: NSRect) {}
+}
+
+@MainActor
+private final class GitReviewDiffTableCellView: NSTableCellView {
+    private weak var hostedView: NSView?
+    private var hostedConstraints: [NSLayoutConstraint] = []
+
+    func configure(content: NSView?, horizontalInset: CGFloat, minimumContentWidth: CGFloat) {
+        NSLayoutConstraint.deactivate(hostedConstraints)
+        hostedConstraints.removeAll()
+        hostedView?.removeFromSuperview()
+        hostedView = nil
+
+        guard let content else { return }
+        content.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(content)
+        hostedView = content
+        hostedConstraints = [
+            content.leadingAnchor.constraint(equalTo: leadingAnchor, constant: horizontalInset),
+            content.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -horizontalInset),
+            content.topAnchor.constraint(equalTo: topAnchor),
+            content.bottomAnchor.constraint(equalTo: bottomAnchor),
+            content.widthAnchor.constraint(greaterThanOrEqualToConstant: minimumContentWidth),
+        ]
+        NSLayoutConstraint.activate(hostedConstraints)
+    }
 }
 
 @MainActor
