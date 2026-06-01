@@ -1820,6 +1820,14 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NST
         }
     }
 
+    @objc func toggleGitBranchReviewScreen(_ sender: Any?) {
+        if gitReviewScreen?.isBranchReviewScreen == true {
+            exitGitReviewScreen()
+        } else {
+            enterGitBranchReviewScreen()
+        }
+    }
+
     /// Called from the surface-close notification handler when the quick
     /// terminal's process exits (e.g. `exit`). Closes the panel and clears
     /// its surface so the next open spawns a fresh process.
@@ -4274,10 +4282,50 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NST
         }
     }
 
-    private func installGitReviewScreen(repositoryURL: URL, workspaceID: Workspace.ID) {
+    private func enterGitBranchReviewScreen() {
+        guard let workspace else {
+            NSSound.beep()
+            return
+        }
+
+        if maximizedOverlay != nil {
+            exitMaximized()
+        }
+
+        let workspaceID = workspace.id
+        let workingDirectory = workspaceWorkingDirectory(for: workspaceID)
+        Task { [weak self, workspaceID, workingDirectory] in
+            do {
+                let repositoryURL = try await GitRepository.discover(from: workingDirectory)
+                let repository = GitRepository(rootURL: repositoryURL.standardizedFileURL)
+                let status = try await repository.status()
+                await MainActor.run {
+                    guard let self,
+                          self.store.activeWorkspaceID == workspaceID else {
+                        return
+                    }
+                    self.presentGitBranchReviewBasePicker(
+                        repositoryURL: repositoryURL.standardizedFileURL,
+                        workspaceID: workspaceID,
+                        status: status
+                    )
+                }
+            } catch {
+                await MainActor.run {
+                    self?.presentGitReviewError(error)
+                }
+            }
+        }
+    }
+
+    private func installGitReviewScreen(
+        repositoryURL: URL,
+        workspaceID: Workspace.ID,
+        mode: GitReviewScreenMode = .workingTree
+    ) {
         exitGitReviewScreen()
 
-        let screen = GitReviewScreenView(repositoryURL: repositoryURL)
+        let screen = GitReviewScreenView(repositoryURL: repositoryURL, mode: mode)
         screen.translatesAutoresizingMaskIntoConstraints = false
         screen.onClose = { [weak self] in
             self?.exitGitReviewScreen()
@@ -4343,6 +4391,97 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NST
             alert.beginSheetModal(for: window)
         } else {
             alert.runModal()
+        }
+    }
+
+    private func presentGitBranchReviewBasePicker(
+        repositoryURL: URL,
+        workspaceID: Workspace.ID,
+        status: VikerGitStatus
+    ) {
+        let branches = status.branches
+            .filter { !$0.isCurrent }
+            .sorted(by: compareBranchReviewBaseOptions)
+        guard !branches.isEmpty else {
+            let alert = NSAlert()
+            alert.alertStyle = .warning
+            alert.messageText = "Git branch review unavailable"
+            alert.informativeText = "No other local or remote branches are available to compare against."
+            alert.addButton(withTitle: "OK")
+            if let window {
+                alert.beginSheetModal(for: window)
+            } else {
+                alert.runModal()
+            }
+            return
+        }
+
+        let popup = NSPopUpButton(frame: NSRect(x: 0, y: 0, width: 360, height: 28), pullsDown: false)
+        for branch in branches {
+            let suffix = branch.isRemote ? "  remote" : "  local"
+            popup.addItem(withTitle: "\(branch.name)\(suffix)")
+            popup.lastItem?.representedObject = branch.name
+        }
+        popup.selectItem(at: preferredBranchReviewBaseIndex(in: branches))
+
+        let container = NSView(frame: NSRect(x: 0, y: 0, width: 360, height: 52))
+        let label = NSTextField.cormacLabel("Base branch", style: .captionMedium)
+        label.frame = NSRect(x: 0, y: 32, width: 360, height: 18)
+        popup.frame = NSRect(x: 0, y: 0, width: 360, height: 28)
+        container.addSubview(label)
+        container.addSubview(popup)
+
+        let currentBranch = status.branch ?? "HEAD"
+        let alert = NSAlert()
+        alert.alertStyle = .informational
+        alert.messageText = "Review branch changes"
+        alert.informativeText = "Choose the base branch to compare against \(currentBranch)."
+        alert.accessoryView = container
+        alert.addButton(withTitle: "Review")
+        alert.addButton(withTitle: "Cancel")
+
+        let handleResponse: (NSApplication.ModalResponse) -> Void = { [weak self, weak popup] response in
+            guard response == .alertFirstButtonReturn,
+                  let self,
+                  self.store.activeWorkspaceID == workspaceID,
+                  let baseBranch = popup?.selectedItem?.representedObject as? String else {
+                return
+            }
+            self.installGitReviewScreen(
+                repositoryURL: repositoryURL,
+                workspaceID: workspaceID,
+                mode: .branchReview(baseBranch: baseBranch)
+            )
+        }
+
+        if let window {
+            alert.beginSheetModal(for: window, completionHandler: handleResponse)
+        } else {
+            handleResponse(alert.runModal())
+        }
+    }
+
+    private func compareBranchReviewBaseOptions(_ lhs: VikerGitBranch, _ rhs: VikerGitBranch) -> Bool {
+        let lhsPriority = branchReviewBasePriority(lhs)
+        let rhsPriority = branchReviewBasePriority(rhs)
+        if lhsPriority != rhsPriority { return lhsPriority < rhsPriority }
+        if lhs.isRemote != rhs.isRemote { return !lhs.isRemote && rhs.isRemote }
+        return lhs.name.localizedCaseInsensitiveCompare(rhs.name) == .orderedAscending
+    }
+
+    private func preferredBranchReviewBaseIndex(in branches: [VikerGitBranch]) -> Int {
+        branches.indices.min { branchReviewBasePriority(branches[$0]) < branchReviewBasePriority(branches[$1]) } ?? 0
+    }
+
+    private func branchReviewBasePriority(_ branch: VikerGitBranch) -> Int {
+        switch branch.name.lowercased() {
+        case "main": return 0
+        case "master": return 1
+        case "develop": return 2
+        case "dev": return 3
+        case "origin/main": return 4
+        case "origin/master": return 5
+        default: return branch.isRemote ? 20 : 10
         }
     }
 

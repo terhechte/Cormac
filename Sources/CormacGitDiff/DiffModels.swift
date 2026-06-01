@@ -94,6 +94,7 @@ public struct DiffHunk: Identifiable, Sendable, Equatable {
     public let header: String
     public let lines: [DiffLine]
     public let rawLines: [String]
+    public let rawPatch: String
 
     public init(
         sourceID: String? = nil,
@@ -103,7 +104,8 @@ public struct DiffHunk: Identifiable, Sendable, Equatable {
         newCount: Int,
         header: String,
         lines: [DiffLine],
-        rawLines: [String]
+        rawLines: [String],
+        rawPatch: String = ""
     ) {
         self.sourceID = sourceID ?? "\(oldStart):\(oldCount):\(newStart):\(newCount):\(header)"
         self.oldStart = oldStart
@@ -113,6 +115,7 @@ public struct DiffHunk: Identifiable, Sendable, Equatable {
         self.header = header
         self.lines = lines
         self.rawLines = rawLines
+        self.rawPatch = rawPatch
         self.id = self.sourceID
     }
 }
@@ -282,7 +285,8 @@ public extension DiffHunk {
             newCount: Int.clampedFromUInt64(hunk.newLines),
             header: hunk.header,
             lines: lines,
-            rawLines: rawLines
+            rawLines: rawLines,
+            rawPatch: hunk.rawPatch
         )
     }
 }

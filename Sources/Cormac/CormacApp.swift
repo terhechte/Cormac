@@ -956,6 +956,8 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate
             activeController()?.toggleWorkNotesSidebar(nil)
         case .toggleGitReviewScreen:
             activeController()?.toggleGitReviewScreen(nil)
+        case .toggleGitBranchReviewScreen:
+            activeController()?.toggleGitBranchReviewScreen(nil)
         case .composeTerminalCommand:
             activeController()?.showTerminalCommandComposer()
         case .toggleMinimap:
