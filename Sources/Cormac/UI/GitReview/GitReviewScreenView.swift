@@ -119,6 +119,7 @@ final class GitReviewScreenView: NSView, NSTextFieldDelegate, NSSearchFieldDeleg
     private var searchMatches: [GitReviewSearchMatch] = []
     private var selectedDiffCursor: GitReviewDiffCursor?
     private var diffRowViews: [GitReviewDiffCursor: GitReviewSelectableDiffRowView] = [:]
+    private var diffNavigationMode: GitReviewDiffNavigationMode = .hunk
     private var contextLines: UInt64 = 3
     private var activeFilters = Set<ReviewFilter>()
     private var isTreeMode = false
@@ -755,7 +756,7 @@ final class GitReviewScreenView: NSView, NSTextFieldDelegate, NSSearchFieldDeleg
             updateSearchMatches(groups: [])
             return
         }
-        reconcileSelectedDiffCursor(with: diffItems(for: groups))
+        reconcileSelectedDiffCursor(with: navigableDiffItems(for: groups))
 
         let fileCount = Set(groups.map(\.file.pathForGit)).count
         let hunkCount = groups.reduce(0) { $0 + $1.file.hunks.count }
@@ -1037,6 +1038,88 @@ final class GitReviewScreenView: NSView, NSTextFieldDelegate, NSSearchFieldDeleg
         }
     }
 
+    private func hunkItems(for groups: [GitReviewDiffGroup]) -> [GitReviewDiffCursor] {
+        groups.flatMap { group in
+            group.file.hunks.indices.map { hunkIndex in
+                diffCursor(group: group, kind: .hunk(hunkIndex))
+            }
+        }
+    }
+
+    private func fileHeaderItems(for groups: [GitReviewDiffGroup]) -> [GitReviewDiffCursor] {
+        groups.map { diffCursor(group: $0, kind: .fileHeader) }
+    }
+
+    private func navigableDiffItems(for groups: [GitReviewDiffGroup]) -> [GitReviewDiffCursor] {
+        switch diffNavigationMode {
+        case .hunk:
+            let hunks = hunkItems(for: groups)
+            return hunks.isEmpty ? fileHeaderItems(for: groups) : hunks
+        case .line:
+            if let hunkCursor = currentHunkCursor(in: groups) {
+                let lines = lineItems(for: hunkCursor, in: groups)
+                if !lines.isEmpty {
+                    return lines
+                }
+            }
+            let hunks = hunkItems(for: groups)
+            return hunks.isEmpty ? fileHeaderItems(for: groups) : hunks
+        }
+    }
+
+    private func currentHunkCursor(in groups: [GitReviewDiffGroup]) -> GitReviewDiffCursor? {
+        if let selectedDiffCursor,
+           let hunkCursor = hunkCursor(for: selectedDiffCursor, in: groups) {
+            return hunkCursor
+        }
+        return hunkItems(for: groups).first
+    }
+
+    private func hunkCursor(for cursor: GitReviewDiffCursor, in groups: [GitReviewDiffGroup]) -> GitReviewDiffCursor? {
+        guard let group = groups.first(where: {
+            $0.source == cursor.source && $0.file.pathForGit == cursor.filePath
+        }) else {
+            return nil
+        }
+
+        switch cursor.kind {
+        case .fileHeader:
+            guard group.file.hunks.indices.contains(0) else { return nil }
+            return diffCursor(group: group, kind: .hunk(0))
+        case .hunk(let hunkIndex), .line(let hunkIndex, _):
+            guard group.file.hunks.indices.contains(hunkIndex) else { return nil }
+            return diffCursor(group: group, kind: .hunk(hunkIndex))
+        }
+    }
+
+    private func lineItems(for hunkCursor: GitReviewDiffCursor, in groups: [GitReviewDiffGroup]) -> [GitReviewDiffCursor] {
+        guard case .hunk(let hunkIndex) = hunkCursor.kind,
+              let group = groups.first(where: {
+                  $0.source == hunkCursor.source && $0.file.pathForGit == hunkCursor.filePath
+              }),
+              group.file.hunks.indices.contains(hunkIndex) else {
+            return []
+        }
+        return group.file.hunks[hunkIndex].lines.indices.map { lineIndex in
+            diffCursor(group: group, kind: .line(hunkIndex, lineIndex))
+        }
+    }
+
+    private func preferredLineCursor(for hunkCursor: GitReviewDiffCursor, in groups: [GitReviewDiffGroup]) -> GitReviewDiffCursor? {
+        guard case .hunk(let hunkIndex) = hunkCursor.kind,
+              let group = groups.first(where: {
+                  $0.source == hunkCursor.source && $0.file.pathForGit == hunkCursor.filePath
+              }),
+              group.file.hunks.indices.contains(hunkIndex) else {
+            return nil
+        }
+
+        let hunk = group.file.hunks[hunkIndex]
+        let preferredIndex = hunk.lines.enumerated().first(where: { $0.element.isChange })?.offset
+            ?? hunk.lines.indices.first
+        return preferredIndex.map { diffCursor(group: group, kind: .line(hunkIndex, $0)) }
+    }
+
     private func reconcileSelectedDiffCursor(with items: [GitReviewDiffCursor]) {
         guard !items.isEmpty else {
             selectedDiffCursor = nil
@@ -1162,6 +1245,7 @@ final class GitReviewScreenView: NSView, NSTextFieldDelegate, NSSearchFieldDeleg
     private func setSidebarMode(_ mode: SidebarMode) {
         sidebarMode = mode
         sidebarModeControl.selectedSegment = mode.rawValue
+        diffNavigationMode = .hunk
         selectedReferenceID = nil
         referenceFiles = []
         renderSidebar()
@@ -1373,6 +1457,7 @@ final class GitReviewScreenView: NSView, NSTextFieldDelegate, NSSearchFieldDeleg
     private func selectFile(_ path: String, event: NSEvent) {
         selectedReferenceID = nil
         referenceFiles = []
+        diffNavigationMode = .hunk
         if event.modifierFlags.contains(.command) {
             if selectedFilePaths.contains(path) {
                 selectedFilePaths.remove(path)
@@ -1389,6 +1474,7 @@ final class GitReviewScreenView: NSView, NSTextFieldDelegate, NSSearchFieldDeleg
 
     private func selectFolder(_ path: String, event: NSEvent) {
         let paths = Set(visibleFiles.map(\.path).filter { $0 == path || $0.hasPrefix(path + "/") })
+        diffNavigationMode = .hunk
         if event.modifierFlags.contains(.command) {
             selectedFilePaths.formSymmetricDifference(paths)
         } else {
@@ -1401,6 +1487,7 @@ final class GitReviewScreenView: NSView, NSTextFieldDelegate, NSSearchFieldDeleg
 
     private func selectReference(_ reference: GitReviewReference) {
         selectedReferenceID = reference.id
+        diffNavigationMode = .hunk
         focusedRegion = .sidebar
         renderSidebar()
         loadReferenceDiff(reference)
@@ -1805,14 +1892,37 @@ final class GitReviewScreenView: NSView, NSTextFieldDelegate, NSSearchFieldDeleg
         guard AppPreferences.shared.vimBindingsEnabled,
               embeddedEditor == nil,
               commentComposer == nil,
-              !isEditingOwnedTextField(),
-              event.modifierFlags.intersection([.command, .control, .option]).isEmpty else {
+              !isEditingOwnedTextField() else {
+            return false
+        }
+
+        if focusedRegion == .diff,
+           event.modifierFlags.contains(.control),
+           event.modifierFlags.intersection([.command, .option]).isEmpty {
+            let key = event.charactersIgnoringModifiers?.lowercased() ?? ""
+            switch (key, event.keyCode) {
+            case ("d", _), (_, 2):
+                moveHunkCursor(by: 1)
+                return true
+            case ("u", _), (_, 32):
+                moveHunkCursor(by: -1)
+                return true
+            default:
+                break
+            }
+        }
+
+        guard event.modifierFlags.intersection([.command, .control, .option]).isEmpty else {
             return false
         }
 
         switch event.keyCode {
         case 53:
             if focusedRegion == .diff {
+                if diffNavigationMode == .line {
+                    enterHunkNavigationMode()
+                    return true
+                }
                 focusedRegion = .sidebar
                 return true
             }
@@ -1826,7 +1936,7 @@ final class GitReviewScreenView: NSView, NSTextFieldDelegate, NSSearchFieldDeleg
             focusedRegion = .sidebar
             return true
         case "l", "\r":
-            focusedRegion = .diff
+            focusDiffForKeyboardNavigation()
             return true
         case "j":
             if focusedRegion == .diff {
@@ -1866,6 +1976,12 @@ final class GitReviewScreenView: NSView, NSTextFieldDelegate, NSSearchFieldDeleg
         case "v":
             setDiffPresentationMode(diffPresentationMode == .unified ? .split : .unified)
             return true
+        case "a":
+            if focusedRegion == .diff {
+                enterLineNavigationMode()
+                return true
+            }
+            return false
         case "f":
             window?.makeFirstResponder(typeFilterField)
             return true
@@ -2004,6 +2120,7 @@ final class GitReviewScreenView: NSView, NSTextFieldDelegate, NSSearchFieldDeleg
         let currentIndex = currentPath.flatMap { path in visibleFiles.firstIndex { $0.path == path } } ?? 0
         let nextIndex = min(max(currentIndex + delta, 0), visibleFiles.count - 1)
         selectedFilePaths = [visibleFiles[nextIndex].path]
+        diffNavigationMode = .hunk
         renderSidebar()
         renderDiff()
     }
@@ -2016,12 +2133,83 @@ final class GitReviewScreenView: NSView, NSTextFieldDelegate, NSSearchFieldDeleg
     }
 
     private func moveDiffCursor(by delta: Int) {
-        let items = diffItems(for: currentDiffGroups())
-        guard !items.isEmpty else { return }
-        reconcileSelectedDiffCursor(with: items)
-        let currentIndex = selectedDiffCursor.flatMap { items.firstIndex(of: $0) } ?? 0
+        switch diffNavigationMode {
+        case .hunk:
+            moveHunkCursor(by: delta)
+        case .line:
+            moveLineCursor(by: delta)
+        }
+    }
+
+    private func moveHunkCursor(by delta: Int) {
+        let groups = currentDiffGroups()
+        let items = hunkItems(for: groups)
+        guard !items.isEmpty else {
+            reconcileSelectedDiffCursor(with: fileHeaderItems(for: groups))
+            updateDiffCursorSelection()
+            return
+        }
+
+        let currentIndex = currentHunkCursor(in: groups).flatMap { items.firstIndex(of: $0) }
+            ?? (delta >= 0 ? -1 : items.count)
         let nextIndex = min(max(currentIndex + delta, 0), items.count - 1)
+        let nextHunk = items[nextIndex]
+        if diffNavigationMode == .line,
+           let lineCursor = preferredLineCursor(for: nextHunk, in: groups) {
+            selectedDiffCursor = lineCursor
+        } else {
+            selectedDiffCursor = nextHunk
+        }
+        updateDiffCursorSelection()
+    }
+
+    private func moveLineCursor(by delta: Int) {
+        let groups = currentDiffGroups()
+        guard let hunkCursor = currentHunkCursor(in: groups) else {
+            moveHunkCursor(by: delta)
+            return
+        }
+
+        let items = lineItems(for: hunkCursor, in: groups)
+        guard !items.isEmpty else {
+            NSSound.beep()
+            return
+        }
+
+        let currentIndex = selectedDiffCursor.flatMap { items.firstIndex(of: $0) }
+        let fallbackIndex = preferredLineCursor(for: hunkCursor, in: groups)
+            .flatMap { items.firstIndex(of: $0) } ?? 0
+        let nextIndex = currentIndex.map { min(max($0 + delta, 0), items.count - 1) } ?? fallbackIndex
         selectedDiffCursor = items[nextIndex]
+        updateDiffCursorSelection()
+    }
+
+    private func focusDiffForKeyboardNavigation() {
+        focusedRegion = .diff
+        enterHunkNavigationMode()
+    }
+
+    private func enterHunkNavigationMode() {
+        diffNavigationMode = .hunk
+        let groups = currentDiffGroups()
+        if let hunkCursor = currentHunkCursor(in: groups) {
+            selectedDiffCursor = hunkCursor
+        } else {
+            reconcileSelectedDiffCursor(with: fileHeaderItems(for: groups))
+        }
+        updateDiffCursorSelection()
+    }
+
+    private func enterLineNavigationMode() {
+        diffNavigationMode = .line
+        let groups = currentDiffGroups()
+        guard let hunkCursor = currentHunkCursor(in: groups),
+              let lineCursor = preferredLineCursor(for: hunkCursor, in: groups) else {
+            diffNavigationMode = .hunk
+            NSSound.beep()
+            return
+        }
+        selectedDiffCursor = lineCursor
         updateDiffCursorSelection()
     }
 
@@ -2285,6 +2473,11 @@ final class GitReviewScreenView: NSView, NSTextFieldDelegate, NSSearchFieldDeleg
 private enum GitReviewFocusRegion {
     case sidebar
     case diff
+}
+
+private enum GitReviewDiffNavigationMode {
+    case hunk
+    case line
 }
 
 private struct GitReviewDiffCursor: Hashable {
