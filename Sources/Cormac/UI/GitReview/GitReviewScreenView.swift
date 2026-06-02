@@ -66,7 +66,7 @@ struct GitReviewCapabilities: Equatable, Sendable {
 }
 
 @MainActor
-final class GitReviewScreenView: NSView, NSTextFieldDelegate, NSSearchFieldDelegate, NSTableViewDataSource, NSTableViewDelegate {
+final class GitReviewScreenView: NSView, NSTextFieldDelegate, NSSearchFieldDelegate, NSTableViewDataSource, NSTableViewDelegate, NSSplitViewDelegate {
     var onClose: (() -> Void)?
     var onCommit: (() -> Void)?
     var onPush: (() -> Void)?
@@ -131,9 +131,10 @@ final class GitReviewScreenView: NSView, NSTextFieldDelegate, NSSearchFieldDeleg
         style: .toolbarToggle
     )
 
+    private let mainSplitView = NSSplitView()
+    private let splitContentContainer = NSView()
     private let leftSidebar = NSView()
     private let leftBackground = CormacSidebarBackgroundView()
-    private let sidebarResizeHandle = GitReviewSidebarResizeHandleView()
     private let sidebarModeControl = NSSegmentedControl(labels: ["Files", "Stashes", "Branches", "Commits"], trackingMode: .selectOne, target: nil, action: nil)
     private let treeModeControl = NSSegmentedControl(labels: ["List", "Tree"], trackingMode: .selectOne, target: nil, action: nil)
     private let stagedFilterButton = NSButton.cormacButton(title: "Staged", target: nil, action: nil, style: .toolbarCompact)
@@ -246,8 +247,7 @@ final class GitReviewScreenView: NSView, NSTextFieldDelegate, NSSearchFieldDeleg
     private var loadedChatConversations: [ACPAgentPastConversation] = []
     private var chatConversationLoadTask: Task<Void, Never>?
     private weak var activeChatContentView: NSView?
-    private var leftWidthConstraint: NSLayoutConstraint?
-    private var sidebarResizeStartWidth: CGFloat?
+    private var didSetInitialSidebarSplitPosition = false
 
     fileprivate static let diffHorizontalInset: CGFloat = 14
     fileprivate static let diffTopInset: CGFloat = 14
@@ -331,6 +331,8 @@ final class GitReviewScreenView: NSView, NSTextFieldDelegate, NSSearchFieldDeleg
 
     override func layout() {
         super.layout()
+        configureInitialSidebarSplitPositionIfNeeded()
+        clampSidebarSplitPositionIfNeeded()
         updateDiffTableColumnWidth()
     }
 
@@ -356,6 +358,8 @@ final class GitReviewScreenView: NSView, NSTextFieldDelegate, NSSearchFieldDeleg
         wantsLayer = true
         layer?.backgroundColor = CormacDesign.Color.appBackground.cgColor
         windowBar.layer?.backgroundColor = CormacDesign.Color.stripBackground.cgColor
+        mainSplitView.layer?.backgroundColor = CormacDesign.Color.appBackground.cgColor
+        splitContentContainer.layer?.backgroundColor = CormacDesign.Color.appBackground.cgColor
         mainContainer.layer?.backgroundColor = CormacDesign.Color.appBackground.cgColor
         diffToolbar.layer?.backgroundColor = CormacDesign.Color.stripBackground.cgColor
         diffVimStatusBar.layer?.backgroundColor = CormacDesign.Color.stripBackground.cgColor
@@ -363,7 +367,6 @@ final class GitReviewScreenView: NSView, NSTextFieldDelegate, NSSearchFieldDeleg
         editorToolbar.layer?.backgroundColor = CormacDesign.Color.stripBackground.cgColor
         chatHeaderView.layer?.backgroundColor = CormacDesign.Color.stripBackground.cgColor
         chatSetupView.layer?.backgroundColor = CormacDesign.Color.diffFileBackground.cgColor
-        sidebarResizeHandle.applyTheme()
         styleTopBarButton(commitButton, isPrimary: true)
         styleTopBarButton(pushButton, isPrimary: false)
         styleTopBarButton(copyCommentsButton, isPrimary: false)
@@ -468,18 +471,20 @@ final class GitReviewScreenView: NSView, NSTextFieldDelegate, NSSearchFieldDeleg
         setupLeftSidebar()
         setupMainArea()
         setupRightSidebar()
-        setupSidebarResizeHandle()
+        setupSplitView()
 
         addSubview(windowBar)
-        addSubview(leftSidebar)
-        addSubview(sidebarResizeHandle)
-        addSubview(mainContainer)
-        addSubview(rightSidebar)
+        addSubview(mainSplitView)
+
+        mainSplitView.addArrangedSubview(leftSidebar)
+        mainSplitView.addArrangedSubview(splitContentContainer)
+        mainSplitView.setHoldingPriority(.init(255), forSubviewAt: 0)
+        mainSplitView.setHoldingPriority(.init(250), forSubviewAt: 1)
+        splitContentContainer.addSubview(mainContainer)
+        splitContentContainer.addSubview(rightSidebar)
 
         let rightWidth = rightSidebar.widthAnchor.constraint(equalToConstant: 0)
         rightWidthConstraint = rightWidth
-        let leftWidth = leftSidebar.widthAnchor.constraint(equalToConstant: Self.defaultLeftSidebarWidth)
-        leftWidthConstraint = leftWidth
 
         NSLayoutConstraint.activate([
             windowBar.leadingAnchor.constraint(equalTo: leadingAnchor),
@@ -487,51 +492,96 @@ final class GitReviewScreenView: NSView, NSTextFieldDelegate, NSSearchFieldDeleg
             windowBar.topAnchor.constraint(equalTo: topAnchor),
             windowBar.heightAnchor.constraint(equalToConstant: 40),
 
-            leftSidebar.leadingAnchor.constraint(equalTo: leadingAnchor),
-            leftSidebar.topAnchor.constraint(equalTo: windowBar.bottomAnchor),
-            leftSidebar.bottomAnchor.constraint(equalTo: bottomAnchor),
-            leftWidth,
+            mainSplitView.leadingAnchor.constraint(equalTo: leadingAnchor),
+            mainSplitView.trailingAnchor.constraint(equalTo: trailingAnchor),
+            mainSplitView.topAnchor.constraint(equalTo: windowBar.bottomAnchor),
+            mainSplitView.bottomAnchor.constraint(equalTo: bottomAnchor),
 
-            sidebarResizeHandle.leadingAnchor.constraint(equalTo: leftSidebar.trailingAnchor),
-            sidebarResizeHandle.topAnchor.constraint(equalTo: windowBar.bottomAnchor),
-            sidebarResizeHandle.bottomAnchor.constraint(equalTo: bottomAnchor),
-            sidebarResizeHandle.widthAnchor.constraint(equalToConstant: GitReviewSidebarResizeHandleView.width),
-
-            rightSidebar.trailingAnchor.constraint(equalTo: trailingAnchor),
-            rightSidebar.topAnchor.constraint(equalTo: windowBar.bottomAnchor),
-            rightSidebar.bottomAnchor.constraint(equalTo: bottomAnchor),
+            rightSidebar.trailingAnchor.constraint(equalTo: splitContentContainer.trailingAnchor),
+            rightSidebar.topAnchor.constraint(equalTo: splitContentContainer.topAnchor),
+            rightSidebar.bottomAnchor.constraint(equalTo: splitContentContainer.bottomAnchor),
             rightWidth,
 
-            mainContainer.leadingAnchor.constraint(equalTo: sidebarResizeHandle.trailingAnchor),
+            mainContainer.leadingAnchor.constraint(equalTo: splitContentContainer.leadingAnchor),
             mainContainer.trailingAnchor.constraint(equalTo: rightSidebar.leadingAnchor),
-            mainContainer.topAnchor.constraint(equalTo: windowBar.bottomAnchor),
-            mainContainer.bottomAnchor.constraint(equalTo: bottomAnchor),
+            mainContainer.topAnchor.constraint(equalTo: splitContentContainer.topAnchor),
+            mainContainer.bottomAnchor.constraint(equalTo: splitContentContainer.bottomAnchor),
         ])
     }
 
-    private func setupSidebarResizeHandle() {
-        sidebarResizeHandle.translatesAutoresizingMaskIntoConstraints = false
-        sidebarResizeHandle.onDragStart = { [weak self] in
-            guard let self else { return }
-            sidebarResizeStartWidth = leftWidthConstraint?.constant ?? Self.defaultLeftSidebarWidth
+    private func setupSplitView() {
+        mainSplitView.translatesAutoresizingMaskIntoConstraints = false
+        mainSplitView.isVertical = true
+        mainSplitView.dividerStyle = .thin
+        mainSplitView.delegate = self
+        mainSplitView.wantsLayer = true
+
+        splitContentContainer.translatesAutoresizingMaskIntoConstraints = false
+        splitContentContainer.wantsLayer = true
+    }
+
+    private func configureInitialSidebarSplitPositionIfNeeded() {
+        guard !didSetInitialSidebarSplitPosition,
+              mainSplitView.subviews.count > 1,
+              mainSplitView.bounds.width > 0 else {
+            return
         }
-        sidebarResizeHandle.onDrag = { [weak self] delta in
-            guard let self else { return }
-            let startWidth = sidebarResizeStartWidth ?? leftWidthConstraint?.constant ?? Self.defaultLeftSidebarWidth
-            setLeftSidebarWidth(startWidth + delta)
+        didSetInitialSidebarSplitPosition = true
+        mainSplitView.setPosition(clampedSidebarSplitPosition(Self.defaultLeftSidebarWidth), ofDividerAt: 0)
+    }
+
+    private func clampSidebarSplitPositionIfNeeded() {
+        guard didSetInitialSidebarSplitPosition,
+              mainSplitView.subviews.count > 1,
+              mainSplitView.bounds.width > 0 else {
+            return
         }
-        sidebarResizeHandle.onDragEnd = { [weak self] in
-            self?.sidebarResizeStartWidth = nil
+        let currentWidth = leftSidebar.frame.width
+        let clampedWidth = clampedSidebarSplitPosition(currentWidth)
+        if abs(currentWidth - clampedWidth) > 0.5 {
+            mainSplitView.setPosition(clampedWidth, ofDividerAt: 0)
         }
     }
 
-    private func setLeftSidebarWidth(_ width: CGFloat) {
+    private func clampedSidebarSplitPosition(_ width: CGFloat) -> CGFloat {
+        min(max(width, Self.minimumLeftSidebarWidth), maximumSidebarSplitPosition())
+    }
+
+    private func maximumSidebarSplitPosition() -> CGFloat {
+        guard mainSplitView.bounds.width > 0 else {
+            return Self.maximumLeftSidebarWidth
+        }
         let rightWidth = rightWidthConstraint?.constant ?? 0
-        let availableMaximum = bounds.width > 0
-            ? max(Self.minimumLeftSidebarWidth, bounds.width - rightWidth - Self.minimumMainContentWidth)
-            : Self.maximumLeftSidebarWidth
-        let maximum = max(Self.minimumLeftSidebarWidth, min(Self.maximumLeftSidebarWidth, availableMaximum))
-        leftWidthConstraint?.constant = min(max(width, Self.minimumLeftSidebarWidth), maximum)
+        let contentMinimumWidth = Self.minimumMainContentWidth + rightWidth
+        let availableMaximum = mainSplitView.bounds.width - contentMinimumWidth
+        return max(Self.minimumLeftSidebarWidth, min(Self.maximumLeftSidebarWidth, availableMaximum))
+    }
+
+    func splitView(_ splitView: NSSplitView, constrainMinCoordinate proposedMinimumPosition: CGFloat, ofSubviewAt dividerIndex: Int) -> CGFloat {
+        guard splitView === mainSplitView, dividerIndex == 0 else {
+            return proposedMinimumPosition
+        }
+        return Self.minimumLeftSidebarWidth
+    }
+
+    func splitView(_ splitView: NSSplitView, constrainMaxCoordinate proposedMaximumPosition: CGFloat, ofSubviewAt dividerIndex: Int) -> CGFloat {
+        guard splitView === mainSplitView, dividerIndex == 0 else {
+            return proposedMaximumPosition
+        }
+        return maximumSidebarSplitPosition()
+    }
+
+    func splitView(_ splitView: NSSplitView, shouldAdjustSizeOfSubview view: NSView) -> Bool {
+        guard splitView === mainSplitView else {
+            return true
+        }
+        return view !== leftSidebar
+    }
+
+    func splitViewDidResizeSubviews(_ notification: Notification) {
+        guard notification.object as? NSSplitView === mainSplitView else {
+            return
+        }
         updateDiffTableColumnWidth()
     }
 
@@ -1740,6 +1790,7 @@ final class GitReviewScreenView: NSView, NSTextFieldDelegate, NSSearchFieldDeleg
         rightWidthConstraint?.constant = shouldShow ? 288 : 0
         rightSidebar.isHidden = !shouldShow
         layoutSubtreeIfNeeded()
+        clampSidebarSplitPositionIfNeeded()
     }
 
     private func renderChatSidebar() {
@@ -1754,6 +1805,8 @@ final class GitReviewScreenView: NSView, NSTextFieldDelegate, NSSearchFieldDeleg
         chatSidebarContainer.isHidden = false
         rightSidebar.isHidden = false
         rightWidthConstraint?.constant = 440
+        layoutSubtreeIfNeeded()
+        clampSidebarSplitPositionIfNeeded()
 
         chatTitleLabel.stringValue = request.title
         chatSubtitleLabel.stringValue = request.subtitle
@@ -1776,6 +1829,7 @@ final class GitReviewScreenView: NSView, NSTextFieldDelegate, NSSearchFieldDeleg
         }
 
         layoutSubtreeIfNeeded()
+        clampSidebarSplitPositionIfNeeded()
     }
 
     private func openAIChat(request: GitReviewAIChatRequest) {
@@ -4196,53 +4250,6 @@ private final class GitReviewSelectionOverlayView: NSView {
 @MainActor
 private final class GitReviewFlippedDocumentView: NSView {
     override var isFlipped: Bool { true }
-}
-
-@MainActor
-private final class GitReviewSidebarResizeHandleView: NSView {
-    static let width: CGFloat = 6
-
-    var onDragStart: (() -> Void)?
-    var onDrag: ((CGFloat) -> Void)?
-    var onDragEnd: (() -> Void)?
-
-    private var dragStart: NSPoint?
-
-    override init(frame frameRect: NSRect) {
-        super.init(frame: frameRect)
-        applyTheme()
-    }
-
-    required init?(coder: NSCoder) {
-        fatalError("init(coder:) has not been implemented")
-    }
-
-    override var mouseDownCanMoveWindow: Bool { false }
-
-    func applyTheme() {
-        wantsLayer = true
-        layer?.backgroundColor = CormacDesign.Color.elevatedBorder.withAlphaComponent(0.28).cgColor
-    }
-
-    override func resetCursorRects() {
-        addCursorRect(bounds, cursor: .resizeLeftRight)
-    }
-
-    override func mouseDown(with event: NSEvent) {
-        dragStart = convert(event.locationInWindow, from: nil)
-        onDragStart?()
-    }
-
-    override func mouseDragged(with event: NSEvent) {
-        guard let dragStart else { return }
-        let point = convert(event.locationInWindow, from: nil)
-        onDrag?(point.x - dragStart.x)
-    }
-
-    override func mouseUp(with event: NSEvent) {
-        dragStart = nil
-        onDragEnd?()
-    }
 }
 
 @MainActor
