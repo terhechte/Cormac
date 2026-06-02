@@ -31,7 +31,7 @@ public enum CormacDiffStyling {
     public static func backgroundColor(for kind: LineKind) -> NSColor {
         switch kind {
         case .added:
-            return CormacDesign.Color.diffAddedLineBackground
+            return readableAddedLineBackground()
         case .removed:
             return CormacDesign.Color.diffRemovedLineBackground
         case .context:
@@ -65,5 +65,10 @@ public enum CormacDiffStyling {
 
     public static func clearCommentIndicator(_ view: NSView) {
         view.layer?.borderWidth = 0
+    }
+
+    private static func readableAddedLineBackground() -> NSColor {
+        let target = NSColor(calibratedRed: 0.04, green: 0.18, blue: 0.10, alpha: 1)
+        return CormacDesign.Color.diffAddedLineBackground.blended(withFraction: 0.65, of: target) ?? target
     }
 }

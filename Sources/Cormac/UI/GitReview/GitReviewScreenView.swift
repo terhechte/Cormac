@@ -4900,12 +4900,21 @@ private final class GitReviewUnifiedLineView: NSView {
     private func setup(line: DiffLine) {
         wantsLayer = true
         translatesAutoresizingMaskIntoConstraints = false
-        layer?.backgroundColor = CormacDiffStyling.backgroundColor(for: lineKind(line.type)).cgColor
+        let kind = lineKind(line.type)
+        layer?.backgroundColor = CormacDiffStyling.backgroundColor(for: kind).cgColor
 
         let oldNumber = CormacDiffStyling.lineNumberLabel(line.oldLineNumber)
         let newNumber = CormacDiffStyling.lineNumberLabel(line.newLineNumber)
-        let prefix = NSTextField.cormacLabel(line.prefix, style: .monospaceBody, color: CormacDiffStyling.textColor(for: lineKind(line.type)))
-        let code = NSTextField.cormacLabel(line.content, style: .monospaceBody, color: CormacDiffStyling.textColor(for: lineKind(line.type)))
+        let prefix = NSTextField.cormacLabel(line.prefix, style: .monospaceBody, color: CormacDiffStyling.textColor(for: kind))
+        let code = NSTextField(labelWithString: "")
+        let font = CormacLabelStyle.monospaceBody.font
+        let italicFont = NSFontManager.shared.convert(font, toHaveTrait: .italicFontMask)
+        code.attributedStringValue = GitReviewDiffAttributedContent.make(
+            line: line,
+            kind: kind,
+            font: font,
+            italicFont: italicFont
+        )
         code.lineBreakMode = .byClipping
 
         let commentIndicator = NSView()
@@ -4950,12 +4959,22 @@ private final class GitReviewSplitLineView: NSView {
 
     private let line: DiffLine
     private let hasComment: Bool
-    private let lineFont = CormacLabelStyle.monospaceBody.font
-    private let numberFont = CormacLabelStyle.monospaceDigitSmall.font
+    private let content: NSAttributedString
+    private let lineFont: NSFont
+    private let numberFont: NSFont
 
     init(line: DiffLine, hasComment: Bool) {
         self.line = line
         self.hasComment = hasComment
+        let lineFont = CormacLabelStyle.monospaceBody.font
+        self.lineFont = lineFont
+        self.numberFont = CormacLabelStyle.monospaceDigitSmall.font
+        self.content = GitReviewDiffAttributedContent.make(
+            line: line,
+            kind: lineKind(line.type),
+            font: lineFont,
+            italicFont: NSFontManager.shared.convert(lineFont, toHaveTrait: .italicFontMask)
+        )
         super.init(frame: .zero)
         setup()
     }
@@ -5052,13 +5071,7 @@ private final class GitReviewSplitLineView: NSView {
         )
         NSGraphicsContext.saveGraphicsState()
         NSBezierPath(rect: contentRect).addClip()
-        NSString(string: line.content).draw(
-            at: NSPoint(x: contentRect.minX, y: contentRect.minY),
-            withAttributes: [
-                .font: lineFont,
-                .foregroundColor: CormacDiffStyling.textColor(for: kind),
-            ]
-        )
+        content.draw(at: NSPoint(x: contentRect.minX, y: contentRect.minY))
         NSGraphicsContext.restoreGraphicsState()
     }
 
@@ -5096,6 +5109,44 @@ private final class GitReviewSplitLineView: NSView {
         static let prefixWidth: CGFloat = 18
         static let contentX: CGFloat = 86
         static let trailingPadding: CGFloat = 14
+    }
+}
+
+@MainActor
+private enum GitReviewDiffAttributedContent {
+    static func make(
+        line: DiffLine,
+        kind: CormacDiffStyling.LineKind,
+        font: NSFont,
+        italicFont: NSFont
+    ) -> NSAttributedString {
+        let baseColor = CormacDiffStyling.textColor(for: kind)
+        let result = NSMutableAttributedString(
+            string: line.content,
+            attributes: [
+                .font: font,
+                .foregroundColor: baseColor,
+            ]
+        )
+        let length = (line.content as NSString).length
+        guard length > 0 else { return result }
+
+        for highlight in line.highlights {
+            let start = min(max(Int(highlight.startColumn), 0), length)
+            let end = min(max(Int(highlight.endColumn), start), length)
+            guard end > start else { continue }
+            var attributes: [NSAttributedString.Key: Any] = [:]
+            if let foreground = highlight.style.foreground {
+                attributes[.foregroundColor] = foreground.nsColor
+            }
+            if highlight.style.italic {
+                attributes[.font] = italicFont
+            }
+            if !attributes.isEmpty {
+                result.addAttributes(attributes, range: NSRange(location: start, length: end - start))
+            }
+        }
+        return result
     }
 }
 
@@ -5242,5 +5293,16 @@ private func lineKind(_ type: DiffLine.LineType) -> CormacDiffStyling.LineKind {
         return .removed
     case .context, .other:
         return .context
+    }
+}
+
+private extension VikerColor {
+    var nsColor: NSColor {
+        NSColor(
+            calibratedRed: CGFloat(red) / 255,
+            green: CGFloat(green) / 255,
+            blue: CGFloat(blue) / 255,
+            alpha: 1
+        )
     }
 }
