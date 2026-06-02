@@ -74,6 +74,22 @@ private enum WorkspaceToolbarChromeMetrics {
     static var addButtonSize: CGFloat {
         usesLiquidGlass ? tabHeight : 0
     }
+
+    static var overflowButtonWidth: CGFloat {
+        usesLiquidGlass ? 24 : 20
+    }
+
+    static var overflowButtonHeight: CGFloat {
+        usesLiquidGlass ? tabHeight : 22
+    }
+
+    static var overflowButtonSpacing: CGFloat {
+        usesLiquidGlass ? 4 : 3
+    }
+
+    static var overflowButtonReservedWidth: CGFloat {
+        (overflowButtonWidth * 2) + (overflowButtonSpacing * 2)
+    }
 }
 
 private enum WorkspaceTabGlassStyle {
@@ -181,6 +197,11 @@ private final class WorkspaceNewWorkspaceButton: NSButton {
 }
 
 @MainActor
+private final class WorkspaceTabScrollDocumentView: NSView {
+    override var isFlipped: Bool { true }
+}
+
+@MainActor
 final class WorkspaceTabBarView: NSView {
     static var preferredToolbarHeight: CGFloat {
         WorkspaceToolbarChromeMetrics.tabBarHeight
@@ -196,17 +217,28 @@ final class WorkspaceTabBarView: NSView {
     }
 
     private let dragRegionView = WorkspaceToolbarDragRegionView()
+    private let scrollView = NSScrollView()
+    private let scrollContentView = WorkspaceTabScrollDocumentView()
     private let stackView = NSStackView()
+    private let controlsStack = NSStackView()
+    private let scrollLeftButton = NSButton(title: "<", target: nil, action: nil)
+    private let scrollRightButton = NSButton(title: ">", target: nil, action: nil)
     private let addButton = WorkspaceNewWorkspaceButton(title: "+", target: nil, action: nil)
     private var tabViews: [WorkspaceTabView] = []
     private var currentItems: [WorkspaceTabItem] = []
+    private var hasScrollableOverflow = false
     private var stackLeadingConstraint: NSLayoutConstraint?
     private var stackTopConstraint: NSLayoutConstraint?
     private var stackBottomConstraint: NSLayoutConstraint?
-    private var addButtonGapConstraint: NSLayoutConstraint?
-    private var addButtonTrailingConstraint: NSLayoutConstraint?
+    private var controlsGapConstraint: NSLayoutConstraint?
+    private var controlsTrailingConstraint: NSLayoutConstraint?
+    private var scrollLeftButtonWidthConstraint: NSLayoutConstraint?
+    private var scrollLeftButtonHeightConstraint: NSLayoutConstraint?
+    private var scrollRightButtonWidthConstraint: NSLayoutConstraint?
+    private var scrollRightButtonHeightConstraint: NSLayoutConstraint?
     private var addButtonWidthConstraint: NSLayoutConstraint?
     private var addButtonHeightConstraint: NSLayoutConstraint?
+    private var pendingManualSelectionID: Workspace.ID?
     private var pressedTabID: Workspace.ID?
     private var pressedTabStartPoint: NSPoint?
     private var pressedTabTranslationX: CGFloat = 0
@@ -228,10 +260,39 @@ final class WorkspaceTabBarView: NSView {
     private func setupViews() {
         dragRegionView.translatesAutoresizingMaskIntoConstraints = false
 
+        scrollView.translatesAutoresizingMaskIntoConstraints = false
+        scrollView.drawsBackground = false
+        scrollView.borderType = .noBorder
+        scrollView.hasHorizontalScroller = false
+        scrollView.hasVerticalScroller = false
+        scrollView.autohidesScrollers = true
+        scrollView.scrollerStyle = .overlay
+        scrollView.horizontalScrollElasticity = .none
+        scrollView.verticalScrollElasticity = .none
+        scrollView.usesPredominantAxisScrolling = false
+        scrollView.contentView.drawsBackground = false
+        scrollView.contentView.postsBoundsChangedNotifications = true
+        scrollView.documentView = scrollContentView
+
+        scrollContentView.addSubview(stackView)
+
         stackView.orientation = .horizontal
         stackView.alignment = .centerY
         stackView.spacing = WorkspaceToolbarChromeMetrics.tabStackSpacing
-        stackView.translatesAutoresizingMaskIntoConstraints = false
+        stackView.translatesAutoresizingMaskIntoConstraints = true
+
+        configureScrollButton(
+            scrollLeftButton,
+            title: "<",
+            toolTip: "Scroll Workspaces Left",
+            action: #selector(handleScrollLeft)
+        )
+        configureScrollButton(
+            scrollRightButton,
+            title: ">",
+            toolTip: "Scroll Workspaces Right",
+            action: #selector(handleScrollRight)
+        )
 
         configureAddButton()
         addButton.focusRingType = .none
@@ -241,29 +302,54 @@ final class WorkspaceTabBarView: NSView {
         addButton.setAccessibilityLabel("New Workspace")
         addButton.translatesAutoresizingMaskIntoConstraints = false
 
-        addSubview(dragRegionView)
-        addSubview(stackView)
-        addSubview(addButton)
+        controlsStack.orientation = .horizontal
+        controlsStack.alignment = .centerY
+        controlsStack.distribution = .fill
+        controlsStack.spacing = WorkspaceToolbarChromeMetrics.overflowButtonSpacing
+        controlsStack.detachesHiddenViews = true
+        controlsStack.translatesAutoresizingMaskIntoConstraints = false
+        controlsStack.addArrangedSubview(scrollLeftButton)
+        controlsStack.addArrangedSubview(scrollRightButton)
+        controlsStack.addArrangedSubview(addButton)
 
-        stackLeadingConstraint = stackView.leadingAnchor.constraint(
+        scrollLeftButton.isHidden = true
+        scrollRightButton.isHidden = true
+
+        addSubview(dragRegionView)
+        addSubview(scrollView)
+        addSubview(controlsStack)
+
+        stackLeadingConstraint = scrollView.leadingAnchor.constraint(
             equalTo: leadingAnchor,
             constant: WorkspaceToolbarChromeMetrics.stackLeading
         )
-        stackTopConstraint = stackView.topAnchor.constraint(
+        stackTopConstraint = scrollView.topAnchor.constraint(
             equalTo: topAnchor,
             constant: WorkspaceToolbarChromeMetrics.stackTop
         )
-        stackBottomConstraint = stackView.bottomAnchor.constraint(
+        stackBottomConstraint = scrollView.bottomAnchor.constraint(
             equalTo: bottomAnchor,
             constant: -WorkspaceToolbarChromeMetrics.stackBottom
         )
-        addButtonGapConstraint = addButton.leadingAnchor.constraint(
-            equalTo: stackView.trailingAnchor,
+        controlsGapConstraint = controlsStack.leadingAnchor.constraint(
+            equalTo: scrollView.trailingAnchor,
             constant: WorkspaceToolbarChromeMetrics.addButtonGap
         )
-        addButtonTrailingConstraint = addButton.trailingAnchor.constraint(
-            lessThanOrEqualTo: trailingAnchor,
+        controlsTrailingConstraint = controlsStack.trailingAnchor.constraint(
+            equalTo: trailingAnchor,
             constant: -WorkspaceToolbarChromeMetrics.trailingInset
+        )
+        scrollLeftButtonWidthConstraint = scrollLeftButton.widthAnchor.constraint(
+            equalToConstant: WorkspaceToolbarChromeMetrics.overflowButtonWidth
+        )
+        scrollLeftButtonHeightConstraint = scrollLeftButton.heightAnchor.constraint(
+            equalToConstant: WorkspaceToolbarChromeMetrics.overflowButtonHeight
+        )
+        scrollRightButtonWidthConstraint = scrollRightButton.widthAnchor.constraint(
+            equalToConstant: WorkspaceToolbarChromeMetrics.overflowButtonWidth
+        )
+        scrollRightButtonHeightConstraint = scrollRightButton.heightAnchor.constraint(
+            equalToConstant: WorkspaceToolbarChromeMetrics.overflowButtonHeight
         )
 
         var constraints = [
@@ -276,9 +362,13 @@ final class WorkspaceTabBarView: NSView {
             stackTopConstraint,
             stackBottomConstraint,
 
-            addButtonGapConstraint,
-            addButtonTrailingConstraint,
-            addButton.centerYAnchor.constraint(equalTo: centerYAnchor),
+            controlsGapConstraint,
+            controlsTrailingConstraint,
+            controlsStack.centerYAnchor.constraint(equalTo: centerYAnchor),
+            scrollLeftButtonWidthConstraint,
+            scrollLeftButtonHeightConstraint,
+            scrollRightButtonWidthConstraint,
+            scrollRightButtonHeightConstraint,
         ].compactMap { $0 }
 
         if WorkspaceToolbarChromeMetrics.usesLiquidGlass {
@@ -289,6 +379,25 @@ final class WorkspaceTabBarView: NSView {
         }
 
         NSLayoutConstraint.activate(constraints)
+    }
+
+    private func configureScrollButton(
+        _ button: NSButton,
+        title: String,
+        toolTip: String,
+        action: Selector
+    ) {
+        button.title = title
+        button.applyCormacButtonStyle(.chrome)
+        button.font = .systemFont(ofSize: 11, weight: .semibold)
+        button.contentTintColor = .secondaryLabelColor
+        button.target = self
+        button.action = action
+        button.setButtonType(.momentaryChange)
+        button.focusRingType = .none
+        button.toolTip = toolTip
+        button.setAccessibilityLabel(toolTip)
+        button.translatesAutoresizingMaskIntoConstraints = false
     }
 
     private func configureAddButton() {
@@ -302,6 +411,8 @@ final class WorkspaceTabBarView: NSView {
     }
 
     func updateTabs(_ items: [WorkspaceTabItem]) {
+        let previousActiveID = currentItems.first(where: \.isActive)?.id
+        let activeID = items.first(where: \.isActive)?.id
         guard items != currentItems else { return }
         currentItems = items
 
@@ -332,6 +443,24 @@ final class WorkspaceTabBarView: NSView {
             stackView.addArrangedSubview(tabView)
             tabViews.append(tabView)
         }
+
+        updateScrollDocumentLayout()
+        updateOverflowState()
+
+        if let activeID {
+            let behavior: TabScrollBehavior
+            if pendingManualSelectionID == activeID {
+                behavior = .centerIfScrollable
+            } else if previousActiveID != activeID || previousActiveID == nil {
+                behavior = .revealIfNeeded
+            } else {
+                return
+            }
+            pendingManualSelectionID = nil
+            DispatchQueue.main.async { [weak self] in
+                self?.scrollToTab(with: activeID, behavior: behavior)
+            }
+        }
     }
 
     func applyTheme() {
@@ -343,12 +472,37 @@ final class WorkspaceTabBarView: NSView {
         stackLeadingConstraint?.constant = WorkspaceToolbarChromeMetrics.stackLeading
         stackTopConstraint?.constant = WorkspaceToolbarChromeMetrics.stackTop
         stackBottomConstraint?.constant = -WorkspaceToolbarChromeMetrics.stackBottom
-        addButtonGapConstraint?.constant = WorkspaceToolbarChromeMetrics.addButtonGap
-        addButtonTrailingConstraint?.constant = -WorkspaceToolbarChromeMetrics.trailingInset
+        controlsGapConstraint?.constant = WorkspaceToolbarChromeMetrics.addButtonGap
+        controlsTrailingConstraint?.constant = -WorkspaceToolbarChromeMetrics.trailingInset
+        controlsStack.spacing = WorkspaceToolbarChromeMetrics.overflowButtonSpacing
+        scrollLeftButtonWidthConstraint?.constant = WorkspaceToolbarChromeMetrics.overflowButtonWidth
+        scrollLeftButtonHeightConstraint?.constant = WorkspaceToolbarChromeMetrics.overflowButtonHeight
+        scrollRightButtonWidthConstraint?.constant = WorkspaceToolbarChromeMetrics.overflowButtonWidth
+        scrollRightButtonHeightConstraint?.constant = WorkspaceToolbarChromeMetrics.overflowButtonHeight
         addButtonWidthConstraint?.constant = WorkspaceToolbarChromeMetrics.addButtonSize
         addButtonHeightConstraint?.constant = WorkspaceToolbarChromeMetrics.addButtonSize
+        configureScrollButton(
+            scrollLeftButton,
+            title: "<",
+            toolTip: "Scroll Workspaces Left",
+            action: #selector(handleScrollLeft)
+        )
+        configureScrollButton(
+            scrollRightButton,
+            title: ">",
+            toolTip: "Scroll Workspaces Right",
+            action: #selector(handleScrollRight)
+        )
         configureAddButton()
         tabViews.forEach { $0.applyTheme() }
+        updateScrollDocumentLayout()
+        updateOverflowState()
+    }
+
+    override func layout() {
+        super.layout()
+        updateScrollDocumentLayout()
+        updateOverflowState()
     }
 
     override var mouseDownCanMoveWindow: Bool { false }
@@ -356,9 +510,9 @@ final class WorkspaceTabBarView: NSView {
     override func hitTest(_ point: NSPoint) -> NSView? {
         guard bounds.contains(point) else { return nil }
 
-        if !addButton.isHidden, addButton.isEnabled {
-            let buttonPoint = addButton.convert(point, from: self)
-            if addButton.bounds.contains(buttonPoint) { return addButton }
+        for button in [scrollLeftButton, scrollRightButton, addButton] where !button.isHidden && button.isEnabled {
+            let buttonPoint = button.convert(point, from: self)
+            if button.bounds.contains(buttonPoint) { return button }
         }
 
         for tab in tabViews.reversed() {
@@ -369,13 +523,13 @@ final class WorkspaceTabBarView: NSView {
             }
         }
 
-        return dragRegionView
+        return self
     }
 
     override func mouseDown(with event: NSEvent) {
         let point = convert(event.locationInWindow, from: nil)
         guard let tab = tabView(at: point) else {
-            super.mouseDown(with: event)
+            window?.performDrag(with: event)
             return
         }
 
@@ -423,11 +577,31 @@ final class WorkspaceTabBarView: NSView {
         } else {
             let point = convert(event.locationInWindow, from: nil)
             if tabView(at: point)?.workspaceID == id {
+                pendingManualSelectionID = id
+                scrollToTab(with: id, behavior: .centerIfScrollable)
                 tab.onSelect?()
+                DispatchQueue.main.async { [weak self] in
+                    if self?.pendingManualSelectionID == id {
+                        self?.pendingManualSelectionID = nil
+                    }
+                }
             }
         }
 
         resetPressedTab()
+    }
+
+    override func scrollWheel(with event: NSEvent) {
+        guard hasScrollableOverflow else {
+            super.scrollWheel(with: event)
+            return
+        }
+
+        let horizontalDelta = event.scrollingDeltaX
+        let verticalDelta = event.scrollingDeltaY
+        let dominantDelta = abs(horizontalDelta) > 0.1 ? horizontalDelta : verticalDelta
+        let multiplier: CGFloat = event.hasPreciseScrollingDeltas ? 1 : 12
+        scrollTabs(by: dominantDelta * multiplier)
     }
 
     override func rightMouseDown(with event: NSEvent) {
@@ -487,6 +661,136 @@ final class WorkspaceTabBarView: NSView {
             guard index != draggedIndex else { return targetIndex }
             return draggedCenterX > tab.frame.midX ? targetIndex + 1 : targetIndex
         }
+    }
+
+    private enum TabScrollBehavior {
+        case revealIfNeeded
+        case centerIfScrollable
+    }
+
+    private func updateScrollDocumentLayout() {
+        guard scrollView.documentView === scrollContentView else { return }
+
+        let viewportSize = scrollView.contentView.bounds.size
+        guard viewportSize.width > 0, viewportSize.height > 0 else { return }
+
+        let fittingSize = stackView.fittingSize
+        let stackWidth = ceil(max(0, fittingSize.width))
+        let stackHeight = min(viewportSize.height, max(WorkspaceToolbarChromeMetrics.tabHeight, fittingSize.height))
+        let documentWidth = max(viewportSize.width, stackWidth)
+
+        scrollContentView.frame = NSRect(
+            x: 0,
+            y: 0,
+            width: documentWidth,
+            height: viewportSize.height
+        )
+        stackView.frame = NSRect(
+            x: 0,
+            y: max(0, (viewportSize.height - stackHeight) / 2),
+            width: stackWidth,
+            height: stackHeight
+        )
+        stackView.layoutSubtreeIfNeeded()
+        clampScrollOriginIfNeeded()
+    }
+
+    private func updateOverflowState() {
+        let contentWidth = stackView.frame.width
+        let viewportWidth = scrollView.contentView.bounds.width
+        let visibleWidthWithoutOverflowButtons = viewportWidth
+            + (hasScrollableOverflow ? WorkspaceToolbarChromeMetrics.overflowButtonReservedWidth : 0)
+        let shouldShowOverflowButtons = contentWidth > visibleWidthWithoutOverflowButtons + 1
+
+        if hasScrollableOverflow != shouldShowOverflowButtons {
+            hasScrollableOverflow = shouldShowOverflowButtons
+            scrollLeftButton.isHidden = !shouldShowOverflowButtons
+            scrollRightButton.isHidden = !shouldShowOverflowButtons
+            scrollView.horizontalScrollElasticity = shouldShowOverflowButtons ? .automatic : .none
+            needsLayout = true
+        }
+
+        if !shouldShowOverflowButtons {
+            setScrollOriginX(0)
+        }
+        updateScrollButtonEnabledState()
+    }
+
+    private func updateScrollButtonEnabledState() {
+        guard hasScrollableOverflow else {
+            scrollLeftButton.isEnabled = false
+            scrollRightButton.isEnabled = false
+            return
+        }
+
+        let originX = scrollView.contentView.bounds.origin.x
+        let maxX = maxScrollOriginX()
+        scrollLeftButton.isEnabled = originX > 0.5
+        scrollRightButton.isEnabled = originX < maxX - 0.5
+    }
+
+    private func clampScrollOriginIfNeeded() {
+        let currentX = scrollView.contentView.bounds.origin.x
+        let clampedX = currentX.clamped(to: 0...maxScrollOriginX())
+        if abs(currentX - clampedX) > 0.5 {
+            setScrollOriginX(clampedX)
+        }
+    }
+
+    private func maxScrollOriginX() -> CGFloat {
+        max(0, scrollContentView.bounds.width - scrollView.contentView.bounds.width)
+    }
+
+    private func scrollTabs(by delta: CGFloat) {
+        guard hasScrollableOverflow else { return }
+        let currentX = scrollView.contentView.bounds.origin.x
+        setScrollOriginX((currentX - delta).clamped(to: 0...maxScrollOriginX()))
+    }
+
+    private func scrollToTab(with id: Workspace.ID, behavior: TabScrollBehavior) {
+        guard let tab = tabViews.first(where: { $0.workspaceID == id }) else { return }
+        updateScrollDocumentLayout()
+        updateOverflowState()
+        guard hasScrollableOverflow else { return }
+
+        let tabRect = tab.convert(tab.bounds, to: scrollContentView)
+        let visibleRect = scrollContentView.visibleRect
+        let targetX: CGFloat?
+
+        switch behavior {
+        case .centerIfScrollable:
+            targetX = tabRect.midX - (visibleRect.width / 2)
+        case .revealIfNeeded:
+            let margin: CGFloat = 8
+            if tabRect.minX < visibleRect.minX + margin {
+                targetX = tabRect.minX - margin
+            } else if tabRect.maxX > visibleRect.maxX - margin {
+                targetX = tabRect.maxX - visibleRect.width + margin
+            } else {
+                targetX = nil
+            }
+        }
+
+        guard let targetX else {
+            updateScrollButtonEnabledState()
+            return
+        }
+        setScrollOriginX(targetX.clamped(to: 0...maxScrollOriginX()))
+    }
+
+    private func setScrollOriginX(_ x: CGFloat) {
+        let point = NSPoint(x: x.clamped(to: 0...maxScrollOriginX()), y: 0)
+        scrollView.contentView.scroll(to: point)
+        scrollView.reflectScrolledClipView(scrollView.contentView)
+        updateScrollButtonEnabledState()
+    }
+
+    @objc private func handleScrollLeft() {
+        scrollTabs(by: scrollView.contentView.bounds.width * 0.72)
+    }
+
+    @objc private func handleScrollRight() {
+        scrollTabs(by: -(scrollView.contentView.bounds.width * 0.72))
     }
 
     @objc private func handleCreateWorkspace() {
@@ -795,5 +1099,11 @@ private final class WorkspaceTabView: NSView {
 
     @objc private func handleClose() {
         onClose?()
+    }
+}
+
+private extension Comparable {
+    func clamped(to limits: ClosedRange<Self>) -> Self {
+        min(max(self, limits.lowerBound), limits.upperBound)
     }
 }
