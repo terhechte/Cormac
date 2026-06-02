@@ -3842,6 +3842,48 @@ private final class GitReviewDiffTableCellView: NSTableCellView {
 }
 
 @MainActor
+private protocol GitReviewHoverVisibilityTarget: AnyObject {
+    func hideRegisteredHover()
+}
+
+@MainActor
+private final class GitReviewHoverVisibilityRegistry {
+    static let shared = GitReviewHoverVisibilityRegistry()
+
+    private struct WeakTarget {
+        weak var value: (any GitReviewHoverVisibilityTarget)?
+    }
+
+    private var visibleTargets: [WeakTarget] = []
+
+    func markVisible(_ target: any GitReviewHoverVisibilityTarget) {
+        compact()
+        for entry in visibleTargets {
+            guard let value = entry.value, value !== target else { continue }
+            value.hideRegisteredHover()
+        }
+        visibleTargets = visibleTargets.filter { entry in
+            guard let value = entry.value else { return false }
+            return value === target
+        }
+        if !visibleTargets.contains(where: { $0.value === target }) {
+            visibleTargets.append(WeakTarget(value: target))
+        }
+    }
+
+    func markHidden(_ target: any GitReviewHoverVisibilityTarget) {
+        visibleTargets.removeAll { entry in
+            guard let value = entry.value else { return true }
+            return value === target
+        }
+    }
+
+    private func compact() {
+        visibleTargets.removeAll { $0.value == nil }
+    }
+}
+
+@MainActor
 private final class GitReviewSelectableDiffRowView: NSView {
     private let selectionOverlay = GitReviewSelectionOverlayView()
     private var pinnedActionStack: NSStackView?
@@ -3889,6 +3931,7 @@ private final class GitReviewSelectableDiffRowView: NSView {
     }
 
     func configurePinnedHoverActions(_ actions: [NSView]) {
+        hidePinnedActions()
         pinnedActionStack?.removeFromSuperview()
         pinnedActionStack = nil
         pinnedActionLeadingConstraint = nil
@@ -3941,31 +3984,33 @@ private final class GitReviewSelectableDiffRowView: NSView {
 
     override func mouseEntered(with event: NSEvent) {
         updatePinnedActionsPosition()
-        setPinnedActionsVisible(true)
+        showPinnedActions()
     }
 
     override func mouseMoved(with event: NSEvent) {
         updatePinnedActionsPosition()
-        setPinnedActionsVisible(true)
+        showPinnedActions()
     }
 
     override func mouseExited(with event: NSEvent) {
-        setPinnedActionsVisible(false)
+        hidePinnedActions()
     }
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
         if window == nil {
+            hidePinnedActions()
             removeScrollObserver()
         } else {
             installScrollObserverIfNeeded()
             updatePinnedActionsPosition()
-            setPinnedActionsVisible(false)
+            hidePinnedActions()
         }
     }
 
     override func viewDidMoveToSuperview() {
         super.viewDidMoveToSuperview()
+        hidePinnedActions()
         installScrollObserverIfNeeded()
         updatePinnedActionsPosition()
     }
@@ -3996,6 +4041,7 @@ private final class GitReviewSelectableDiffRowView: NSView {
         ) { [weak self] _ in
             Task { @MainActor in
                 self?.updatePinnedActionsPosition()
+                self?.hidePinnedActions()
             }
         }
     }
@@ -4025,6 +4071,21 @@ private final class GitReviewSelectableDiffRowView: NSView {
         leading.constant = min(max(desiredLeading, minLeading), maxLeading)
     }
 
+    private func showPinnedActions() {
+        guard pinnedActionStack != nil else { return }
+        GitReviewHoverVisibilityRegistry.shared.markVisible(self)
+        setPinnedActionsVisible(true)
+    }
+
+    private func hidePinnedActions() {
+        GitReviewHoverVisibilityRegistry.shared.markHidden(self)
+        setPinnedActionsVisible(false)
+    }
+
+    fileprivate func hideRegisteredHover() {
+        setPinnedActionsVisible(false)
+    }
+
     private func setPinnedActionsVisible(_ visible: Bool) {
         guard let actionStack = pinnedActionStack else { return }
         actionStack.isHidden = !visible
@@ -4034,6 +4095,8 @@ private final class GitReviewSelectableDiffRowView: NSView {
         }
     }
 }
+
+extension GitReviewSelectableDiffRowView: GitReviewHoverVisibilityTarget {}
 
 @MainActor
 private final class GitReviewSelectionOverlayView: NSView {
