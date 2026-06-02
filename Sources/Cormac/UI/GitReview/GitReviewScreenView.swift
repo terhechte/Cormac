@@ -119,7 +119,7 @@ final class GitReviewScreenView: NSView, NSTextFieldDelegate, NSSearchFieldDeleg
     private let refreshService: GitReviewRefreshService
 
     private let windowBar = NSView()
-    private let titleLabel = NSTextField.cormacLabel("Git Review", style: .titleSmall)
+    private let titleLabel = NSTextField.cormacLabel("Git Review", style: .caption, color: .secondaryLabelColor)
     private let commitButton = NSButton.cormacButton(title: "Commit", target: nil, action: nil, style: .toolbarCompact)
     private let pushButton = NSButton.cormacButton(title: "Push", target: nil, action: nil, style: .toolbarCompact)
     private let copyCommentsButton = NSButton.cormacButton(title: "Copy Comments", target: nil, action: nil, style: .toolbarCompact)
@@ -133,6 +133,7 @@ final class GitReviewScreenView: NSView, NSTextFieldDelegate, NSSearchFieldDeleg
 
     private let leftSidebar = NSView()
     private let leftBackground = CormacSidebarBackgroundView()
+    private let sidebarResizeHandle = GitReviewSidebarResizeHandleView()
     private let sidebarModeControl = NSSegmentedControl(labels: ["Files", "Stashes", "Branches", "Commits"], trackingMode: .selectOne, target: nil, action: nil)
     private let treeModeControl = NSSegmentedControl(labels: ["List", "Tree"], trackingMode: .selectOne, target: nil, action: nil)
     private let stagedFilterButton = NSButton.cormacButton(title: "Staged", target: nil, action: nil, style: .toolbarCompact)
@@ -245,11 +246,17 @@ final class GitReviewScreenView: NSView, NSTextFieldDelegate, NSSearchFieldDeleg
     private var loadedChatConversations: [ACPAgentPastConversation] = []
     private var chatConversationLoadTask: Task<Void, Never>?
     private weak var activeChatContentView: NSView?
+    private var leftWidthConstraint: NSLayoutConstraint?
+    private var sidebarResizeStartWidth: CGFloat?
 
     fileprivate static let diffHorizontalInset: CGFloat = 14
     fileprivate static let diffTopInset: CGFloat = 14
     fileprivate static let diffBottomInset: CGFloat = 18
     fileprivate static let diffFileSpacing: CGFloat = 12
+    private static let minimumLeftSidebarWidth: CGFloat = 240
+    private static let defaultLeftSidebarWidth: CGFloat = 322
+    private static let maximumLeftSidebarWidth: CGFloat = 520
+    private static let minimumMainContentWidth: CGFloat = 420
 
     private var diffMinimumContentWidth: CGFloat {
         diffPresentationMode == .split ? GitReviewSplitLineView.minimumWidth : 760
@@ -356,6 +363,7 @@ final class GitReviewScreenView: NSView, NSTextFieldDelegate, NSSearchFieldDeleg
         editorToolbar.layer?.backgroundColor = CormacDesign.Color.stripBackground.cgColor
         chatHeaderView.layer?.backgroundColor = CormacDesign.Color.stripBackground.cgColor
         chatSetupView.layer?.backgroundColor = CormacDesign.Color.diffFileBackground.cgColor
+        sidebarResizeHandle.applyTheme()
         styleTopBarButton(commitButton, isPrimary: true)
         styleTopBarButton(pushButton, isPrimary: false)
         styleTopBarButton(copyCommentsButton, isPrimary: false)
@@ -460,14 +468,18 @@ final class GitReviewScreenView: NSView, NSTextFieldDelegate, NSSearchFieldDeleg
         setupLeftSidebar()
         setupMainArea()
         setupRightSidebar()
+        setupSidebarResizeHandle()
 
         addSubview(windowBar)
         addSubview(leftSidebar)
+        addSubview(sidebarResizeHandle)
         addSubview(mainContainer)
         addSubview(rightSidebar)
 
         let rightWidth = rightSidebar.widthAnchor.constraint(equalToConstant: 0)
         rightWidthConstraint = rightWidth
+        let leftWidth = leftSidebar.widthAnchor.constraint(equalToConstant: Self.defaultLeftSidebarWidth)
+        leftWidthConstraint = leftWidth
 
         NSLayoutConstraint.activate([
             windowBar.leadingAnchor.constraint(equalTo: leadingAnchor),
@@ -478,18 +490,49 @@ final class GitReviewScreenView: NSView, NSTextFieldDelegate, NSSearchFieldDeleg
             leftSidebar.leadingAnchor.constraint(equalTo: leadingAnchor),
             leftSidebar.topAnchor.constraint(equalTo: windowBar.bottomAnchor),
             leftSidebar.bottomAnchor.constraint(equalTo: bottomAnchor),
-            leftSidebar.widthAnchor.constraint(equalToConstant: 322),
+            leftWidth,
+
+            sidebarResizeHandle.leadingAnchor.constraint(equalTo: leftSidebar.trailingAnchor),
+            sidebarResizeHandle.topAnchor.constraint(equalTo: windowBar.bottomAnchor),
+            sidebarResizeHandle.bottomAnchor.constraint(equalTo: bottomAnchor),
+            sidebarResizeHandle.widthAnchor.constraint(equalToConstant: GitReviewSidebarResizeHandleView.width),
 
             rightSidebar.trailingAnchor.constraint(equalTo: trailingAnchor),
             rightSidebar.topAnchor.constraint(equalTo: windowBar.bottomAnchor),
             rightSidebar.bottomAnchor.constraint(equalTo: bottomAnchor),
             rightWidth,
 
-            mainContainer.leadingAnchor.constraint(equalTo: leftSidebar.trailingAnchor),
+            mainContainer.leadingAnchor.constraint(equalTo: sidebarResizeHandle.trailingAnchor),
             mainContainer.trailingAnchor.constraint(equalTo: rightSidebar.leadingAnchor),
             mainContainer.topAnchor.constraint(equalTo: windowBar.bottomAnchor),
             mainContainer.bottomAnchor.constraint(equalTo: bottomAnchor),
         ])
+    }
+
+    private func setupSidebarResizeHandle() {
+        sidebarResizeHandle.translatesAutoresizingMaskIntoConstraints = false
+        sidebarResizeHandle.onDragStart = { [weak self] in
+            guard let self else { return }
+            sidebarResizeStartWidth = leftWidthConstraint?.constant ?? Self.defaultLeftSidebarWidth
+        }
+        sidebarResizeHandle.onDrag = { [weak self] delta in
+            guard let self else { return }
+            let startWidth = sidebarResizeStartWidth ?? leftWidthConstraint?.constant ?? Self.defaultLeftSidebarWidth
+            setLeftSidebarWidth(startWidth + delta)
+        }
+        sidebarResizeHandle.onDragEnd = { [weak self] in
+            self?.sidebarResizeStartWidth = nil
+        }
+    }
+
+    private func setLeftSidebarWidth(_ width: CGFloat) {
+        let rightWidth = rightWidthConstraint?.constant ?? 0
+        let availableMaximum = bounds.width > 0
+            ? max(Self.minimumLeftSidebarWidth, bounds.width - rightWidth - Self.minimumMainContentWidth)
+            : Self.maximumLeftSidebarWidth
+        let maximum = max(Self.minimumLeftSidebarWidth, min(Self.maximumLeftSidebarWidth, availableMaximum))
+        leftWidthConstraint?.constant = min(max(width, Self.minimumLeftSidebarWidth), maximum)
+        updateDiffTableColumnWidth()
     }
 
     private func setupWindowBar() {
@@ -543,7 +586,7 @@ final class GitReviewScreenView: NSView, NSTextFieldDelegate, NSSearchFieldDeleg
         treeModeControl.selectedSegment = 0
         treeModeControl.target = self
         treeModeControl.action = #selector(treeModeChanged(_:))
-        CormacSidebarStyling.applyModeControl(treeModeControl)
+        styleSecondaryModeControl(treeModeControl)
 
         for button in [stagedFilterButton, unstagedFilterButton, newFilterButton, deletedFilterButton] {
             button.target = self
@@ -611,6 +654,8 @@ final class GitReviewScreenView: NSView, NSTextFieldDelegate, NSSearchFieldDeleg
 
             statusFilters.trailingAnchor.constraint(lessThanOrEqualTo: filterStack.trailingAnchor),
             treeModeControl.trailingAnchor.constraint(lessThanOrEqualTo: filterStack.trailingAnchor),
+            treeModeControl.widthAnchor.constraint(equalToConstant: 92),
+            treeModeControl.heightAnchor.constraint(equalToConstant: 20),
             typeFilterField.widthAnchor.constraint(equalTo: filterStack.widthAnchor),
             typeFilterField.heightAnchor.constraint(equalToConstant: CormacDesign.Size.sidebarSearchHeight),
             fileSearchField.widthAnchor.constraint(equalTo: filterStack.widthAnchor),
@@ -660,7 +705,11 @@ final class GitReviewScreenView: NSView, NSTextFieldDelegate, NSSearchFieldDeleg
         diffScrollView.translatesAutoresizingMaskIntoConstraints = false
         diffScrollView.hasVerticalScroller = true
         diffScrollView.hasHorizontalScroller = true
+        diffScrollView.autohidesScrollers = true
+        diffScrollView.scrollerStyle = .overlay
         diffScrollView.drawsBackground = false
+        diffScrollView.contentView.drawsBackground = false
+        diffScrollView.contentView.backgroundColor = .clear
         mainContainer.addSubview(diffScrollView)
         diffTableView.dataSource = self
         diffTableView.delegate = self
@@ -1361,25 +1410,25 @@ final class GitReviewScreenView: NSView, NSTextFieldDelegate, NSSearchFieldDeleg
         header.translatesAutoresizingMaskIntoConstraints = false
         CormacDiffStyling.applyHunkHeaderStyle(header)
 
-        let contextBefore = actionButton("More Context", action: #selector(moreContextPressed(_:)), payload: nil)
+        let contextBefore = hunkHeaderActionButton("More Context", action: #selector(moreContextPressed(_:)), payload: nil)
         let title = NSTextField.cormacLabel(hunk.header, style: .monospaceCaptionMedium, color: .secondaryLabelColor)
         title.lineBreakMode = .byTruncatingMiddle
         let payload = GitReviewHunkPayload(group: group, hunk: hunk, hunkIndex: hunkIndex)
-        let chat = actionButton("Chat", action: #selector(chatHunkPressed(_:)), payload: payload)
-        let comment = actionButton("Comment", action: #selector(commentHunkPressed(_:)), payload: payload)
+        let chat = hunkHeaderActionButton("Chat", action: #selector(chatHunkPressed(_:)), payload: payload)
+        let comment = hunkHeaderActionButton("Comment", action: #selector(commentHunkPressed(_:)), payload: payload)
 
         var actions: [NSView] = [contextBefore, title, chat, comment]
         if sidebarMode == .files {
             switch group.source {
             case .worktree:
-                actions.append(actionButton("Stage", action: #selector(stageHunkPressed(_:)), payload: payload))
-                actions.append(actionButton("Drop", action: #selector(dropHunkPressed(_:)), payload: payload))
+                actions.append(hunkHeaderActionButton("Stage", action: #selector(stageHunkPressed(_:)), payload: payload))
+                actions.append(hunkHeaderActionButton("Drop", action: #selector(dropHunkPressed(_:)), payload: payload))
             case .staged:
-                actions.append(actionButton("Unstage", action: #selector(unstageHunkPressed(_:)), payload: payload))
+                actions.append(hunkHeaderActionButton("Unstage", action: #selector(unstageHunkPressed(_:)), payload: payload))
             case .branchReview:
-                actions.append(actionButton("Stage", action: #selector(stageBranchReviewHunkPressed(_:)), payload: payload))
-                actions.append(actionButton("Unstage", action: #selector(unstageBranchReviewHunkPressed(_:)), payload: payload))
-                actions.append(actionButton("Drop", action: #selector(dropBranchReviewHunkPressed(_:)), payload: payload))
+                actions.append(hunkHeaderActionButton("Stage", action: #selector(stageBranchReviewHunkPressed(_:)), payload: payload))
+                actions.append(hunkHeaderActionButton("Unstage", action: #selector(unstageBranchReviewHunkPressed(_:)), payload: payload))
+                actions.append(hunkHeaderActionButton("Drop", action: #selector(dropBranchReviewHunkPressed(_:)), payload: payload))
             case .reference:
                 break
             }
@@ -3500,10 +3549,49 @@ final class GitReviewScreenView: NSView, NSTextFieldDelegate, NSSearchFieldDeleg
             : CormacDesign.Color.sidebarControlInactive
     }
 
+    private func styleSecondaryModeControl(_ control: NSSegmentedControl) {
+        CormacSidebarStyling.applyModeControl(control)
+        control.controlSize = .mini
+        control.font = .systemFont(ofSize: 11, weight: .regular)
+        control.segmentDistribution = .fillEqually
+    }
+
     private func actionButton(_ title: String, action: Selector, payload: Any?) -> GitReviewPayloadButton {
         let button = GitReviewPayloadButton(title: title, target: self, action: action)
         button.payload = payload
         button.applyCormacButtonStyle(.toolbarCompact)
+        return button
+    }
+
+    private func hunkHeaderActionButton(_ title: String, action: Selector, payload: Any?) -> GitReviewPayloadButton {
+        let button = actionButton(title, action: action, payload: payload)
+        let accent = NSColor.systemBlue
+        let font = NSFont.systemFont(ofSize: 11, weight: .medium)
+        button.isBordered = false
+        button.bezelStyle = .regularSquare
+        button.controlSize = .small
+        button.focusRingType = .none
+        button.font = font
+        button.contentTintColor = accent
+        button.attributedTitle = NSAttributedString(
+            string: title,
+            attributes: [
+                .font: font,
+                .foregroundColor: accent,
+            ]
+        )
+        button.wantsLayer = true
+        button.layer?.cornerRadius = 4
+        button.layer?.masksToBounds = true
+        button.layer?.backgroundColor = accent.withAlphaComponent(0.16).cgColor
+        button.layer?.borderWidth = 1
+        button.layer?.borderColor = accent.withAlphaComponent(0.95).cgColor
+        button.setContentHuggingPriority(.required, for: .horizontal)
+        let titleWidth = NSString(string: title).size(withAttributes: [.font: font]).width
+        NSLayoutConstraint.activate([
+            button.heightAnchor.constraint(equalToConstant: 20),
+            button.widthAnchor.constraint(greaterThanOrEqualToConstant: ceil(titleWidth) + 18),
+        ])
         return button
     }
 
@@ -4108,6 +4196,53 @@ private final class GitReviewSelectionOverlayView: NSView {
 @MainActor
 private final class GitReviewFlippedDocumentView: NSView {
     override var isFlipped: Bool { true }
+}
+
+@MainActor
+private final class GitReviewSidebarResizeHandleView: NSView {
+    static let width: CGFloat = 6
+
+    var onDragStart: (() -> Void)?
+    var onDrag: ((CGFloat) -> Void)?
+    var onDragEnd: (() -> Void)?
+
+    private var dragStart: NSPoint?
+
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        applyTheme()
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    override var mouseDownCanMoveWindow: Bool { false }
+
+    func applyTheme() {
+        wantsLayer = true
+        layer?.backgroundColor = CormacDesign.Color.elevatedBorder.withAlphaComponent(0.28).cgColor
+    }
+
+    override func resetCursorRects() {
+        addCursorRect(bounds, cursor: .resizeLeftRight)
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        dragStart = convert(event.locationInWindow, from: nil)
+        onDragStart?()
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        guard let dragStart else { return }
+        let point = convert(event.locationInWindow, from: nil)
+        onDrag?(point.x - dragStart.x)
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        dragStart = nil
+        onDragEnd?()
+    }
 }
 
 @MainActor
