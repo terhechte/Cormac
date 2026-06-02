@@ -1160,7 +1160,7 @@ final class GitReviewScreenView: NSView, NSTextFieldDelegate, NSSearchFieldDeleg
                 view.onSelect = { [weak self] event in
                     self?.selectFolder(path, event: event)
                 }
-                sidebarStackView.addArrangedSubview(view)
+                addSidebarRow(view)
             case .file(let file, let depth):
                 let view = GitReviewFileRowView(file: file, depth: depth, showsStageToggle: reviewCapabilities.showsSidebarStageToggle)
                 view.isSelected = selectedFilePaths.contains(file.path)
@@ -1176,7 +1176,7 @@ final class GitReviewScreenView: NSView, NSTextFieldDelegate, NSSearchFieldDeleg
                     guard let view else { return }
                     self?.showFileContextMenu(file, in: view, at: point)
                 }
-                sidebarStackView.addArrangedSubview(view)
+                addSidebarRow(view)
             }
         }
     }
@@ -1194,8 +1194,16 @@ final class GitReviewScreenView: NSView, NSTextFieldDelegate, NSSearchFieldDeleg
             row.onSelect = { [weak self] in
                 self?.selectReference(reference)
             }
-            sidebarStackView.addArrangedSubview(row)
+            addSidebarRow(row)
         }
+    }
+
+    private func addSidebarRow(_ row: NSView) {
+        sidebarStackView.addArrangedSubview(row)
+        row.widthAnchor.constraint(
+            equalTo: sidebarStackView.widthAnchor,
+            constant: -(sidebarStackView.edgeInsets.left + sidebarStackView.edgeInsets.right)
+        ).isActive = true
     }
 
     private func makeSidebarRows() -> [GitReviewSidebarRow] {
@@ -4997,6 +5005,9 @@ private final class GitReviewFolderRowView: NSView {
         addSubview(iconView)
 
         titleLabel.lineBreakMode = .byTruncatingTail
+        titleLabel.alignment = .left
+        titleLabel.setContentHuggingPriority(.required, for: .horizontal)
+        titleLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         titleLabel.translatesAutoresizingMaskIntoConstraints = false
         addSubview(titleLabel)
 
@@ -5011,7 +5022,7 @@ private final class GitReviewFolderRowView: NSView {
             iconView.widthAnchor.constraint(equalToConstant: CormacDesign.Size.sidebarIcon),
             iconView.heightAnchor.constraint(equalToConstant: CormacDesign.Size.sidebarIcon),
             titleLabel.leadingAnchor.constraint(equalTo: iconView.trailingAnchor, constant: 8),
-            titleLabel.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -10),
+            titleLabel.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -10),
             titleLabel.centerYAnchor.constraint(equalTo: centerYAnchor),
         ])
         updateSelection()
