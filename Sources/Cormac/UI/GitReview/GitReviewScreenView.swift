@@ -5,14 +5,64 @@ import CormacGitDiff
 import Foundation
 import VikerKit
 
-enum GitReviewScreenMode: Equatable, Sendable {
+enum GitReviewSource: Equatable, Sendable {
     case workingTree
-    case branchReview(baseBranch: String)
+    case branch(baseBranch: String, headRef: String = "HEAD")
 
     var isBranchReview: Bool {
-        if case .branchReview = self { return true }
+        if case .branch = self { return true }
         return false
     }
+
+    var branchBase: String? {
+        if case .branch(let baseBranch, _) = self { return baseBranch }
+        return nil
+    }
+
+    var diffReference: String? {
+        switch self {
+        case .workingTree:
+            return nil
+        case .branch(let baseBranch, let headRef):
+            return "\(baseBranch)...\(headRef)"
+        }
+    }
+
+    var capabilities: GitReviewCapabilities {
+        switch self {
+        case .workingTree:
+            return .workingTree
+        case .branch:
+            return .branchReview
+        }
+    }
+}
+
+struct GitReviewCapabilities: Equatable, Sendable {
+    let showsSidebarModes: Bool
+    let showsStatusFilters: Bool
+    let showsSidebarStageToggle: Bool
+    let autoSelectsFirstFile: Bool
+    let showsAllFilesWhenSelectionEmpty: Bool
+    let supportsReferenceTargetOperations: Bool
+
+    static let workingTree = GitReviewCapabilities(
+        showsSidebarModes: true,
+        showsStatusFilters: true,
+        showsSidebarStageToggle: true,
+        autoSelectsFirstFile: true,
+        showsAllFilesWhenSelectionEmpty: false,
+        supportsReferenceTargetOperations: false
+    )
+
+    static let branchReview = GitReviewCapabilities(
+        showsSidebarModes: false,
+        showsStatusFilters: false,
+        showsSidebarStageToggle: false,
+        autoSelectsFirstFile: false,
+        showsAllFilesWhenSelectionEmpty: true,
+        supportsReferenceTargetOperations: true
+    )
 }
 
 @MainActor
@@ -37,16 +87,21 @@ final class GitReviewScreenView: NSView, NSTextFieldDelegate, NSSearchFieldDeleg
     fileprivate enum DiffSource: Hashable {
         case worktree
         case staged
-        case branchReview(String)
+        case branchReview(baseBranch: String, reference: String)
         case reference(String)
 
         var label: String {
             switch self {
             case .worktree: return "Unstaged"
             case .staged: return "Staged"
-            case .branchReview(let baseBranch): return "vs \(baseBranch)"
+            case .branchReview(let baseBranch, _): return "vs \(baseBranch)"
             case .reference(let title): return title
             }
+        }
+
+        var branchReviewReference: String? {
+            if case .branchReview(_, let reference) = self { return reference }
+            return nil
         }
     }
 
@@ -59,7 +114,9 @@ final class GitReviewScreenView: NSView, NSTextFieldDelegate, NSSearchFieldDeleg
 
     private let repositoryURL: URL
     private let repository: GitRepository
-    private let screenMode: GitReviewScreenMode
+    private let reviewSource: GitReviewSource
+    private let reviewCapabilities: GitReviewCapabilities
+    private let refreshService: GitReviewRefreshService
 
     private let windowBar = NSView()
     private let titleLabel = NSTextField.cormacLabel("Git Review", style: .titleSmall)
@@ -140,9 +197,6 @@ final class GitReviewScreenView: NSView, NSTextFieldDelegate, NSSearchFieldDeleg
     private var referenceTask: Task<Void, Never>?
     private var preferencesObserver: GitReviewNotificationObserver?
     private var acpClientsObserver: GitReviewNotificationObserver?
-    private var changePollTimer: Timer?
-    private var isPollingChanges = false
-    private var lastChangeFingerprint: String?
     private var allFiles: [GitReviewFile] = []
     private var visibleFiles: [GitReviewFile] = []
     private var branches: [GitReviewReference] = []
@@ -151,21 +205,33 @@ final class GitReviewScreenView: NSView, NSTextFieldDelegate, NSSearchFieldDeleg
     private var selectedFilePaths = Set<String>()
     private var selectedReferenceID: String?
     private var referenceFiles: [DiffFile] = []
-    private var comments: [DiffLocation: GitReviewComment] = [:]
+    private var comments: [GitReviewAnnotationTarget: GitReviewComment] = [:]
     private var searchMatches: [GitReviewSearchMatch] = []
-    private var selectedDiffCursor: GitReviewDiffCursor?
+    private var navigation = GitReviewNavigationController()
+    private var selectedDiffCursor: GitReviewDiffCursor? {
+        get { navigation.selectedDiffCursor }
+        set { navigation.selectedDiffCursor = newValue }
+    }
     private var diffRows: [GitReviewDiffRow] = []
     private var diffRowByCursor: [GitReviewDiffCursor: Int] = [:]
-    private var diffNavigationMode: GitReviewDiffNavigationMode = .hunk {
-        didSet { updateDiffVimStatusBar() }
+    private var diffNavigationMode: GitReviewDiffNavigationMode {
+        get { navigation.diffMode }
+        set {
+            navigation.diffMode = newValue
+            updateDiffVimStatusBar()
+        }
     }
     private var contextLines: UInt64 = 3
     private var activeFilters = Set<ReviewFilter>()
     private var isTreeMode = false
     private var sidebarMode: SidebarMode = .files
     private var diffPresentationMode: DiffPresentationMode = .unified
-    private var focusedRegion: GitReviewFocusRegion = .sidebar {
-        didSet { updateDiffVimStatusBar() }
+    private var focusedRegion: GitReviewFocusRegion {
+        get { navigation.focusedRegion }
+        set {
+            navigation.focusedRegion = newValue
+            updateDiffVimStatusBar()
+        }
     }
     private var branchName = ""
     private var headRevision = ""
@@ -189,13 +255,26 @@ final class GitReviewScreenView: NSView, NSTextFieldDelegate, NSSearchFieldDeleg
         diffPresentationMode == .split ? GitReviewSplitLineView.minimumWidth : 760
     }
 
-    var isBranchReviewScreen: Bool { screenMode.isBranchReview }
+    var isBranchReviewScreen: Bool { reviewSource.isBranchReview }
 
-    init(repositoryURL: URL, mode: GitReviewScreenMode = .workingTree) {
-        self.repositoryURL = repositoryURL.standardizedFileURL
-        self.repository = GitRepository(rootURL: repositoryURL.standardizedFileURL)
-        self.screenMode = mode
+    init(repositoryURL: URL, source: GitReviewSource = .workingTree) {
+        let standardizedURL = repositoryURL.standardizedFileURL
+        let repository = GitRepository(rootURL: standardizedURL)
+        self.repositoryURL = standardizedURL
+        self.repository = repository
+        self.reviewSource = source
+        self.reviewCapabilities = source.capabilities
+        self.refreshService = GitReviewRefreshService(repository: repository, reviewSource: source)
         super.init(frame: .zero)
+        refreshService.canPoll = { [weak self] in
+            guard let self else { return false }
+            return self.embeddedEditor == nil
+                && self.commentComposer == nil
+                && self.window != nil
+        }
+        refreshService.onChange = { [weak self] in
+            self?.reload()
+        }
         setupViews()
         applyTheme()
         installPreferenceObserver()
@@ -211,7 +290,9 @@ final class GitReviewScreenView: NSView, NSTextFieldDelegate, NSSearchFieldDeleg
         acpClientsObserver?.remove()
         chatConversationLoadTask?.cancel()
         let chatContents = chatSessions.values.map(\.content)
+        let refreshService = refreshService
         Task { @MainActor in
+            refreshService.stop()
             chatContents.forEach { $0.willClose() }
         }
     }
@@ -342,17 +423,18 @@ final class GitReviewScreenView: NSView, NSTextFieldDelegate, NSSearchFieldDeleg
         diffSummaryLabel.stringValue = ""
         let repository = repository
         let contextLines = contextLines
-        let screenMode = screenMode
+        let reviewSource = reviewSource
         loadTask = Task { [weak self] in
             do {
                 let state: GitReviewLoadedState
-                switch screenMode {
+                switch reviewSource {
                 case .workingTree:
                     state = try await GitReviewLoadedState.load(repository: repository, contextLines: contextLines)
-                case .branchReview(let baseBranch):
+                case .branch(let baseBranch, let headRef):
                     state = try await GitReviewLoadedState.loadBranchReview(
                         repository: repository,
                         baseBranch: baseBranch,
+                        headRef: headRef,
                         contextLines: contextLines
                     )
                 }
@@ -857,8 +939,8 @@ final class GitReviewScreenView: NSView, NSTextFieldDelegate, NSSearchFieldDeleg
     private func applyLoadedState(_ state: GitReviewLoadedState) {
         branchName = state.branchName
         headRevision = state.headRevision
-        lastChangeFingerprint = state.changeFingerprint
-        switch screenMode {
+        refreshService.updateLoadedFingerprint(state.changeFingerprint)
+        switch reviewSource {
         case .workingTree:
             titleLabel.stringValue = state.branchName.isEmpty ? "Git Review" : "Git Review: \(state.branchName)"
             allFiles = GitReviewFile.merge(
@@ -866,7 +948,7 @@ final class GitReviewScreenView: NSView, NSTextFieldDelegate, NSSearchFieldDeleg
                 worktreeFiles: state.worktreeFiles,
                 stagedFiles: state.stagedFiles
             )
-        case .branchReview(let baseBranch):
+        case .branch(let baseBranch, _):
             let current = state.branchName.isEmpty ? "HEAD" : state.branchName
             titleLabel.stringValue = "Branch Review: \(current) vs \(baseBranch)"
             allFiles = state.branchReviewFiles.map { file in
@@ -885,7 +967,7 @@ final class GitReviewScreenView: NSView, NSTextFieldDelegate, NSSearchFieldDeleg
 
         let paths = Set(allFiles.map(\.path))
         selectedFilePaths = selectedFilePaths.intersection(paths)
-        if case .workingTree = screenMode,
+        if reviewCapabilities.autoSelectsFirstFile,
            selectedFilePaths.isEmpty,
            let first = allFiles.first?.path {
             selectedFilePaths.insert(first)
@@ -918,7 +1000,7 @@ final class GitReviewScreenView: NSView, NSTextFieldDelegate, NSSearchFieldDeleg
             if !typeFilters.isEmpty, !typeFilters.contains(where: { file.path.lowercased().hasSuffix($0) }) {
                 return false
             }
-            if case .workingTree = screenMode, !activeFilters.isEmpty {
+            if reviewCapabilities.showsStatusFilters, !activeFilters.isEmpty {
                 var matched = false
                 if activeFilters.contains(.staged), file.isStaged { matched = true }
                 if activeFilters.contains(.unstaged), file.isUnstaged { matched = true }
@@ -934,7 +1016,7 @@ final class GitReviewScreenView: NSView, NSTextFieldDelegate, NSSearchFieldDeleg
         clearStack(sidebarStackView)
         updateSidebarControlVisibility()
 
-        if case .branchReview = screenMode {
+        if !reviewCapabilities.showsSidebarModes {
             renderFileSidebar()
             return
         }
@@ -952,14 +1034,13 @@ final class GitReviewScreenView: NSView, NSTextFieldDelegate, NSSearchFieldDeleg
     }
 
     private func updateSidebarControlVisibility() {
-        let isBranchReview = screenMode.isBranchReview
-        let isFileMode = sidebarMode == .files || isBranchReview
-        sidebarModeControl.isHidden = isBranchReview
+        let isFileMode = sidebarMode == .files || !reviewCapabilities.showsSidebarModes
+        sidebarModeControl.isHidden = !reviewCapabilities.showsSidebarModes
         treeModeControl.isHidden = !isFileMode
-        stagedFilterButton.isHidden = !isFileMode || isBranchReview
-        unstagedFilterButton.isHidden = !isFileMode || isBranchReview
-        newFilterButton.isHidden = !isFileMode || isBranchReview
-        deletedFilterButton.isHidden = !isFileMode || isBranchReview
+        stagedFilterButton.isHidden = !isFileMode || !reviewCapabilities.showsStatusFilters
+        unstagedFilterButton.isHidden = !isFileMode || !reviewCapabilities.showsStatusFilters
+        newFilterButton.isHidden = !isFileMode || !reviewCapabilities.showsStatusFilters
+        deletedFilterButton.isHidden = !isFileMode || !reviewCapabilities.showsStatusFilters
         typeFilterField.isHidden = !isFileMode
         fileSearchField.isHidden = !isFileMode
     }
@@ -967,7 +1048,7 @@ final class GitReviewScreenView: NSView, NSTextFieldDelegate, NSSearchFieldDeleg
     private func renderFileSidebar() {
         sidebarStatusLabel.stringValue = "\(visibleFiles.count) of \(allFiles.count) files"
         guard !visibleFiles.isEmpty else {
-            let empty = screenMode.isBranchReview ? "No branch changes." : "No working tree changes."
+            let empty = reviewSource.isBranchReview ? "No branch changes." : "No working tree changes."
             sidebarStackView.addArrangedSubview(messageLabel(allFiles.isEmpty ? empty : "No files match the current filters."))
             return
         }
@@ -982,12 +1063,12 @@ final class GitReviewScreenView: NSView, NSTextFieldDelegate, NSSearchFieldDeleg
                 }
                 sidebarStackView.addArrangedSubview(view)
             case .file(let file, let depth):
-                let view = GitReviewFileRowView(file: file, depth: depth, showsStageToggle: !screenMode.isBranchReview)
+                let view = GitReviewFileRowView(file: file, depth: depth, showsStageToggle: reviewCapabilities.showsSidebarStageToggle)
                 view.isSelected = selectedFilePaths.contains(file.path)
                 view.onSelect = { [weak self] event in
                     self?.selectFile(file.path, event: event)
                 }
-                if !screenMode.isBranchReview {
+                if reviewCapabilities.showsSidebarStageToggle {
                     view.onStageToggle = { [weak self] in
                         self?.toggleStage(file)
                     }
@@ -1051,7 +1132,7 @@ final class GitReviewScreenView: NSView, NSTextFieldDelegate, NSSearchFieldDeleg
         guard !groups.isEmpty else {
             selectedDiffCursor = nil
             diffSummaryLabel.stringValue = "No diff selected"
-            let message = screenMode.isBranchReview
+            let message = reviewSource.isBranchReview
                 ? "No branch changes to review."
                 : "Select files, a stash, a branch, or a commit to review."
             setDiffRows([.spacer(Self.diffTopInset), .message(message), .spacer(Self.diffBottomInset)])
@@ -1110,12 +1191,12 @@ final class GitReviewScreenView: NSView, NSTextFieldDelegate, NSSearchFieldDeleg
             } else {
                 for (hunkIndex, hunk) in group.file.hunks.enumerated() {
                     rows.append(.hunkHeader(group: group, hunk: hunk, hunkIndex: hunkIndex, cursor: diffCursor(group: group, kind: .hunk(hunkIndex))))
-                    if let comment = comments[location(file: group.file, hunk: hunk, line: nil)] {
+                    if let comment = comments[annotationTarget(group: group, hunk: hunk, line: nil)] {
                         rows.append(.comment(comment))
                     }
                     for (lineIndex, line) in hunk.lines.enumerated() {
                         rows.append(.line(group: group, hunk: hunk, hunkIndex: hunkIndex, line: line, lineIndex: lineIndex, cursor: diffCursor(group: group, kind: .line(hunkIndex, lineIndex))))
-                        if let comment = comments[location(file: group.file, hunk: hunk, line: line)] {
+                        if let comment = comments[annotationTarget(group: group, hunk: hunk, line: line)] {
                             rows.append(.comment(comment))
                         }
                     }
@@ -1190,13 +1271,14 @@ final class GitReviewScreenView: NSView, NSTextFieldDelegate, NSSearchFieldDeleg
     }
 
     private func currentDiffGroups() -> [GitReviewDiffGroup] {
-        if case .branchReview(let baseBranch) = screenMode {
-            let selected = selectedFilePaths.isEmpty
+        if case .branch(let baseBranch, _) = reviewSource,
+           let reference = reviewSource.diffReference {
+            let selected = selectedFilePaths.isEmpty && reviewCapabilities.showsAllFilesWhenSelectionEmpty
                 ? allFiles
                 : allFiles.filter { selectedFilePaths.contains($0.path) }
             return selected.compactMap { file in
                 file.worktreeDiff.map {
-                    GitReviewDiffGroup(source: .branchReview(baseBranch), file: $0)
+                    GitReviewDiffGroup(source: .branchReview(baseBranch: baseBranch, reference: reference), file: $0)
                 }
             }
         }
@@ -1330,37 +1412,39 @@ final class GitReviewScreenView: NSView, NSTextFieldDelegate, NSSearchFieldDeleg
         lineIndex: Int
     ) -> NSView {
         let payload = GitReviewLinePayload(group: group, hunk: hunk, hunkIndex: hunkIndex, line: line, lineIndex: lineIndex)
+        let target = annotationTarget(group: group, hunk: hunk, line: line)
+        let hasComment = comments[target] != nil
         let canMutateLine = sidebarMode == .files && line.isChange
         let actions = GitReviewLineActions(
             canEdit: line.newLineNumber != nil
                 && line.type != .removed
-                && (group.source == .worktree || group.source == .staged || screenMode.isBranchReview),
-            canStage: canMutateLine && group.source == .worktree,
-            canUnstage: canMutateLine && group.source == .staged,
-            canDiscard: canMutateLine && group.source == .worktree,
+                && (group.source == .worktree || group.source == .staged || reviewSource.isBranchReview),
+            canStage: canMutateLine && (group.source == .worktree || group.source.branchReviewReference != nil),
+            canUnstage: canMutateLine && (group.source == .staged || group.source.branchReviewReference != nil),
+            canDiscard: canMutateLine && (group.source == .worktree || group.source.branchReviewReference != nil),
             onComment: { [weak self] in self?.editComment(payload: payload) },
             onEdit: { [weak self] in self?.editLine(payload: payload) },
-            onStage: { [weak self] in self?.stageLine(payload: payload) },
-            onUnstage: { [weak self] in self?.unstageLine(payload: payload) },
-            onDiscard: { [weak self] in self?.discardLine(payload: payload) }
+            onStage: { [weak self] in self?.stageLineAction(payload: payload) },
+            onUnstage: { [weak self] in self?.unstageLineAction(payload: payload) },
+            onDiscard: { [weak self] in self?.discardLineAction(payload: payload) }
         )
         let lineView: NSView
         switch diffPresentationMode {
         case .unified:
             lineView = GitReviewUnifiedLineView(
                 line: line,
-                hasComment: comments[location(file: group.file, hunk: hunk, line: line)] != nil
+                hasComment: hasComment
             )
         case .split:
             lineView = GitReviewSplitLineView(
                 line: line,
-                hasComment: comments[location(file: group.file, hunk: hunk, line: line)] != nil
+                hasComment: hasComment
             )
         }
         return selectableDiffRow(
             lineView,
             cursor: diffCursor(group: group, kind: .line(hunkIndex, lineIndex)),
-            pinnedHoverActions: makeLineActionViews(actions: actions, hasComment: comments[location(file: group.file, hunk: hunk, line: line)] != nil)
+            pinnedHoverActions: makeLineActionViews(actions: actions, hasComment: hasComment)
         )
     }
 
@@ -1589,7 +1673,7 @@ final class GitReviewScreenView: NSView, NSTextFieldDelegate, NSSearchFieldDeleg
             for comment in comments.values.sorted(by: { $0.location.displayString < $1.location.displayString }) {
                 let view = GitReviewCommentSummaryView(comment: comment)
                 view.onEdit = { [weak self] in
-                    self?.editComment(location: comment.location, snippet: comment.snippet)
+                    self?.editComment(target: comment.target, location: comment.location, snippet: comment.snippet)
                 }
                 rightStackView.addArrangedSubview(view)
             }
@@ -1767,9 +1851,7 @@ final class GitReviewScreenView: NSView, NSTextFieldDelegate, NSSearchFieldDeleg
         let title = "Ask AI"
         let subtitle = group.file.pathForGit
         let key = GitReviewAIChatKey(
-            source: group.source,
-            filePath: group.file.pathForGit,
-            scope: .file
+            target: annotationTarget(group: group, hunk: nil, line: nil)
         )
         let prompt = makeChatContextPrompt(
             scope: "file",
@@ -1783,9 +1865,7 @@ final class GitReviewScreenView: NSView, NSTextFieldDelegate, NSSearchFieldDeleg
     private func makeHunkChatRequest(payload: GitReviewHunkPayload) -> GitReviewAIChatRequest {
         let filePath = payload.group.file.pathForGit
         let key = GitReviewAIChatKey(
-            source: payload.group.source,
-            filePath: filePath,
-            scope: .hunk(payload.hunk.sourceID)
+            target: annotationTarget(group: payload.group, hunk: payload.hunk, line: nil)
         )
         let prompt = makeChatContextPrompt(
             scope: "hunk",
@@ -1955,7 +2035,7 @@ final class GitReviewScreenView: NSView, NSTextFieldDelegate, NSSearchFieldDeleg
     }
 
     private func setSidebarMode(_ mode: SidebarMode) {
-        guard !screenMode.isBranchReview else {
+        guard !reviewSource.isBranchReview else {
             sidebarMode = .files
             sidebarModeControl.selectedSegment = SidebarMode.files.rawValue
             return
@@ -2042,28 +2122,19 @@ final class GitReviewScreenView: NSView, NSTextFieldDelegate, NSSearchFieldDeleg
     }
 
     @objc private func stageBranchReviewFilePressed(_ sender: GitReviewPayloadButton) {
-        guard let group = sender.payload as? GitReviewDiffGroup,
-              let patch = patchText(for: group.file) else { return }
-        runOperation("Staging revert for \(group.file.pathForGit)") {
-            try await self.repository.unstagePatch(patch)
-        }
+        guard let group = sender.payload as? GitReviewDiffGroup else { return }
+        stageBranchReviewFile(group)
     }
 
     @objc private func unstageBranchReviewFilePressed(_ sender: GitReviewPayloadButton) {
-        guard let group = sender.payload as? GitReviewDiffGroup,
-              let patch = patchText(for: group.file) else { return }
-        runOperation("Unstaging revert for \(group.file.pathForGit)") {
-            try await self.repository.stagePatch(patch)
-        }
+        guard let group = sender.payload as? GitReviewDiffGroup else { return }
+        unstageBranchReviewFile(group)
     }
 
     @objc private func dropBranchReviewFilePressed(_ sender: GitReviewPayloadButton) {
-        guard let group = sender.payload as? GitReviewDiffGroup,
-              let patch = patchText(for: group.file) else { return }
+        guard let group = sender.payload as? GitReviewDiffGroup else { return }
         confirm("Drop \(group.file.pathForGit)?", detail: "This creates an unstaged edit that removes this branch change from the working tree.") {
-            self.runOperation("Dropping \(group.file.pathForGit)") {
-                try await self.repository.dropPatch(patch)
-            }
+            self.dropBranchReviewFile(group)
         }
     }
 
@@ -2074,8 +2145,7 @@ final class GitReviewScreenView: NSView, NSTextFieldDelegate, NSSearchFieldDeleg
 
     @objc private func commentFilePressed(_ sender: GitReviewPayloadButton) {
         guard let group = sender.payload as? GitReviewDiffGroup else { return }
-        let location = DiffLocation(filePath: group.file.pathForGit, hunkHeader: "file", oldLine: nil, newLine: nil, kind: "file")
-        editComment(location: location, snippet: group.file.displayName)
+        editComment(group: group)
     }
 
     @objc private func chatHunkPressed(_ sender: GitReviewPayloadButton) {
@@ -2116,27 +2186,18 @@ final class GitReviewScreenView: NSView, NSTextFieldDelegate, NSSearchFieldDeleg
 
     @objc private func stageBranchReviewHunkPressed(_ sender: GitReviewPayloadButton) {
         guard let payload = sender.payload as? GitReviewHunkPayload else { return }
-        let patch = patchText(for: payload.hunk, in: payload.group.file)
-        runOperation("Staging hunk revert") {
-            try await self.repository.unstagePatch(patch)
-        }
+        stageBranchReviewHunk(payload)
     }
 
     @objc private func unstageBranchReviewHunkPressed(_ sender: GitReviewPayloadButton) {
         guard let payload = sender.payload as? GitReviewHunkPayload else { return }
-        let patch = patchText(for: payload.hunk, in: payload.group.file)
-        runOperation("Unstaging hunk revert") {
-            try await self.repository.stagePatch(patch)
-        }
+        unstageBranchReviewHunk(payload)
     }
 
     @objc private func dropBranchReviewHunkPressed(_ sender: GitReviewPayloadButton) {
         guard let payload = sender.payload as? GitReviewHunkPayload else { return }
-        let patch = patchText(for: payload.hunk, in: payload.group.file)
         confirm("Drop hunk?", detail: "This creates an unstaged edit that removes this branch hunk from the working tree.") {
-            self.runOperation("Dropping hunk") {
-                try await self.repository.dropPatch(patch)
-            }
+            self.dropBranchReviewHunk(payload)
         }
     }
 
@@ -2181,6 +2242,177 @@ final class GitReviewScreenView: NSView, NSTextFieldDelegate, NSSearchFieldDeleg
         }
     }
 
+    private func stageLineAction(payload: GitReviewLinePayload) {
+        if payload.group.source.branchReviewReference != nil {
+            stageBranchReviewLine(payload)
+        } else {
+            stageLine(payload: payload)
+        }
+    }
+
+    private func unstageLineAction(payload: GitReviewLinePayload) {
+        if payload.group.source.branchReviewReference != nil {
+            unstageBranchReviewLine(payload)
+        } else {
+            unstageLine(payload: payload)
+        }
+    }
+
+    private func discardLineAction(payload: GitReviewLinePayload) {
+        if payload.group.source.branchReviewReference != nil {
+            confirm("Drop line?", detail: "This creates an unstaged edit that removes this branch line from the working tree.") {
+                self.dropBranchReviewLine(payload)
+            }
+        } else {
+            discardLine(payload: payload)
+        }
+    }
+
+    private func stageBranchReviewFile(_ group: GitReviewDiffGroup) {
+        applyBranchReviewFile(
+            group,
+            intent: .revertChange,
+            destination: .index,
+            operationName: "Staging revert for \(group.file.pathForGit)"
+        )
+    }
+
+    private func unstageBranchReviewFile(_ group: GitReviewDiffGroup) {
+        applyBranchReviewFile(
+            group,
+            intent: .applyChange,
+            destination: .index,
+            operationName: "Unstaging revert for \(group.file.pathForGit)"
+        )
+    }
+
+    private func dropBranchReviewFile(_ group: GitReviewDiffGroup) {
+        applyBranchReviewFile(
+            group,
+            intent: .revertChange,
+            destination: .worktree,
+            operationName: "Dropping \(group.file.pathForGit)"
+        )
+    }
+
+    private func stageBranchReviewHunk(_ payload: GitReviewHunkPayload) {
+        applyBranchReviewHunk(
+            payload,
+            intent: .revertChange,
+            destination: .index,
+            operationName: "Staging hunk revert"
+        )
+    }
+
+    private func unstageBranchReviewHunk(_ payload: GitReviewHunkPayload) {
+        applyBranchReviewHunk(
+            payload,
+            intent: .applyChange,
+            destination: .index,
+            operationName: "Unstaging hunk revert"
+        )
+    }
+
+    private func dropBranchReviewHunk(_ payload: GitReviewHunkPayload) {
+        applyBranchReviewHunk(
+            payload,
+            intent: .revertChange,
+            destination: .worktree,
+            operationName: "Dropping hunk"
+        )
+    }
+
+    private func stageBranchReviewLine(_ payload: GitReviewLinePayload) {
+        applyBranchReviewLine(
+            payload,
+            intent: .revertChange,
+            destination: .index,
+            operationName: "Staging line revert"
+        )
+    }
+
+    private func unstageBranchReviewLine(_ payload: GitReviewLinePayload) {
+        applyBranchReviewLine(
+            payload,
+            intent: .applyChange,
+            destination: .index,
+            operationName: "Unstaging line revert"
+        )
+    }
+
+    private func dropBranchReviewLine(_ payload: GitReviewLinePayload) {
+        applyBranchReviewLine(
+            payload,
+            intent: .revertChange,
+            destination: .worktree,
+            operationName: "Dropping line"
+        )
+    }
+
+    private func applyBranchReviewFile(
+        _ group: GitReviewDiffGroup,
+        intent: VikerGitReviewDiffIntent,
+        destination: VikerGitReviewDiffDestination,
+        operationName: String
+    ) {
+        guard let reference = group.source.branchReviewReference else {
+            NSSound.beep()
+            return
+        }
+        runOperation(operationName) {
+            try await self.repository.applyReferenceFile(
+                reference: reference,
+                fileID: group.file.sourceID,
+                intent: intent,
+                destination: destination
+            )
+        }
+    }
+
+    private func applyBranchReviewHunk(
+        _ payload: GitReviewHunkPayload,
+        intent: VikerGitReviewDiffIntent,
+        destination: VikerGitReviewDiffDestination,
+        operationName: String
+    ) {
+        guard let reference = payload.group.source.branchReviewReference else {
+            NSSound.beep()
+            return
+        }
+        runOperation(operationName) {
+            try await self.repository.applyReferenceHunk(
+                reference: reference,
+                fileID: payload.group.file.sourceID,
+                hunkID: payload.hunk.sourceID,
+                intent: intent,
+                destination: destination
+            )
+        }
+    }
+
+    private func applyBranchReviewLine(
+        _ payload: GitReviewLinePayload,
+        intent: VikerGitReviewDiffIntent,
+        destination: VikerGitReviewDiffDestination,
+        operationName: String
+    ) {
+        guard payload.line.isChange,
+              let reference = payload.group.source.branchReviewReference else {
+            NSSound.beep()
+            return
+        }
+        runOperation(operationName) {
+            try await self.repository.applyReferenceLines(
+                reference: reference,
+                fileID: payload.group.file.sourceID,
+                hunkID: payload.hunk.sourceID,
+                lineIDs: [payload.line.sourceID],
+                intent: intent,
+                destination: destination
+            )
+        }
+    }
+
     private func toggleStage(_ file: GitReviewFile) {
         if file.isUnstaged {
             runOperation("Staging \(file.path)") {
@@ -2195,7 +2427,7 @@ final class GitReviewScreenView: NSView, NSTextFieldDelegate, NSSearchFieldDeleg
 
     private func showFileContextMenu(_ file: GitReviewFile, in view: NSView, at point: NSPoint) {
         let menu = NSMenu(title: "Git File")
-        if screenMode.isBranchReview {
+        if reviewSource.isBranchReview {
             let copy = NSMenuItem(title: "Copy Path", action: #selector(copyFilePathFromMenu(_:)), keyEquivalent: "")
             copy.target = self
             copy.representedObject = file.path
@@ -2362,66 +2594,46 @@ final class GitReviewScreenView: NSView, NSTextFieldDelegate, NSSearchFieldDeleg
     // MARK: - Auto Refresh
 
     private func startChangePolling() {
-        guard changePollTimer == nil else { return }
-        let timer = Timer(timeInterval: 2.0, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated {
-                self?.pollForRepositoryChanges()
-            }
-        }
-        RunLoop.main.add(timer, forMode: .common)
-        changePollTimer = timer
+        refreshService.start()
     }
 
     private func stopChangePolling() {
-        changePollTimer?.invalidate()
-        changePollTimer = nil
-        isPollingChanges = false
-    }
-
-    private func pollForRepositoryChanges() {
-        guard !isPollingChanges,
-              embeddedEditor == nil,
-              commentComposer == nil,
-              window != nil else {
-            return
-        }
-
-        isPollingChanges = true
-        let repository = repository
-        Task { [weak self] in
-            let fingerprint = try? await repository.changeSnapshot().gitReviewFingerprint
-            await MainActor.run {
-                guard let self else { return }
-                self.isPollingChanges = false
-                guard let fingerprint else {
-                    return
-                }
-                if let previous = self.lastChangeFingerprint, previous != fingerprint {
-                    self.reload()
-                } else if self.lastChangeFingerprint == nil {
-                    self.lastChangeFingerprint = fingerprint
-                }
-            }
-        }
+        refreshService.stop()
     }
 
     // MARK: - Comments & Editing
 
     private func editComment(payload: GitReviewHunkPayload) {
         let snippet = payload.hunk.rawLines.joined(separator: "\n")
-        editComment(location: location(file: payload.group.file, hunk: payload.hunk, line: nil), snippet: snippet)
+        editComment(
+            target: annotationTarget(group: payload.group, hunk: payload.hunk, line: nil),
+            location: location(group: payload.group, hunk: payload.hunk, line: nil),
+            snippet: snippet
+        )
     }
 
     private func editComment(payload: GitReviewLinePayload) {
-        editComment(location: location(file: payload.group.file, hunk: payload.hunk, line: payload.line), snippet: surroundingSnippet(payload: payload))
+        editComment(
+            target: annotationTarget(group: payload.group, hunk: payload.hunk, line: payload.line),
+            location: location(group: payload.group, hunk: payload.hunk, line: payload.line),
+            snippet: surroundingSnippet(payload: payload)
+        )
     }
 
-    private func editComment(location: DiffLocation, snippet: String) {
-        presentCommentComposer(location: location, snippet: snippet)
+    private func editComment(group: GitReviewDiffGroup) {
+        editComment(
+            target: annotationTarget(group: group, hunk: nil, line: nil),
+            location: location(group: group, hunk: nil, line: nil),
+            snippet: group.file.displayName
+        )
+    }
+
+    private func editComment(target: GitReviewAnnotationTarget, location: DiffLocation, snippet: String) {
+        presentCommentComposer(target: target, location: location, snippet: snippet)
     }
 
     private func editLine(payload: GitReviewLinePayload) {
-        guard (payload.group.source == .worktree || payload.group.source == .staged || screenMode.isBranchReview),
+        guard (payload.group.source == .worktree || payload.group.source == .staged || reviewSource.isBranchReview),
               let lineNumber = payload.line.newLineNumber,
               payload.line.type != .removed else {
             NSSound.beep()
@@ -2497,7 +2709,7 @@ final class GitReviewScreenView: NSView, NSTextFieldDelegate, NSSearchFieldDeleg
         }
     }
 
-    private func presentCommentComposer(location: DiffLocation, snippet: String) {
+    private func presentCommentComposer(target: GitReviewAnnotationTarget, location: DiffLocation, snippet: String) {
         dismissCommentComposer()
 
         do {
@@ -2505,7 +2717,7 @@ final class GitReviewScreenView: NSView, NSTextFieldDelegate, NSSearchFieldDeleg
                 .appendingPathComponent("CormacGitReviewComments", isDirectory: true)
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
             let tempURL = directory.appendingPathComponent("\(UUID().uuidString).md")
-            let existingBody = comments[location]?.body ?? ""
+            let existingBody = comments[target]?.body ?? ""
             try existingBody.write(to: tempURL, atomically: true, encoding: .utf8)
 
             let editor = try EditorContent(
@@ -2520,7 +2732,7 @@ final class GitReviewScreenView: NSView, NSTextFieldDelegate, NSSearchFieldDeleg
             let composer = GitReviewCommentComposerView(
                 title: "Review Comment",
                 subtitle: location.displayString,
-                canDelete: comments[location] != nil
+                canDelete: comments[target] != nil
             )
             composer.translatesAutoresizingMaskIntoConstraints = false
             composer.onSave = { [weak self] in
@@ -2550,7 +2762,7 @@ final class GitReviewScreenView: NSView, NSTextFieldDelegate, NSSearchFieldDeleg
                 editor.view.bottomAnchor.constraint(equalTo: composer.editorHost.bottomAnchor),
             ])
 
-            activeCommentDraft = GitReviewCommentDraft(location: location, snippet: snippet, tempURL: tempURL)
+            activeCommentDraft = GitReviewCommentDraft(target: target, location: location, snippet: snippet, tempURL: tempURL)
             commentComposer = composer
             commentEditor = editor
             DispatchQueue.main.async { [weak editor] in
@@ -2570,9 +2782,9 @@ final class GitReviewScreenView: NSView, NSTextFieldDelegate, NSSearchFieldDeleg
             let body = try String(contentsOf: draft.tempURL, encoding: .utf8)
                 .trimmingCharacters(in: .whitespacesAndNewlines)
             if body.isEmpty {
-                comments.removeValue(forKey: draft.location)
+                comments.removeValue(forKey: draft.target)
             } else {
-                comments[draft.location] = GitReviewComment(location: draft.location, body: body, snippet: draft.snippet)
+                comments[draft.target] = GitReviewComment(target: draft.target, location: draft.location, body: body, snippet: draft.snippet)
             }
             dismissCommentComposer()
             renderDiff()
@@ -2583,7 +2795,7 @@ final class GitReviewScreenView: NSView, NSTextFieldDelegate, NSSearchFieldDeleg
 
     private func deleteCommentComposer() {
         guard let draft = activeCommentDraft else { return }
-        comments.removeValue(forKey: draft.location)
+        comments.removeValue(forKey: draft.target)
         dismissCommentComposer()
         renderDiff()
     }
@@ -2665,7 +2877,7 @@ final class GitReviewScreenView: NSView, NSTextFieldDelegate, NSSearchFieldDeleg
 
     @objc private func editCommentFromButton(_ sender: GitReviewPayloadButton) {
         guard let comment = sender.payload as? GitReviewComment else { return }
-        editComment(location: comment.location, snippet: comment.snippet)
+        editComment(target: comment.target, location: comment.location, snippet: comment.snippet)
     }
 
     private func surroundingSnippet(payload: GitReviewLinePayload) -> String {
@@ -2814,8 +3026,7 @@ final class GitReviewScreenView: NSView, NSTextFieldDelegate, NSSearchFieldDeleg
             if focusedRegion == .diff {
                 commentSelectedDiffTarget()
             } else if let group = currentDiffGroups().first {
-                let location = DiffLocation(filePath: group.file.pathForGit, hunkHeader: "file", oldLine: nil, newLine: nil, kind: "file")
-                editComment(location: location, snippet: group.file.displayName)
+                editComment(group: group)
             }
             return true
         case "e":
@@ -2914,7 +3125,7 @@ final class GitReviewScreenView: NSView, NSTextFieldDelegate, NSSearchFieldDeleg
     private func moveFileSelection(by delta: Int) {
         guard !visibleFiles.isEmpty else { return }
         let currentPath = selectedPrimaryFile()?.path
-        let fallbackIndex = selectedFilePaths.isEmpty && screenMode.isBranchReview ? -1 : 0
+        let fallbackIndex = selectedFilePaths.isEmpty && reviewCapabilities.showsAllFilesWhenSelectionEmpty ? -1 : 0
         let currentIndex = currentPath.flatMap { path in visibleFiles.firstIndex { $0.path == path } } ?? fallbackIndex
         let nextIndex = min(max(currentIndex + delta, 0), visibleFiles.count - 1)
         selectedFilePaths = [visibleFiles[nextIndex].path]
@@ -3062,10 +3273,7 @@ final class GitReviewScreenView: NSView, NSTextFieldDelegate, NSSearchFieldDeleg
                     try await self.repository.unstageFile(group.file.pathForGit)
                 }
             case .branchReview:
-                guard let patch = patchText(for: group.file) else { return }
-                runOperation("Staging revert for \(group.file.pathForGit)") {
-                    try await self.repository.unstagePatch(patch)
-                }
+                stageBranchReviewFile(group)
             case .reference:
                 NSSound.beep()
             }
@@ -3080,10 +3288,7 @@ final class GitReviewScreenView: NSView, NSTextFieldDelegate, NSSearchFieldDeleg
                     try await self.repository.unstageHunk(filePath: payload.group.file.pathForGit, hunkID: payload.hunk.sourceID)
                 }
             case .branchReview:
-                let patch = patchText(for: payload.hunk, in: payload.group.file)
-                runOperation("Staging hunk revert") {
-                    try await self.repository.unstagePatch(patch)
-                }
+                stageBranchReviewHunk(payload)
             case .reference:
                 NSSound.beep()
             }
@@ -3094,7 +3299,7 @@ final class GitReviewScreenView: NSView, NSTextFieldDelegate, NSSearchFieldDeleg
             case .staged:
                 unstageLine(payload: payload)
             case .branchReview:
-                NSSound.beep()
+                stageBranchReviewLine(payload)
             case .reference:
                 NSSound.beep()
             }
@@ -3109,11 +3314,8 @@ final class GitReviewScreenView: NSView, NSTextFieldDelegate, NSSearchFieldDeleg
                 try await self.repository.unstageFile(group.file.pathForGit)
             }
         case .file(let group):
-            if case .branchReview = group.source,
-               let patch = patchText(for: group.file) {
-                runOperation("Unstaging revert for \(group.file.pathForGit)") {
-                    try await self.repository.stagePatch(patch)
-                }
+            if case .branchReview = group.source {
+                unstageBranchReviewFile(group)
             } else {
                 NSSound.beep()
             }
@@ -3123,15 +3325,14 @@ final class GitReviewScreenView: NSView, NSTextFieldDelegate, NSSearchFieldDeleg
             }
         case .hunk(let payload):
             if case .branchReview = payload.group.source {
-                let patch = patchText(for: payload.hunk, in: payload.group.file)
-                runOperation("Unstaging hunk revert") {
-                    try await self.repository.stagePatch(patch)
-                }
+                unstageBranchReviewHunk(payload)
             } else {
                 NSSound.beep()
             }
         case .line(let payload) where payload.group.source == .staged:
             unstageLine(payload: payload)
+        case .line(let payload) where payload.group.source.branchReviewReference != nil:
+            unstageBranchReviewLine(payload)
         default:
             NSSound.beep()
         }
@@ -3147,12 +3348,9 @@ final class GitReviewScreenView: NSView, NSTextFieldDelegate, NSSearchFieldDeleg
                 }
             }
         case .file(let group):
-            if case .branchReview = group.source,
-               let patch = patchText(for: group.file) {
+            if case .branchReview = group.source {
                 confirm("Drop \(group.file.pathForGit)?", detail: "This creates an unstaged edit that removes this branch change from the working tree.") {
-                    self.runOperation("Dropping \(group.file.pathForGit)") {
-                        try await self.repository.dropPatch(patch)
-                    }
+                    self.dropBranchReviewFile(group)
                 }
             } else {
                 NSSound.beep()
@@ -3168,17 +3366,18 @@ final class GitReviewScreenView: NSView, NSTextFieldDelegate, NSSearchFieldDeleg
             }
         case .hunk(let payload):
             if case .branchReview = payload.group.source {
-                let patch = patchText(for: payload.hunk, in: payload.group.file)
                 confirm("Drop hunk?", detail: "This creates an unstaged edit that removes this branch hunk from the working tree.") {
-                    self.runOperation("Dropping hunk") {
-                        try await self.repository.dropPatch(patch)
-                    }
+                    self.dropBranchReviewHunk(payload)
                 }
             } else {
                 NSSound.beep()
             }
         case .line(let payload) where payload.group.source == .worktree:
             discardLine(payload: payload)
+        case .line(let payload) where payload.group.source.branchReviewReference != nil:
+            confirm("Drop line?", detail: "This creates an unstaged edit that removes this branch line from the working tree.") {
+                self.dropBranchReviewLine(payload)
+            }
         default:
             NSSound.beep()
         }
@@ -3188,8 +3387,7 @@ final class GitReviewScreenView: NSView, NSTextFieldDelegate, NSSearchFieldDeleg
         guard let target = selectedDiffTarget() else { return }
         switch target {
         case .file(let group):
-            let location = DiffLocation(filePath: group.file.pathForGit, hunkHeader: "file", oldLine: nil, newLine: nil, kind: "file")
-            editComment(location: location, snippet: group.file.displayName)
+            editComment(group: group)
         case .hunk(let payload):
             editComment(payload: payload)
         case .line(let payload):
@@ -3219,36 +3417,6 @@ final class GitReviewScreenView: NSView, NSTextFieldDelegate, NSSearchFieldDeleg
     }
 
     // MARK: - Helpers
-
-    private func patchText(for file: DiffFile) -> String? {
-        guard !file.isBinary else {
-            diffSummaryLabel.stringValue = "Binary branch changes cannot be patched from this view."
-            NSSound.beep()
-            return nil
-        }
-        let rawPatches = file.hunks
-            .map(\.rawPatch)
-            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
-            .filter { !$0.isEmpty }
-        if !rawPatches.isEmpty {
-            return ensureTrailingNewline(rawPatches.joined(separator: "\n"))
-        }
-
-        let fallback = (file.patchHeaderLines + file.hunks.flatMap(\.rawLines)).joined(separator: "\n")
-        return fallback.isEmpty ? nil : ensureTrailingNewline(fallback)
-    }
-
-    private func patchText(for hunk: DiffHunk, in file: DiffFile) -> String {
-        let rawPatch = hunk.rawPatch.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !rawPatch.isEmpty {
-            return ensureTrailingNewline(rawPatch)
-        }
-        return ensureTrailingNewline((file.patchHeaderLines + hunk.rawLines).joined(separator: "\n"))
-    }
-
-    private func ensureTrailingNewline(_ text: String) -> String {
-        text.hasSuffix("\n") ? text : "\(text)\n"
-    }
 
     private func parsedTypeFilters() -> [String] {
         typeFilterField.stringValue
@@ -3352,13 +3520,30 @@ final class GitReviewScreenView: NSView, NSTextFieldDelegate, NSSearchFieldDeleg
         return label
     }
 
-    private func location(file: DiffFile, hunk: DiffHunk, line: DiffLine?) -> DiffLocation {
+    private func annotationTarget(group: GitReviewDiffGroup, hunk: DiffHunk?, line: DiffLine?) -> GitReviewAnnotationTarget {
+        let scope: GitReviewAnnotationTarget.Scope
+        if let line, let hunk {
+            scope = .line(hunkID: hunk.sourceID, lineID: line.sourceID)
+        } else if let hunk {
+            scope = .hunk(hunk.sourceID)
+        } else {
+            scope = .file
+        }
+        return GitReviewAnnotationTarget(
+            source: group.source,
+            fileID: group.file.sourceID,
+            filePath: group.file.pathForGit,
+            scope: scope
+        )
+    }
+
+    private func location(group: GitReviewDiffGroup, hunk: DiffHunk?, line: DiffLine?) -> DiffLocation {
         DiffLocation(
-            filePath: file.pathForGit,
-            hunkHeader: hunk.header,
+            filePath: group.file.pathForGit,
+            hunkHeader: hunk?.header ?? "file",
             oldLine: line?.oldLineNumber,
             newLine: line?.newLineNumber,
-            kind: line?.prefix ?? "hunk"
+            kind: line?.prefix ?? (hunk == nil ? "file" : "hunk")
         )
     }
 }
@@ -3371,6 +3556,12 @@ private enum GitReviewFocusRegion {
 private enum GitReviewDiffNavigationMode {
     case hunk
     case line
+}
+
+private struct GitReviewNavigationController {
+    var focusedRegion: GitReviewFocusRegion = .sidebar
+    var diffMode: GitReviewDiffNavigationMode = .hunk
+    var selectedDiffCursor: GitReviewDiffCursor?
 }
 
 private final class GitReviewNotificationObserver: @unchecked Sendable {
@@ -3403,15 +3594,21 @@ private enum GitReviewSelectedDiffTarget {
     case line(GitReviewLinePayload)
 }
 
-private struct GitReviewAIChatKey: Hashable {
+private struct GitReviewAnnotationTarget: Hashable {
     enum Scope: Hashable {
         case file
         case hunk(String)
+        case line(hunkID: String, lineID: String)
     }
 
     let source: GitReviewScreenView.DiffSource
+    let fileID: String
     let filePath: String
     let scope: Scope
+}
+
+private struct GitReviewAIChatKey: Hashable {
+    let target: GitReviewAnnotationTarget
 }
 
 private struct GitReviewAIChatRequest {
@@ -4055,12 +4252,14 @@ private struct GitReviewLineActions {
 }
 
 private struct GitReviewComment: Hashable {
+    let target: GitReviewAnnotationTarget
     let location: DiffLocation
     let body: String
     let snippet: String
 }
 
 private struct GitReviewCommentDraft {
+    let target: GitReviewAnnotationTarget
     let location: DiffLocation
     let snippet: String
     let tempURL: URL
@@ -4128,6 +4327,64 @@ private extension VikerGitChangeSnapshot {
             untrackedSignature,
             statusSignature,
         ].joined(separator: "\u{1e}")
+    }
+}
+
+@MainActor
+private final class GitReviewRefreshService {
+    var canPoll: () -> Bool = { true }
+    var onChange: () -> Void = {}
+
+    private let repository: GitRepository
+    private let reviewSource: GitReviewSource
+    private var timer: Timer?
+    private var isPolling = false
+    private var lastFingerprint: String?
+
+    init(repository: GitRepository, reviewSource: GitReviewSource) {
+        self.repository = repository
+        self.reviewSource = reviewSource
+    }
+
+    func updateLoadedFingerprint(_ fingerprint: String) {
+        lastFingerprint = fingerprint
+    }
+
+    func start() {
+        guard timer == nil else { return }
+        let timer = Timer(timeInterval: 2.0, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.poll()
+            }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        self.timer = timer
+    }
+
+    func stop() {
+        timer?.invalidate()
+        timer = nil
+        isPolling = false
+    }
+
+    private func poll() {
+        guard !isPolling, canPoll() else { return }
+        isPolling = true
+        let repository = repository
+        let reviewSource = reviewSource
+        Task { [weak self] in
+            let fingerprint = try? await GitReviewLoadedState.changeFingerprint(repository: repository, reviewSource: reviewSource)
+            await MainActor.run {
+                guard let self else { return }
+                self.isPolling = false
+                guard let fingerprint else { return }
+                if let previous = self.lastFingerprint, previous != fingerprint {
+                    self.onChange()
+                } else if self.lastFingerprint == nil {
+                    self.lastFingerprint = fingerprint
+                }
+            }
+        }
     }
 }
 
@@ -4239,6 +4496,25 @@ private struct GitReviewLoadedState: Sendable {
     let stashes: [GitReviewReference]
     let commits: [GitReviewReference]
 
+    static func changeFingerprint(repository: GitRepository, reviewSource: GitReviewSource) async throws -> String {
+        switch reviewSource {
+        case .workingTree:
+            return try await repository.changeSnapshot().gitReviewFingerprint
+        case .branch(let baseBranch, let headRef):
+            async let statusValue = repository.status()
+            async let snapshotValue = repository.changeSnapshot()
+            let status = try await statusValue
+            let snapshot = try await snapshotValue
+            let reference = "\(baseBranch)...\(headRef)"
+            let baseTarget = status.branches.first(where: { $0.name == baseBranch })?.target ?? ""
+            return [
+                snapshot.gitReviewFingerprint,
+                reference,
+                baseTarget,
+            ].joined(separator: "\u{1e}")
+        }
+    }
+
     static func load(repository: GitRepository, contextLines: UInt64) async throws -> GitReviewLoadedState {
         async let statusValue = repository.status()
         async let worktreeDiff = repository.diff(mode: .worktree, contextLines: contextLines)
@@ -4293,11 +4569,13 @@ private struct GitReviewLoadedState: Sendable {
     static func loadBranchReview(
         repository: GitRepository,
         baseBranch: String,
+        headRef: String,
         contextLines: UInt64
     ) async throws -> GitReviewLoadedState {
+        let reference = "\(baseBranch)...\(headRef)"
         async let statusValue = repository.status()
         async let branchDiffValue = repository.diffReference(
-            "\(baseBranch)...HEAD",
+            reference,
             contextLines: contextLines,
             findRenames: true
         )
@@ -4327,7 +4605,7 @@ private struct GitReviewLoadedState: Sendable {
             headRevision: status.head ?? "",
             changeFingerprint: [
                 snapshot.gitReviewFingerprint,
-                baseBranch,
+                reference,
                 baseTarget,
             ].joined(separator: "\u{1e}"),
             fileStatuses: [],

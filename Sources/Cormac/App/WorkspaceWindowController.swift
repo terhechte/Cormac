@@ -4321,11 +4321,11 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NST
     private func installGitReviewScreen(
         repositoryURL: URL,
         workspaceID: Workspace.ID,
-        mode: GitReviewScreenMode = .workingTree
+        source: GitReviewSource = .workingTree
     ) {
         exitGitReviewScreen()
 
-        let screen = GitReviewScreenView(repositoryURL: repositoryURL, mode: mode)
+        let screen = GitReviewScreenView(repositoryURL: repositoryURL, source: source)
         screen.translatesAutoresizingMaskIntoConstraints = false
         screen.onClose = { [weak self] in
             self?.exitGitReviewScreen()
@@ -4450,7 +4450,7 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NST
             self.installGitReviewScreen(
                 repositoryURL: repositoryURL,
                 workspaceID: workspaceID,
-                mode: .branchReview(baseBranch: baseBranch)
+                source: .branch(baseBranch: baseBranch)
             )
         }
 

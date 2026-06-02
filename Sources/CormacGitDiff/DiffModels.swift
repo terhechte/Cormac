@@ -29,6 +29,7 @@ public enum DiffChangeKind: Sendable, Equatable {
 
 public struct DiffFile: Identifiable, Sendable, Equatable {
     public let id: String
+    public let sourceID: String
     public let oldPath: String
     public let newPath: String
     public let change: DiffChangeKind
@@ -38,6 +39,7 @@ public struct DiffFile: Identifiable, Sendable, Equatable {
     public let patchHeaderLines: [String]
 
     public init(
+        sourceID: String? = nil,
         oldPath: String,
         newPath: String,
         change: DiffChangeKind = .modified,
@@ -53,7 +55,8 @@ public struct DiffFile: Identifiable, Sendable, Equatable {
         self.isBinary = isBinary
         self.isRenamed = isRenamed
         self.patchHeaderLines = patchHeaderLines
-        self.id = newPath.isEmpty ? oldPath : newPath
+        self.sourceID = sourceID ?? (newPath.isEmpty ? oldPath : newPath)
+        self.id = self.sourceID
     }
 
     public var displayName: String {
@@ -133,6 +136,7 @@ public struct DiffLine: Identifiable, Sendable, Equatable {
     public let type: LineType
     public let prefix: String
     public let content: String
+    public let rawContent: String
     public let oldLineNumber: Int?
     public let newLineNumber: Int?
     public let raw: String
@@ -146,6 +150,7 @@ public struct DiffLine: Identifiable, Sendable, Equatable {
         type: LineType,
         prefix: String? = nil,
         content: String,
+        rawContent: String? = nil,
         oldLineNumber: Int?,
         newLineNumber: Int?,
         raw: String,
@@ -157,6 +162,7 @@ public struct DiffLine: Identifiable, Sendable, Equatable {
         self.type = type
         self.prefix = prefix ?? Self.defaultPrefix(for: type)
         self.content = content
+        self.rawContent = rawContent ?? content
         self.oldLineNumber = oldLineNumber
         self.newLineNumber = newLineNumber
         self.raw = raw
@@ -219,6 +225,7 @@ public extension DiffFile {
         let oldPath = file.oldPath ?? (change == .added || change == .untracked ? "/dev/null" : "")
         let newPath = file.newPath ?? (change == .deleted ? "/dev/null" : oldPath)
         self.init(
+            sourceID: file.id,
             oldPath: oldPath,
             newPath: newPath,
             change: change,
@@ -260,6 +267,7 @@ public extension DiffHunk {
                 type: type,
                 prefix: prefix,
                 content: line.content,
+                rawContent: line.rawContent,
                 oldLineNumber: oldLine,
                 newLineNumber: newLine,
                 raw: raw,

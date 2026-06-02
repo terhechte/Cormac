@@ -159,6 +159,66 @@ public final class GitRepository: @unchecked Sendable {
         }
     }
 
+    public func applyReferenceFile(
+        reference: String,
+        fileID: String,
+        intent: VikerGitReviewDiffIntent,
+        destination: VikerGitReviewDiffDestination
+    ) async throws {
+        let rootPath = rootURL.path
+        try await Self.runVikerOperation {
+            try vikerGitApplyReferenceFile(
+                path: rootPath,
+                reference: reference,
+                fileId: fileID,
+                intent: intent,
+                destination: destination
+            )
+        }
+    }
+
+    public func applyReferenceHunk(
+        reference: String,
+        fileID: String,
+        hunkID: String,
+        intent: VikerGitReviewDiffIntent,
+        destination: VikerGitReviewDiffDestination
+    ) async throws {
+        let rootPath = rootURL.path
+        try await Self.runVikerOperation {
+            try vikerGitApplyReferenceHunk(
+                path: rootPath,
+                reference: reference,
+                fileId: fileID,
+                hunkId: hunkID,
+                intent: intent,
+                destination: destination
+            )
+        }
+    }
+
+    public func applyReferenceLines(
+        reference: String,
+        fileID: String,
+        hunkID: String,
+        lineIDs: [String],
+        intent: VikerGitReviewDiffIntent,
+        destination: VikerGitReviewDiffDestination
+    ) async throws {
+        let rootPath = rootURL.path
+        try await Self.runVikerOperation {
+            try vikerGitApplyReferenceLines(
+                path: rootPath,
+                reference: reference,
+                fileId: fileID,
+                hunkId: hunkID,
+                lineIds: lineIDs,
+                intent: intent,
+                destination: destination
+            )
+        }
+    }
+
     private func applyPatch(_ patch: String, mode: VikerGitApplyPatchMode) async throws {
         let rootPath = rootURL.path
         try await Self.runVikerOperation {
