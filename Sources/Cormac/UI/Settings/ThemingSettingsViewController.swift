@@ -492,7 +492,7 @@ final class ThemingSettingsViewController: NSViewController, NSTextFieldDelegate
 
     private func makeWorkspaceTabsPreview() -> NSView {
         let active = CormacWorkspaceTabPill()
-        active.configure(.init(title: "Cormac", count: 5, accentColor: .systemGreen, hasRunningProcess: true, isActive: true))
+        active.configure(.init(title: "Cormac", count: 5, accentColor: .systemGreen, isActive: true))
         active.layer?.cornerRadius = CormacDesign.CornerRadius.workspaceTab
 
         let inactive = CormacWorkspaceTabPill()

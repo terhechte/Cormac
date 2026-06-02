@@ -55,6 +55,12 @@ final class EntryContainerView: NSView, NSGestureRecognizerDelegate {
     var onVimModeToggleRequest: (() -> Void)? {
         didSet { headerModel.onVimModeToggle = onVimModeToggleRequest }
     }
+    var onEditorSaveRequest: (() -> Void)? {
+        didSet { headerModel.onEditorSave = onEditorSaveRequest }
+    }
+    var onEditorActionMenuRequest: ((NSView?) -> Void)? {
+        didSet { headerModel.onEditorActionMenu = onEditorActionMenuRequest }
+    }
     var onCodingAgentPickerSelection: ((CodingAgentPickerSelection) -> Void)? {
         didSet { headerModel.onCodingAgentSelection = onCodingAgentPickerSelection }
     }
@@ -74,6 +80,9 @@ final class EntryContainerView: NSView, NSGestureRecognizerDelegate {
     init(entryID: WorkspaceEntry.ID, kind: EntryKind, title: String, index: Int) {
         self.entryID = entryID
         headerModel.title = Self.sanitizedForDisplay(title)
+        if case .editor = kind {
+            headerModel.editorControlsVisible = true
+        }
         headerHostingController = NSHostingController(
             rootView: EntryHeaderView(model: headerModel)
         )
@@ -145,6 +154,10 @@ final class EntryContainerView: NSView, NSGestureRecognizerDelegate {
     func setVimModeIndicator(isVisible: Bool, mode: VimMode) {
         headerModel.vimModeVisible = isVisible
         headerModel.vimMode = mode
+    }
+
+    func setEditorControls(isVisible: Bool) {
+        headerModel.editorControlsVisible = isVisible
     }
 
     func setVimShortcutHelp(isVisible: Bool, title: String, rows: [(String, String)]) {
@@ -318,7 +331,13 @@ final class EntryContainerView: NSView, NSGestureRecognizerDelegate {
         let headerFrame = headerHostingController.view.frame
         guard headerFrame.contains(point) else { return false }
 
-        let trailingControlReserve: CGFloat = headerModel.hasHistory ? 116 : 88
+        var trailingControlReserve: CGFloat = headerModel.hasHistory ? 116 : 88
+        if headerModel.vimModeVisible {
+            trailingControlReserve += 48
+        }
+        if headerModel.editorControlsVisible {
+            trailingControlReserve += 76
+        }
         return point.x < headerFrame.maxX - trailingControlReserve
     }
 

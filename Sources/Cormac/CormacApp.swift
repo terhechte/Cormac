@@ -221,6 +221,8 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate
             showWorkspaceSearch()
         case .composer:
             activeController()?.showTerminalCommandComposerForScreenshot()
+        case .gitReview:
+            activeController()?.toggleGitReviewScreen(nil)
         case .minimap:
             activeController()?.toggleMinimap()
         case .workspaceMinimap:
@@ -952,6 +954,10 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate
             activeController()?.showFileNavigatorInteractions(nil)
         case .toggleWorkNotesSidebar:
             activeController()?.toggleWorkNotesSidebar(nil)
+        case .toggleGitReviewScreen:
+            activeController()?.toggleGitReviewScreen(nil)
+        case .toggleGitBranchReviewScreen:
+            activeController()?.toggleGitBranchReviewScreen(nil)
         case .composeTerminalCommand:
             activeController()?.showTerminalCommandComposer()
         case .toggleMinimap:

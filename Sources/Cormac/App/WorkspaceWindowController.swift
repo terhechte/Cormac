@@ -209,6 +209,9 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NST
     private weak var workspaceMinimapPreviousResponder: NSResponder?
 
     let overlayHost = WorkspaceOverlayHost()
+    private var gitReviewScreen: GitReviewScreenView?
+    private var gitReviewWorkspaceID: Workspace.ID?
+    private var gitReviewRepositoryURL: URL?
 
     /// Lazily-installed transient HUD that surfaces scrollback-bookmark
     /// captures and step-prev/next previews. Lives in the workspace
@@ -1809,6 +1812,22 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NST
         setWorkNotesVisible(!isWorkNotesVisible, animated: true)
     }
 
+    @objc func toggleGitReviewScreen(_ sender: Any?) {
+        if gitReviewScreen != nil {
+            exitGitReviewScreen()
+        } else {
+            enterGitReviewScreen()
+        }
+    }
+
+    @objc func toggleGitBranchReviewScreen(_ sender: Any?) {
+        if gitReviewScreen?.isBranchReviewScreen == true {
+            exitGitReviewScreen()
+        } else {
+            enterGitBranchReviewScreen()
+        }
+    }
+
     /// Called from the surface-close notification handler when the quick
     /// terminal's process exits (e.g. `exit`). Closes the panel and clears
     /// its surface so the next open spawns a fresh process.
@@ -3124,6 +3143,9 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NST
         if overlayHost.isPresenting {
             return interceptOverlayKey(event)
         }
+        if let gitReviewScreen, gitReviewScreen.handleWindowKeyDown(event) {
+            return true
+        }
         return interceptVimKey(event)
     }
 
@@ -3342,6 +3364,14 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NST
                 let paneID = workspace.activePaneID.flatMap { entry.splitTree.contains($0) ? $0 : nil }
                     ?? entry.splitTree.firstPaneID
                 let content = paneContentsByWorkspace[workspace.id]?[paneID]
+                if let editor = content as? EditorContent {
+                    container.setVimModeIndicator(
+                        isVisible: enabled && editor.showsHeaderVimModeControl,
+                        mode: editor.headerVimMode
+                    )
+                    container.setVimShortcutHelp(isVisible: false, title: "", rows: [])
+                    continue
+                }
                 let isVimCapable = content is any VimCommandHandling && !(content is TerminalContent)
                 let isActive = workspace.id == activeWorkspaceID && entry.id == activeEntryID
                 let mode: VimMode = isActive && vimEngine.mode != .insert ? .normal : .insert
@@ -3370,6 +3400,12 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NST
         guard AppPreferences.shared.vimBindingsEnabled else { return }
 
         activateEntry(entryID, paneID: nil, in: workspaceID, scroll: false)
+        if let editor = editorContent(for: entryID, in: workspaceID) {
+            editor.toggleVimMode()
+            updateVimModeIndicators()
+            return
+        }
+
         guard let target = activeVimTarget() else {
             updateVimModeIndicators()
             return
@@ -3806,6 +3842,16 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NST
             return
         }
 
+        if gitReviewScreen?.containsResponder(responder) == true {
+            activeVimTargetID = nil
+            visibleVimHelpEntryID = nil
+            if vimEngine.mode != .insert {
+                _ = vimEngine.reset(to: .insert)
+            }
+            updateVimModeIndicators()
+            return
+        }
+
         var view: NSView? = (responder as? NSView) ?? (responder as? NSWindow)?.contentView
         while let current = view {
             if let container = current as? EntryContainerView,
@@ -3904,6 +3950,7 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NST
         tabBarView.applyTheme()
         fileNavigatorSidebar.applyTheme()
         workNotesSidebar.applyTheme()
+        gitReviewScreen?.applyTheme()
         statusBarView.applyTheme()
         indexingIndicator.applyTheme()
         noWorkspacesView.applyTheme()
@@ -4205,6 +4252,255 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NST
         }
     }
 
+    private func enterGitReviewScreen() {
+        guard let workspace else {
+            NSSound.beep()
+            return
+        }
+
+        if maximizedOverlay != nil {
+            exitMaximized()
+        }
+
+        let workspaceID = workspace.id
+        let workingDirectory = workspaceWorkingDirectory(for: workspaceID)
+        Task { [weak self, workspaceID, workingDirectory] in
+            do {
+                let repositoryURL = try await GitRepository.discover(from: workingDirectory)
+                await MainActor.run {
+                    guard let self,
+                          self.store.activeWorkspaceID == workspaceID else {
+                        return
+                    }
+                    self.installGitReviewScreen(repositoryURL: repositoryURL.standardizedFileURL, workspaceID: workspaceID)
+                }
+            } catch {
+                await MainActor.run {
+                    self?.presentGitReviewError(error)
+                }
+            }
+        }
+    }
+
+    private func enterGitBranchReviewScreen() {
+        guard let workspace else {
+            NSSound.beep()
+            return
+        }
+
+        if maximizedOverlay != nil {
+            exitMaximized()
+        }
+
+        let workspaceID = workspace.id
+        let workingDirectory = workspaceWorkingDirectory(for: workspaceID)
+        Task { [weak self, workspaceID, workingDirectory] in
+            do {
+                let repositoryURL = try await GitRepository.discover(from: workingDirectory)
+                let repository = GitRepository(rootURL: repositoryURL.standardizedFileURL)
+                let status = try await repository.status()
+                await MainActor.run {
+                    guard let self,
+                          self.store.activeWorkspaceID == workspaceID else {
+                        return
+                    }
+                    self.presentGitBranchReviewBasePicker(
+                        repositoryURL: repositoryURL.standardizedFileURL,
+                        workspaceID: workspaceID,
+                        status: status
+                    )
+                }
+            } catch {
+                await MainActor.run {
+                    self?.presentGitReviewError(error)
+                }
+            }
+        }
+    }
+
+    private func installGitReviewScreen(
+        repositoryURL: URL,
+        workspaceID: Workspace.ID,
+        source: GitReviewSource = .workingTree
+    ) {
+        exitGitReviewScreen()
+
+        let screen = GitReviewScreenView(repositoryURL: repositoryURL, source: source)
+        screen.translatesAutoresizingMaskIntoConstraints = false
+        screen.onClose = { [weak self] in
+            self?.exitGitReviewScreen()
+        }
+        screen.onCommit = { [weak self] in
+            self?.showGitReviewCommit(repositoryURL: repositoryURL)
+        }
+        screen.onPush = { [weak self] in
+            self?.showGitReviewPush(repositoryURL: repositoryURL)
+        }
+        screen.onRepositoryDidChange = { [weak self] in
+            self?.refreshStatusBar()
+            self?.refreshSidebarsForActiveWorkspace()
+        }
+
+        rootContentView.addSubview(screen, positioned: .below, relativeTo: overlayHost)
+        NSLayoutConstraint.activate([
+            screen.leadingAnchor.constraint(equalTo: rootContentView.leadingAnchor),
+            screen.trailingAnchor.constraint(equalTo: rootContentView.trailingAnchor),
+            screen.topAnchor.constraint(equalTo: rootContentView.topAnchor),
+            screen.bottomAnchor.constraint(equalTo: statusBarView.topAnchor),
+        ])
+
+        gitReviewScreen = screen
+        gitReviewWorkspaceID = workspaceID
+        gitReviewRepositoryURL = repositoryURL
+        screen.reload()
+        screen.focusForKeyboardNavigation()
+        DispatchQueue.main.async { [weak screen] in
+            screen?.focusForKeyboardNavigation()
+        }
+    }
+
+    private func exitGitReviewScreen() {
+        gitReviewScreen?.removeFromSuperview()
+        gitReviewScreen = nil
+        gitReviewWorkspaceID = nil
+        gitReviewRepositoryURL = nil
+        if let workspaceID = store.activeWorkspaceID {
+            restoreFocusToActiveEntry(in: workspaceID)
+        }
+    }
+
+    private func refreshGitReviewScreenIfNeeded() {
+        guard gitReviewScreen != nil else { return }
+        guard let workspaceID = store.activeWorkspaceID else {
+            exitGitReviewScreen()
+            return
+        }
+        if gitReviewWorkspaceID != workspaceID {
+            exitGitReviewScreen()
+            return
+        }
+    }
+
+    private func presentGitReviewError(_ error: Error) {
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = "Git review unavailable"
+        alert.informativeText = error.localizedDescription
+        alert.addButton(withTitle: "OK")
+        if let window {
+            alert.beginSheetModal(for: window)
+        } else {
+            alert.runModal()
+        }
+    }
+
+    private func presentGitBranchReviewBasePicker(
+        repositoryURL: URL,
+        workspaceID: Workspace.ID,
+        status: VikerGitStatus
+    ) {
+        let branches = status.branches
+            .filter { !$0.isCurrent }
+            .sorted(by: compareBranchReviewBaseOptions)
+        guard !branches.isEmpty else {
+            let alert = NSAlert()
+            alert.alertStyle = .warning
+            alert.messageText = "Git branch review unavailable"
+            alert.informativeText = "No other local or remote branches are available to compare against."
+            alert.addButton(withTitle: "OK")
+            if let window {
+                alert.beginSheetModal(for: window)
+            } else {
+                alert.runModal()
+            }
+            return
+        }
+
+        let popup = NSPopUpButton(frame: NSRect(x: 0, y: 0, width: 360, height: 28), pullsDown: false)
+        for branch in branches {
+            let suffix = branch.isRemote ? "  remote" : "  local"
+            popup.addItem(withTitle: "\(branch.name)\(suffix)")
+            popup.lastItem?.representedObject = branch.name
+        }
+        popup.selectItem(at: preferredBranchReviewBaseIndex(in: branches))
+
+        let container = NSView(frame: NSRect(x: 0, y: 0, width: 360, height: 52))
+        let label = NSTextField.cormacLabel("Base branch", style: .captionMedium)
+        label.frame = NSRect(x: 0, y: 32, width: 360, height: 18)
+        popup.frame = NSRect(x: 0, y: 0, width: 360, height: 28)
+        container.addSubview(label)
+        container.addSubview(popup)
+
+        let currentBranch = status.branch ?? "HEAD"
+        let alert = NSAlert()
+        alert.alertStyle = .informational
+        alert.messageText = "Review branch changes"
+        alert.informativeText = "Choose the base branch to compare against \(currentBranch)."
+        alert.accessoryView = container
+        alert.addButton(withTitle: "Review")
+        alert.addButton(withTitle: "Cancel")
+
+        let handleResponse: (NSApplication.ModalResponse) -> Void = { [weak self, weak popup] response in
+            guard response == .alertFirstButtonReturn,
+                  let self,
+                  self.store.activeWorkspaceID == workspaceID,
+                  let baseBranch = popup?.selectedItem?.representedObject as? String else {
+                return
+            }
+            self.installGitReviewScreen(
+                repositoryURL: repositoryURL,
+                workspaceID: workspaceID,
+                source: .branch(baseBranch: baseBranch)
+            )
+        }
+
+        if let window {
+            alert.beginSheetModal(for: window, completionHandler: handleResponse)
+        } else {
+            handleResponse(alert.runModal())
+        }
+    }
+
+    private func compareBranchReviewBaseOptions(_ lhs: VikerGitBranch, _ rhs: VikerGitBranch) -> Bool {
+        let lhsPriority = branchReviewBasePriority(lhs)
+        let rhsPriority = branchReviewBasePriority(rhs)
+        if lhsPriority != rhsPriority { return lhsPriority < rhsPriority }
+        if lhs.isRemote != rhs.isRemote { return !lhs.isRemote && rhs.isRemote }
+        return lhs.name.localizedCaseInsensitiveCompare(rhs.name) == .orderedAscending
+    }
+
+    private func preferredBranchReviewBaseIndex(in branches: [VikerGitBranch]) -> Int {
+        branches.indices.min { branchReviewBasePriority(branches[$0]) < branchReviewBasePriority(branches[$1]) } ?? 0
+    }
+
+    private func branchReviewBasePriority(_ branch: VikerGitBranch) -> Int {
+        switch branch.name.lowercased() {
+        case "main": return 0
+        case "master": return 1
+        case "develop": return 2
+        case "dev": return 3
+        case "origin/main": return 4
+        case "origin/master": return 5
+        default: return branch.isRemote ? 20 : 10
+        }
+    }
+
+    private func showGitReviewCommit(repositoryURL: URL) {
+        guard let git = WorkspaceStatusBarGitSummary.load(workingDirectory: repositoryURL) else {
+            NSSound.beep()
+            return
+        }
+        showGitCommitDialog(git: git)
+    }
+
+    private func showGitReviewPush(repositoryURL: URL) {
+        guard let git = WorkspaceStatusBarGitSummary.load(workingDirectory: repositoryURL) else {
+            NSSound.beep()
+            return
+        }
+        showGitPushDialog(git: git)
+    }
+
     private func configureStatusBarActions() {
         statusBarView.onPathClick = { [weak self] anchor in
             self?.showStatusBarPathMenu(anchor: anchor)
@@ -4393,6 +4689,7 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NST
     private func gitStatusActionDidComplete() {
         refreshStatusBar()
         refreshSidebarsForActiveWorkspace()
+        gitReviewScreen?.reload()
     }
 
     private func dismissGitActionOverlay() {
@@ -4431,6 +4728,7 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NST
         refreshMaximizedOverlayIfNeeded()
         refreshSidebarsForActiveWorkspace()
         refreshStatusBar()
+        refreshGitReviewScreenIfNeeded()
     }
 
     private func ensureWorkspaceInfrastructure(for workspace: Workspace) {
@@ -4806,6 +5104,9 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NST
         }
         content.onFileURLChange = { [weak self] url in
             self?.handleEditorDocumentURLChange(url, entryID: entryID, in: workspaceID)
+        }
+        content.onVimModeChange = { [weak self] _ in
+            self?.updateVimModeIndicators()
         }
         return content
     }
@@ -5200,6 +5501,12 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NST
         container.onVimModeToggleRequest = { [weak self] in
             self?.toggleVimMode(for: entry.id, in: workspaceID)
         }
+        container.onEditorSaveRequest = { [weak self] in
+            self?.editorContent(for: entry.id, in: workspaceID)?.save()
+        }
+        container.onEditorActionMenuRequest = { [weak self] anchorView in
+            self?.editorContent(for: entry.id, in: workspaceID)?.showEditorActionsMenu(from: anchorView)
+        }
         container.onCodingAgentPickerSelection = { [weak self] selection in
             switch selection {
             case .client(let clientID):
@@ -5214,6 +5521,20 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NST
         configureCodingAgentPicker(for: entry, in: workspaceID, container: container)
 
         return container
+    }
+
+    private func editorContent(
+        for entryID: WorkspaceEntry.ID,
+        in workspaceID: Workspace.ID
+    ) -> EditorContent? {
+        guard let workspace = store.workspace(with: workspaceID),
+              let entry = workspace.entry(with: entryID) else {
+            return nil
+        }
+        let paneID = workspace.activeEntryID == entryID
+            ? (workspace.activePaneID.flatMap { entry.splitTree.contains($0) ? $0 : nil } ?? entry.splitTree.firstPaneID)
+            : entry.splitTree.firstPaneID
+        return paneContentsByWorkspace[workspaceID]?[paneID] as? EditorContent
     }
 
     private func refreshCodingAgentPickers() {
@@ -5768,13 +6089,15 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NST
 
     private func updateTabBar() {
         let items = store.workspaces.map { workspace in
-            WorkspaceTabItem(
+            let display = workspaceTabTitleDisplay(for: workspace)
+            let branchName = workspaceTabBranchName(for: workspace, display: display)
+            let labels = workspaceTabLabels(for: workspace, display: display, branchName: branchName)
+            return WorkspaceTabItem(
                 id: workspace.id,
-                title: workspace.title,
+                title: labels.title,
                 entryCount: workspace.entries.count,
-                branchName: workspaceTabBranchName(for: workspace),
+                branchName: labels.branchName,
                 accentColor: workspace.accentColor.nsColor,
-                hasRunningProcess: workspaceHasRunningProcess(workspace.id),
                 hasAgentAttention: AgentAttentionCenter.shared.hasAttention(workspaceID: workspace.id),
                 isActive: workspace.id == store.activeWorkspaceID
             )
@@ -5783,8 +6106,45 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NST
         newCardToolbarButton.isEnabled = store.activeWorkspace != nil
     }
 
-    private func workspaceTabBranchName(for workspace: Workspace) -> String? {
-        guard AppPreferences.shared.showGitBranchInWorkspaceTabs,
+    private func workspaceTabTitleDisplay(for workspace: Workspace) -> WorkspaceTabTitleDisplay {
+        if let display = workspace.tabTitleDisplay {
+            return display
+        }
+        return AppPreferences.shared.showGitBranchInWorkspaceTabs ? .folderAndBranch : .folderName
+    }
+
+    private func workspaceTabLabels(
+        for workspace: Workspace,
+        display: WorkspaceTabTitleDisplay,
+        branchName: String?
+    ) -> (title: String, branchName: String?) {
+        let folderTitle = workspaceTabFolderTitle(for: workspace)
+        let normalizedBranch = branchName?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let displayableBranch = normalizedBranch?.isEmpty == false ? normalizedBranch : nil
+
+        switch display {
+        case .folderName:
+            return (folderTitle, nil)
+        case .branchName:
+            return (displayableBranch ?? folderTitle, nil)
+        case .folderAndBranch:
+            return (folderTitle, displayableBranch)
+        }
+    }
+
+    private func workspaceTabFolderTitle(for workspace: Workspace) -> String {
+        let title = workspace.title.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !title.isEmpty {
+            return title
+        }
+        if let rootFolder = workspace.rootFolder {
+            return rootFolder.lastPathComponent.isEmpty ? rootFolder.path : rootFolder.lastPathComponent
+        }
+        return "Workspace"
+    }
+
+    private func workspaceTabBranchName(for workspace: Workspace, display: WorkspaceTabTitleDisplay) -> String? {
+        guard display.showsBranch,
               let rootURL = workspace.rootFolder?.standardizedFileURL else {
             workspaceTabBranchCache.removeValue(forKey: workspace.id)
             workspaceTabBranchTasks.removeValue(forKey: workspace.id)?.cancel()
@@ -5825,14 +6185,6 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NST
     }
 
     private func handleWorkspaceTabBranchPreferenceChanged() {
-        if !AppPreferences.shared.showGitBranchInWorkspaceTabs {
-            for task in workspaceTabBranchTasks.values {
-                task.cancel()
-            }
-            workspaceTabBranchTasks.removeAll()
-            workspaceTabBranchTaskRoots.removeAll()
-            workspaceTabBranchCache.removeAll()
-        }
         updateTabBar()
     }
 
@@ -6861,20 +7213,33 @@ private enum WorkspaceGitFileStatus: Sendable {
     case untracked
     case conflicted
 
-    init?(porcelainCode: String) {
-        if porcelainCode.contains("U") {
+    init?(viker file: VikerGitFileStatus) {
+        if file.conflicted {
             self = .conflicted
-        } else if porcelainCode.contains("?") {
+            return
+        }
+        if file.untracked {
             self = .untracked
-        } else if porcelainCode.contains("A") {
+            return
+        }
+
+        let kind = file.index ?? file.worktree
+        switch kind {
+        case .added:
             self = .added
-        } else if porcelainCode.contains("D") {
+        case .deleted:
             self = .deleted
-        } else if porcelainCode.contains("R") {
+        case .renamed:
             self = .renamed
-        } else if porcelainCode.contains("M") || porcelainCode.contains("T") {
+        case .modified, .typechange:
             self = .modified
-        } else {
+        case .conflicted:
+            self = .conflicted
+        case .untracked:
+            self = .untracked
+        case .copied:
+            self = .added
+        case .unknown, nil:
             return nil
         }
     }
@@ -6902,48 +7267,9 @@ private enum WorkspaceGitFileStatus: Sendable {
     }
 }
 
-private struct WorkspaceStatusBarGitCommandResult: Sendable {
-    let terminationStatus: Int32
-    let output: String
-
-    var succeeded: Bool { terminationStatus == 0 }
-}
-
 private struct WorkspaceTabBranchCacheEntry {
     let rootURL: URL
     let branchName: String?
-}
-
-private enum WorkspaceStatusBarGitCommand {
-    static func run(_ arguments: [String], in directory: URL) -> WorkspaceStatusBarGitCommandResult {
-        let process = Process()
-        let outputPipe = Pipe()
-        let errorPipe = Pipe()
-        process.executableURL = URL(fileURLWithPath: "/usr/bin/env")
-        process.arguments = ["git", "-C", directory.path] + arguments
-        process.standardOutput = outputPipe
-        process.standardError = errorPipe
-
-        do {
-            try process.run()
-            process.waitUntilExit()
-        } catch {
-            return WorkspaceStatusBarGitCommandResult(
-                terminationStatus: 1,
-                output: error.localizedDescription
-            )
-        }
-
-        let output = outputPipe.fileHandleForReading.readDataToEndOfFile()
-        let error = errorPipe.fileHandleForReading.readDataToEndOfFile()
-        let text = [output, error]
-            .compactMap { String(data: $0, encoding: .utf8) }
-            .joined()
-        return WorkspaceStatusBarGitCommandResult(
-            terminationStatus: process.terminationStatus,
-            output: text
-        )
-    }
 }
 
 private struct WorkspaceStatusBarGitSummary: Sendable {
@@ -6953,60 +7279,32 @@ private struct WorkspaceStatusBarGitSummary: Sendable {
     let untrackedCount: Int
 
     static func load(workingDirectory: URL) -> WorkspaceStatusBarGitSummary? {
-        let repository = WorkspaceStatusBarGitCommand.run(["rev-parse", "--show-toplevel"], in: workingDirectory)
-        guard repository.succeeded else { return nil }
-        let repositoryPath = repository.output.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !repositoryPath.isEmpty else { return nil }
-        let repositoryURL = URL(fileURLWithPath: repositoryPath, isDirectory: true).standardizedFileURL
+        do {
+            let repositoryPath = try vikerGitDiscoverRepositoryRoot(path: workingDirectory.standardizedFileURL.path)
+            let repositoryURL = URL(fileURLWithPath: repositoryPath, isDirectory: true).standardizedFileURL
+            let status = try vikerGitStatus(path: repositoryURL.path)
+            let branch = status.branch ?? (status.detached ? "detached" : "")
+            guard !branch.isEmpty else { return nil }
 
-        let status = WorkspaceStatusBarGitCommand.run([
-            "status",
-            "--porcelain=v1",
-            "--branch",
-            "--untracked-files=normal",
-        ], in: repositoryURL)
-        guard status.succeeded else { return nil }
-
-        var branch = ""
-        var modifiedCount = 0
-        var untrackedCount = 0
-
-        for rawLine in status.output.split(separator: "\n", omittingEmptySubsequences: true) {
-            let line = String(rawLine)
-            if line.hasPrefix("## ") {
-                branch = branchName(fromStatusHeader: String(line.dropFirst(3)))
-            } else if line.hasPrefix("?? ") {
-                untrackedCount += 1
-            } else if line.count >= 2 {
-                modifiedCount += 1
+            var modifiedCount = 0
+            var untrackedCount = 0
+            for file in status.files {
+                if file.untracked {
+                    untrackedCount += 1
+                } else {
+                    modifiedCount += 1
+                }
             }
-        }
 
-        guard !branch.isEmpty else { return nil }
-        return WorkspaceStatusBarGitSummary(
-            repositoryURL: repositoryURL,
-            branch: branch,
-            modifiedCount: modifiedCount,
-            untrackedCount: untrackedCount
-        )
-    }
-
-    private static func branchName(fromStatusHeader header: String) -> String {
-        var name = header
-        if name.hasPrefix("No commits yet on ") {
-            name = String(name.dropFirst("No commits yet on ".count))
+            return WorkspaceStatusBarGitSummary(
+                repositoryURL: repositoryURL,
+                branch: branch,
+                modifiedCount: modifiedCount,
+                untrackedCount: untrackedCount
+            )
+        } catch {
+            return nil
         }
-        if let range = name.range(of: "...") {
-            name = String(name[..<range.lowerBound])
-        }
-        if let range = name.range(of: " [") {
-            name = String(name[..<range.lowerBound])
-        }
-        name = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        if name == "HEAD (no branch)" {
-            return "detached"
-        }
-        return name
     }
 }
 
@@ -7164,78 +7462,30 @@ private struct WorkspaceFileNavigatorSnapshot: Sendable {
     }
 
     private static func loadGitStatuses(rootURL: URL) -> [String: WorkspaceGitFileStatus] {
-        let process = Process()
-        let pipe = Pipe()
-        process.executableURL = URL(fileURLWithPath: "/usr/bin/env")
-        process.arguments = ["git", "-C", rootURL.path, "status", "--porcelain=v1"]
-        process.standardOutput = pipe
-        process.standardError = Pipe()
-
         do {
-            try process.run()
-            process.waitUntilExit()
+            let status = try vikerGitStatus(path: rootURL.path)
+            var result: [String: WorkspaceGitFileStatus] = [:]
+            for file in status.files {
+                guard let status = WorkspaceGitFileStatus(viker: file) else { continue }
+                result[file.path] = status
+            }
+            return result
         } catch {
             return [:]
         }
-
-        guard process.terminationStatus == 0 else { return [:] }
-        let data = pipe.fileHandleForReading.readDataToEndOfFile()
-        guard let output = String(data: data, encoding: .utf8) else { return [:] }
-
-        var result: [String: WorkspaceGitFileStatus] = [:]
-        for line in output.split(separator: "\n", omittingEmptySubsequences: true) {
-            guard line.count >= 4 else { continue }
-            let code = String(line.prefix(2))
-            guard let status = WorkspaceGitFileStatus(porcelainCode: code) else { continue }
-
-            var path = String(line.dropFirst(3))
-            if let renameRange = path.range(of: " -> ") {
-                path = String(path[renameRange.upperBound...])
-            }
-            if path.hasPrefix("\""), path.hasSuffix("\""), path.count > 1 {
-                path.removeFirst()
-                path.removeLast()
-            }
-            result[path] = status
-        }
-        return result
     }
 
     private static func loadGitIgnoreFilter(rootURL: URL) -> WorkspaceGitIgnoreFilter {
-        let process = Process()
-        let pipe = Pipe()
-        process.executableURL = URL(fileURLWithPath: "/usr/bin/env")
-        process.arguments = [
-            "git",
-            "-C",
-            rootURL.path,
-            "ls-files",
-            "--others",
-            "--ignored",
-            "--exclude-standard",
-            "--directory",
-            "-z",
-        ]
-        process.standardOutput = pipe
-        process.standardError = Pipe()
-
         do {
-            try process.run()
-            process.waitUntilExit()
+            return WorkspaceGitIgnoreFilter(paths: try vikerGitIgnoredPaths(path: rootURL.path))
         } catch {
             return .empty
         }
-
-        guard process.terminationStatus == 0 else { return .empty }
-        let data = pipe.fileHandleForReading.readDataToEndOfFile()
-        guard let output = String(data: data, encoding: .utf8) else { return .empty }
-
-        return WorkspaceGitIgnoreFilter(paths: output.split(separator: "\0").map(String.init))
     }
 }
 
 private struct WorkspaceGitIgnoreFilter: Sendable {
-    static let empty = WorkspaceGitIgnoreFilter(paths: [])
+    static let empty = WorkspaceGitIgnoreFilter(paths: [String]())
 
     private let ignoredPaths: Set<String>
     private let ignoredDirectoryPaths: [String]
@@ -7253,6 +7503,28 @@ private struct WorkspaceGitIgnoreFilter: Sendable {
             guard !normalized.isEmpty else { continue }
 
             if isDirectory {
+                ignoredDirectoryPaths.append(normalized)
+            } else {
+                ignoredPaths.insert(normalized)
+            }
+        }
+
+        self.ignoredPaths = ignoredPaths
+        self.ignoredDirectoryPaths = ignoredDirectoryPaths
+    }
+
+    init(paths: [VikerGitIgnoredPath]) {
+        var ignoredPaths = Set<String>()
+        var ignoredDirectoryPaths: [String] = []
+
+        for path in paths {
+            var normalized = path.path
+            while normalized.hasSuffix("/") {
+                normalized.removeLast()
+            }
+            guard !normalized.isEmpty else { continue }
+
+            if path.directory {
                 ignoredDirectoryPaths.append(normalized)
             } else {
                 ignoredPaths.insert(normalized)
@@ -8059,7 +8331,8 @@ private final class WorkspaceNotesSidebarView: NSView {
                 showsToolbar: false,
                 autosaves: true,
                 forcedSyntaxLanguage: .markdown,
-                workspaceRootURL: rootURL
+                workspaceRootURL: rootURL,
+                loadsLSPs: false
             )
             installEditor(content)
         } catch {
@@ -8483,71 +8756,44 @@ private struct WorkspaceStatusBarGitChangeSummary: Sendable {
     }
 
     static func load(repositoryURL: URL, includeUnstaged: Bool) -> WorkspaceStatusBarGitChangeSummary {
-        let status = WorkspaceStatusBarGitCommand.run([
-            "status",
-            "--porcelain=v1",
-            "--untracked-files=normal",
-        ], in: repositoryURL)
-        guard status.succeeded else { return .empty }
+        do {
+            let status = try vikerGitStatus(path: repositoryURL.path)
+            let stagedDiff = try vikerGitDiff(path: repositoryURL.path, mode: .staged, contextLines: 0, pathspecs: [])
+            let worktreeDiff = includeUnstaged
+                ? try vikerGitDiff(path: repositoryURL.path, mode: .worktree, contextLines: 0, pathspecs: [])
+                : nil
 
-        var trackedFileCount = 0
-        var stagedFileCount = 0
-        var unstagedFileCount = 0
-        var untrackedFileCount = 0
+            let stagedFileCount = status.files.filter(\.staged).count
+            let unstagedFileCount = status.files.filter { $0.unstaged && !$0.untracked }.count
+            let untrackedFileCount = status.files.filter(\.untracked).count
+            let fileCount = status.files.filter { includeUnstaged ? true : $0.staged }.count
 
-        for rawLine in status.output.split(separator: "\n", omittingEmptySubsequences: true) {
-            let line = String(rawLine)
-            if line.hasPrefix("?? ") {
-                untrackedFileCount += 1
-                continue
+            var insertions = 0
+            var deletions = 0
+            accumulate(diff: stagedDiff, insertions: &insertions, deletions: &deletions)
+            if let worktreeDiff {
+                accumulate(diff: worktreeDiff, insertions: &insertions, deletions: &deletions)
             }
-            guard line.count >= 2 else { continue }
-            let xIndex = line.startIndex
-            let yIndex = line.index(after: xIndex)
-            let hasStaged = line[xIndex] != " "
-            let hasUnstaged = line[yIndex] != " "
-            if hasStaged {
-                stagedFileCount += 1
-            }
-            if hasUnstaged {
-                unstagedFileCount += 1
-            }
-            if includeUnstaged || hasStaged {
-                trackedFileCount += 1
-            }
-        }
 
-        var insertions = 0
-        var deletions = 0
-        accumulateNumstat(
-            WorkspaceStatusBarGitCommand.run(["diff", "--cached", "--numstat"], in: repositoryURL).output,
-            insertions: &insertions,
-            deletions: &deletions
-        )
-        if includeUnstaged {
-            accumulateNumstat(
-                WorkspaceStatusBarGitCommand.run(["diff", "--numstat"], in: repositoryURL).output,
-                insertions: &insertions,
-                deletions: &deletions
+            return WorkspaceStatusBarGitChangeSummary(
+                fileCount: fileCount,
+                insertions: insertions,
+                deletions: deletions,
+                stagedFileCount: stagedFileCount,
+                unstagedFileCount: unstagedFileCount,
+                untrackedFileCount: untrackedFileCount
             )
+        } catch {
+            return .empty
         }
-
-        return WorkspaceStatusBarGitChangeSummary(
-            fileCount: trackedFileCount + (includeUnstaged ? untrackedFileCount : 0),
-            insertions: insertions,
-            deletions: deletions,
-            stagedFileCount: stagedFileCount,
-            unstagedFileCount: unstagedFileCount,
-            untrackedFileCount: untrackedFileCount
-        )
     }
 
-    private static func accumulateNumstat(_ output: String, insertions: inout Int, deletions: inout Int) {
-        for rawLine in output.split(separator: "\n", omittingEmptySubsequences: true) {
-            let parts = rawLine.split(separator: "\t", maxSplits: 2, omittingEmptySubsequences: false)
-            guard parts.count >= 2 else { continue }
-            insertions += Int(parts[0]) ?? 0
-            deletions += Int(parts[1]) ?? 0
+    private static func accumulate(diff: VikerGitDiff, insertions: inout Int, deletions: inout Int) {
+        for file in diff.files {
+            for hunk in file.hunks {
+                insertions += hunk.lines.filter { $0.kind == .addition }.count
+                deletions += hunk.lines.filter { $0.kind == .deletion }.count
+            }
         }
     }
 }
@@ -8558,46 +8804,33 @@ private struct WorkspaceStatusBarGitCommitContext: Sendable {
     let untrackedFiles: String
 
     static func load(repositoryURL: URL, includeUnstaged: Bool) throws -> WorkspaceStatusBarGitCommitContext {
-        let status = WorkspaceStatusBarGitCommand.run([
-            "status",
-            "--short",
-            "--untracked-files=normal",
-        ], in: repositoryURL)
-        guard status.succeeded else {
-            throw WorkspaceGitActionError.git(status.output)
-        }
-        let trimmedStatus = status.output.trimmingCharacters(in: .whitespacesAndNewlines)
+        let status = try vikerGitStatus(path: repositoryURL.path)
+        let trimmedStatus = shortStatus(from: status)
         guard !trimmedStatus.isEmpty else {
             throw WorkspaceGitActionError.noChanges
         }
 
         var diffParts: [String] = []
-        let cachedDiff = WorkspaceStatusBarGitCommand.run(["diff", "--cached", "--"], in: repositoryURL)
-        guard cachedDiff.succeeded else {
-            throw WorkspaceGitActionError.git(cachedDiff.output)
-        }
-        if !cachedDiff.output.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            diffParts.append("Staged diff:\n\(cachedDiff.output)")
+        let cachedDiff = try vikerGitDiff(path: repositoryURL.path, mode: .staged, contextLines: 3, pathspecs: [])
+        let cachedPatch = patchText(from: cachedDiff)
+        if !cachedPatch.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            diffParts.append("Staged diff:\n\(cachedPatch)")
         }
 
         if includeUnstaged {
-            let unstagedDiff = WorkspaceStatusBarGitCommand.run(["diff", "--"], in: repositoryURL)
-            guard unstagedDiff.succeeded else {
-                throw WorkspaceGitActionError.git(unstagedDiff.output)
-            }
-            if !unstagedDiff.output.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                diffParts.append("Unstaged diff:\n\(unstagedDiff.output)")
+            let unstagedDiff = try vikerGitDiff(path: repositoryURL.path, mode: .worktree, contextLines: 3, pathspecs: [])
+            let unstagedPatch = patchText(from: unstagedDiff)
+            if !unstagedPatch.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                diffParts.append("Unstaged diff:\n\(unstagedPatch)")
             }
         }
 
         let untrackedFiles: String
         if includeUnstaged {
-            let untracked = WorkspaceStatusBarGitCommand.run([
-                "ls-files",
-                "--others",
-                "--exclude-standard",
-            ], in: repositoryURL)
-            untrackedFiles = untracked.succeeded ? untracked.output.trimmingCharacters(in: .whitespacesAndNewlines) : ""
+            untrackedFiles = status.files
+                .filter(\.untracked)
+                .map(\.path)
+                .joined(separator: "\n")
         } else {
             untrackedFiles = ""
         }
@@ -8613,6 +8846,43 @@ private struct WorkspaceStatusBarGitCommitContext: Sendable {
         guard text.count > limit else { return text }
         let end = text.index(text.startIndex, offsetBy: limit)
         return String(text[..<end]) + "\n\n[diff truncated]"
+    }
+
+    private static func patchText(from diff: VikerGitDiff) -> String {
+        let files = DiffFile.files(from: diff)
+        return files.map { file in
+            (file.patchHeaderLines + file.hunks.flatMap(\.rawLines)).joined(separator: "\n")
+        }
+        .filter { !$0.isEmpty }
+        .joined(separator: "\n\n")
+    }
+
+    private static func shortStatus(from status: VikerGitStatus) -> String {
+        status.files.map { file in
+            let left = file.staged ? statusCode(file.index, fallback: file.conflicted ? "U" : "M") : " "
+            let right = file.untracked ? "?" : (file.unstaged ? statusCode(file.worktree, fallback: file.conflicted ? "U" : "M") : " ")
+            return "\(left)\(right) \(file.path)"
+        }
+        .joined(separator: "\n")
+    }
+
+    private static func statusCode(_ kind: VikerGitChangeKind?, fallback: String) -> String {
+        switch kind {
+        case .added, .copied:
+            return "A"
+        case .deleted:
+            return "D"
+        case .renamed:
+            return "R"
+        case .modified, .typechange:
+            return "M"
+        case .conflicted:
+            return "U"
+        case .untracked:
+            return "?"
+        case .unknown, nil:
+            return fallback
+        }
     }
 }
 
@@ -8678,23 +8948,25 @@ private final class WorkspaceGitSwitchBranchModel: ObservableObject {
         errorMessage = nil
         let repositoryURL = repositoryURL
         task = Task { [weak self] in
-            let result = await Task.detached(priority: .utility) {
-                WorkspaceStatusBarGitCommand.run(["branch", "--format=%(refname:short)"], in: repositoryURL)
+            let result = await Task.detached(priority: .utility) { () -> Result<[String], Error> in
+                Result {
+                    try vikerGitBranches(path: repositoryURL.path)
+                        .filter { !$0.isRemote }
+                        .map(\.name)
+                        .filter { !$0.isEmpty }
+                }
             }.value
             guard !Task.isCancelled else { return }
             guard let self else { return }
             self.isLoading = false
-            if result.succeeded {
-                let names = result.output
-                    .split(separator: "\n", omittingEmptySubsequences: true)
-                    .map { String($0).trimmingCharacters(in: .whitespacesAndNewlines) }
-                    .filter { !$0.isEmpty }
+            switch result {
+            case .success(let names):
                 self.branches = names
                 if self.branchName.isEmpty {
                     self.branchName = names.first ?? ""
                 }
-            } else {
-                self.errorMessage = result.output
+            case .failure(let error):
+                self.errorMessage = error.localizedDescription
             }
         }
     }
@@ -8705,19 +8977,25 @@ private final class WorkspaceGitSwitchBranchModel: ObservableObject {
         isRunning = true
         errorMessage = nil
         let repositoryURL = repositoryURL
-        let args = createBranch ? ["switch", "-c", branch] : ["switch", branch]
+        let createBranch = createBranch
         task = Task { [weak self] in
-            let result = await Task.detached(priority: .userInitiated) {
-                WorkspaceStatusBarGitCommand.run(args, in: repositoryURL)
+            let result = await Task.detached(priority: .userInitiated) { () -> Result<Void, Error> in
+                Result {
+                    if createBranch {
+                        _ = try vikerGitCreateBranch(path: repositoryURL.path, name: branch)
+                    }
+                    _ = try vikerGitCheckoutBranch(path: repositoryURL.path, name: branch)
+                }
             }.value
             guard !Task.isCancelled else { return }
             guard let self else { return }
             self.isRunning = false
-            if result.succeeded {
+            switch result {
+            case .success:
                 self.onComplete()
                 self.onClose()
-            } else {
-                self.errorMessage = result.output
+            case .failure(let error):
+                self.errorMessage = error.localizedDescription
             }
         }
     }
@@ -8777,48 +9055,46 @@ private final class WorkspaceGitPushModel: ObservableObject {
         isLoading = true
         errorMessage = nil
         let repositoryURL = repositoryURL
+        let currentBranch = currentBranch
         task = Task { [weak self] in
-            let result = await Task.detached(priority: .utility) {
-                let remotes = WorkspaceStatusBarGitCommand.run(["remote"], in: repositoryURL)
-                let upstream = WorkspaceStatusBarGitCommand.run([
-                    "rev-parse",
-                    "--abbrev-ref",
-                    "--symbolic-full-name",
-                    "@{u}",
-                ], in: repositoryURL)
-                return (remotes: remotes, upstream: upstream)
+            let result = await Task.detached(priority: .utility) { () -> Result<([VikerGitRemote], VikerGitRemote?, VikerGitRemoteUpstream?), Error> in
+                Result {
+                    let remotes = try vikerGitRemotes(path: repositoryURL.path)
+                    for remote in remotes {
+                        if let upstream = remote.upstreams.first(where: { $0.localBranch == currentBranch }) {
+                            return (remotes, remote, upstream)
+                        }
+                    }
+                    return (remotes, nil, nil)
+                }
             }.value
             guard !Task.isCancelled else { return }
             guard let self else { return }
             self.isLoading = false
-            if result.remotes.succeeded {
-                let names = result.remotes.output
-                    .split(separator: "\n", omittingEmptySubsequences: true)
-                    .map { String($0).trimmingCharacters(in: .whitespacesAndNewlines) }
-                    .filter { !$0.isEmpty }
+            switch result {
+            case .success(let loaded):
+                let names = loaded.0.map(\.name).sorted()
                 self.remotes = names
                 self.selectedRemote = names.first(where: { $0 == "origin" }) ?? names.first ?? ""
-            } else {
-                self.errorMessage = result.remotes.output
-            }
-
-            if result.upstream.succeeded {
+                guard let upstreamRemote = loaded.1,
+                      let upstream = loaded.2 else {
+                    self.hasUpstream = false
+                    self.setUpstream = true
+                    return
+                }
                 self.hasUpstream = true
                 self.setUpstream = false
-                let upstream = result.upstream.output.trimmingCharacters(in: .whitespacesAndNewlines)
-                if let separator = upstream.firstIndex(of: "/") {
-                    let remote = String(upstream[..<separator])
-                    let branch = String(upstream[upstream.index(after: separator)...])
-                    if !remote.isEmpty {
-                        self.selectedRemote = remote
-                    }
-                    if !branch.isEmpty {
-                        self.branchName = branch
-                    }
+                self.selectedRemote = upstreamRemote.name
+                if let remoteBranch = upstream.remoteBranch?.trimmingCharacters(in: .whitespacesAndNewlines),
+                   !remoteBranch.isEmpty {
+                    self.branchName = remoteBranch
+                } else if let upstreamRef = upstream.upstreamRef?.trimmingCharacters(in: .whitespacesAndNewlines),
+                          let branch = upstreamRef.split(separator: "/").last.map(String.init),
+                          !branch.isEmpty {
+                    self.branchName = branch
                 }
-            } else {
-                self.hasUpstream = false
-                self.setUpstream = true
+            case .failure(let error):
+                self.errorMessage = error.localizedDescription
             }
         }
     }
@@ -8831,20 +9107,28 @@ private final class WorkspaceGitPushModel: ObservableObject {
         errorMessage = nil
         outputMessage = nil
         let repositoryURL = repositoryURL
-        let args = setUpstream || !hasUpstream ? ["push", "-u", remote, branch] : ["push"]
+        let shouldSetUpstream = setUpstream || !hasUpstream
         task = Task { [weak self] in
-            let result = await Task.detached(priority: .userInitiated) {
-                WorkspaceStatusBarGitCommand.run(args, in: repositoryURL)
+            let result = await Task.detached(priority: .userInitiated) { () -> Result<VikerGitOperationReport, Error> in
+                Result {
+                    try vikerGitPush(
+                        path: repositoryURL.path,
+                        remote: shouldSetUpstream ? remote : nil,
+                        branch: shouldSetUpstream ? branch : nil,
+                        setUpstream: shouldSetUpstream
+                    )
+                }
             }.value
             guard !Task.isCancelled else { return }
             guard let self else { return }
             self.isRunning = false
-            if result.succeeded {
-                let output = result.output.trimmingCharacters(in: .whitespacesAndNewlines)
+            switch result {
+            case .success(let report):
+                let output = report.message.trimmingCharacters(in: .whitespacesAndNewlines)
                 self.outputMessage = output.isEmpty ? "Pushed successfully." : output
                 self.onComplete()
-            } else {
-                self.errorMessage = result.output
+            case .failure(let error):
+                self.errorMessage = error.localizedDescription
             }
         }
     }
@@ -9047,23 +9331,16 @@ private final class WorkspaceGitCommitModel: ObservableObject {
                 throw WorkspaceGitActionError.noChanges
             }
             if includeUnstaged {
-                let add = WorkspaceStatusBarGitCommand.run(["add", "-A"], in: repositoryURL)
-                guard add.succeeded else {
-                    throw WorkspaceGitActionError.git(add.output)
+                let status = try vikerGitStatus(path: repositoryURL.path)
+                let paths = status.files.map(\.path)
+                if !paths.isEmpty {
+                    _ = try vikerGitStageFiles(path: repositoryURL.path, paths: paths)
                 }
             } else if !summary.hasStagedChanges {
                 throw WorkspaceGitActionError.noStagedChanges
             }
 
-            let tempURL = FileManager.default.temporaryDirectory
-                .appendingPathComponent("CormacCommitMessage-\(UUID().uuidString).txt")
-            try message.write(to: tempURL, atomically: true, encoding: .utf8)
-            defer { try? FileManager.default.removeItem(at: tempURL) }
-
-            let commit = WorkspaceStatusBarGitCommand.run(["commit", "-F", tempURL.path], in: repositoryURL)
-            guard commit.succeeded else {
-                throw WorkspaceGitActionError.git(commit.output)
-            }
+            _ = try vikerGitCommit(path: repositoryURL.path, message: message, authorName: nil, authorEmail: nil)
         }.value
     }
 

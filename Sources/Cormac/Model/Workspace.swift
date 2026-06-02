@@ -14,11 +14,38 @@ struct QuickTerminalState: Codable, Sendable, Equatable {
     }
 }
 
+enum WorkspaceTabTitleDisplay: String, Codable, Sendable, Equatable, CaseIterable {
+    case folderName
+    case branchName
+    case folderAndBranch
+
+    var title: String {
+        switch self {
+        case .folderName:
+            return "Folder Name"
+        case .branchName:
+            return "Branch Name"
+        case .folderAndBranch:
+            return "Folder and Branch"
+        }
+    }
+
+    var showsBranch: Bool {
+        switch self {
+        case .folderName:
+            return false
+        case .branchName, .folderAndBranch:
+            return true
+        }
+    }
+}
+
 struct Workspace: Identifiable, Codable, Sendable, Equatable {
     let id: UUID
     var title: String
     var rootFolder: URL?
     var accentColor: WorkspaceAccentColor
+    var tabTitleDisplay: WorkspaceTabTitleDisplay?
     var entries: [WorkspaceEntry]
     var activeEntryID: WorkspaceEntry.ID?
     var activePaneID: PaneID?
@@ -35,6 +62,7 @@ struct Workspace: Identifiable, Codable, Sendable, Equatable {
         title: String = "Workspace",
         rootFolder: URL? = nil,
         accentColor: WorkspaceAccentColor = .preset(0),
+        tabTitleDisplay: WorkspaceTabTitleDisplay? = nil,
         entries: [WorkspaceEntry] = [],
         activeEntryID: WorkspaceEntry.ID? = nil,
         activePaneID: PaneID? = nil,
@@ -46,6 +74,7 @@ struct Workspace: Identifiable, Codable, Sendable, Equatable {
         self.title = title
         self.rootFolder = rootFolder
         self.accentColor = accentColor
+        self.tabTitleDisplay = tabTitleDisplay
         self.entries = entries
         self.activeEntryID = activeEntryID ?? entries.first?.id
         self.activePaneID = activePaneID ?? entries.first?.splitTree.firstPaneID
@@ -62,6 +91,7 @@ struct Workspace: Identifiable, Codable, Sendable, Equatable {
         title = try c.decode(String.self, forKey: .title)
         rootFolder = try c.decodeIfPresent(URL.self, forKey: .rootFolder)
         accentColor = try c.decode(WorkspaceAccentColor.self, forKey: .accentColor)
+        tabTitleDisplay = try c.decodeIfPresent(WorkspaceTabTitleDisplay.self, forKey: .tabTitleDisplay)
         entries = try c.decode([WorkspaceEntry].self, forKey: .entries)
         activeEntryID = try c.decodeIfPresent(WorkspaceEntry.ID.self, forKey: .activeEntryID)
         activePaneID = try c.decodeIfPresent(PaneID.self, forKey: .activePaneID)
@@ -71,7 +101,7 @@ struct Workspace: Identifiable, Codable, Sendable, Equatable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, title, rootFolder, accentColor, entries, activeEntryID, activePaneID, quickTerminal, recentDocumentURLs, paneHistories
+        case id, title, rootFolder, accentColor, tabTitleDisplay, entries, activeEntryID, activePaneID, quickTerminal, recentDocumentURLs, paneHistories
     }
 
     static func empty(

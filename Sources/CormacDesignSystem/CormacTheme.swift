@@ -551,7 +551,7 @@ public enum CormacThemeDefaults {
         public static let diffFileHeaderBackground = NSColor(calibratedWhite: 0.16, alpha: 1)
         public static let diffHunkHeaderBackground = NSColor.systemBlue.withAlphaComponent(0.16)
         public static let diffContextLineBackground = NSColor(calibratedWhite: 0.10, alpha: 1)
-        public static let diffAddedLineBackground = NSColor.systemGreen.withAlphaComponent(0.16)
+        public static let diffAddedLineBackground = NSColor(calibratedRed: 0.04, green: 0.18, blue: 0.10, alpha: 1)
         public static let diffAddedLineForeground = NSColor(calibratedRed: 0.70, green: 0.95, blue: 0.76, alpha: 1)
         public static let diffRemovedLineBackground = NSColor.systemRed.withAlphaComponent(0.17)
         public static let diffRemovedLineForeground = NSColor(calibratedRed: 1.0, green: 0.72, blue: 0.70, alpha: 1)

@@ -19,7 +19,7 @@ final class GeneralSettingsViewController: NSViewController {
         action: nil
     )
     private let workspaceTabBranchCheckbox = NSButton(
-        checkboxWithTitle: "Show Git branch names in workspace tabs",
+        checkboxWithTitle: "Show Git branch names in workspace tabs by default",
         target: nil,
         action: nil
     )

@@ -745,8 +745,12 @@ public final class GitDiffView: NSView, NSTextFieldDelegate {
     @objc private func dropHunkPressed(_ sender: PayloadButton) {
         guard let payload = sender.payload as? HunkPayload else { return }
         confirm("Drop hunk?", detail: "This discards the selected hunk from the working tree.") {
-            let patch = GitDiffPatchBuilder.patch(for: payload.file, hunk: payload.hunk)
-            self.runPatchOperation("Dropping hunk", patch: patch) { try await self.repository.dropPatch($0) }
+            self.runOperation("Dropping hunk") {
+                try await self.repository.discardHunk(
+                    filePath: payload.file.pathForGit,
+                    hunkID: payload.hunk.sourceID
+                )
+            }
         }
     }
 
@@ -1100,9 +1104,13 @@ public final class GitDiffView: NSView, NSTextFieldDelegate {
             return true
         case .line(let fileIndex, let hunkIndex, let lineIndex):
             guard let item = selectedLine(fileIndex: fileIndex, hunkIndex: hunkIndex, lineIndex: lineIndex),
-                  item.line.isChange,
-                  let patch = GitDiffPatchBuilder.patch(for: item.file, hunk: item.hunk, line: item.line) else { return false }
-            runPatchOperation("Staging line", patch: patch) { try await self.repository.stagePatch($0) }
+                  item.line.isChange else { return false }
+            runOperation("Staging line") {
+                try await self.repository.stageLine(
+                    filePath: item.file.pathForGit,
+                    lineID: item.line.sourceID
+                )
+            }
             return true
         }
     }
@@ -1144,16 +1152,24 @@ public final class GitDiffView: NSView, NSTextFieldDelegate {
         case .hunk(let fileIndex, let hunkIndex):
             guard let pair = selectedHunk(fileIndex: fileIndex, hunkIndex: hunkIndex) else { return false }
             confirm("Drop hunk?", detail: "This discards the selected hunk from the working tree.") {
-                let patch = GitDiffPatchBuilder.patch(for: pair.file, hunk: pair.hunk)
-                self.runPatchOperation("Dropping hunk", patch: patch) { try await self.repository.dropPatch($0) }
+                self.runOperation("Dropping hunk") {
+                    try await self.repository.discardHunk(
+                        filePath: pair.file.pathForGit,
+                        hunkID: pair.hunk.sourceID
+                    )
+                }
             }
             return true
         case .line(let fileIndex, let hunkIndex, let lineIndex):
             guard let item = selectedLine(fileIndex: fileIndex, hunkIndex: hunkIndex, lineIndex: lineIndex),
-                  item.line.isChange,
-                  let patch = GitDiffPatchBuilder.patch(for: item.file, hunk: item.hunk, line: item.line) else { return false }
+                  item.line.isChange else { return false }
             confirm("Drop line?", detail: "This discards the selected line from the working tree.") {
-                self.runPatchOperation("Dropping line", patch: patch) { _ in try await self.repository.dropPatch(patch) }
+                self.runOperation("Dropping line") {
+                    try await self.repository.discardLine(
+                        filePath: item.file.pathForGit,
+                        lineID: item.line.sourceID
+                    )
+                }
             }
             return true
         }

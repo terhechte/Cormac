@@ -77,6 +77,7 @@
 		C0D0A0020000000000000001 /* OnboardingTourView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0D0A0020000000000000002 /* OnboardingTourView.swift */; };
 		C0D0A0030000000000000001 /* wizard-attention.png in Resources */ = {isa = PBXBuildFile; fileRef = C0D0A0030000000000000002 /* wizard-attention.png */; };
 		C0D0A0040000000000000001 /* new-icon.icon in Resources */ = {isa = PBXBuildFile; fileRef = C0D0A0040000000000000002 /* new-icon.icon */; };
+		C0D0A0050000000000000001 /* GitReviewScreenView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0D0A0050000000000000002 /* GitReviewScreenView.swift */; };
 		C0DEFACE0C0A000000000002 /* ConversationView in Frameworks */ = {isa = PBXBuildFile; productRef = C0DEFACE0C0A000000000001 /* ConversationView */; };
 		C3BAE12CDDD44982B1298623 /* VikerKit in Frameworks */ = {isa = PBXBuildFile; productRef = C21053F2085B4050AF1C9BFA /* VikerKit */; };
 		C6DAB3E5135995A529CDB07D /* WorkspaceWindowController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 31EB38063A3244EC81E2E544 /* WorkspaceWindowController.swift */; };
@@ -171,6 +172,7 @@
 		C0D0A0020000000000000002 /* OnboardingTourView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OnboardingTourView.swift; sourceTree = "<group>"; };
 		C0D0A0030000000000000002 /* wizard-attention.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "wizard-attention.png"; sourceTree = "<group>"; };
 		C0D0A0040000000000000002 /* new-icon.icon */ = {isa = PBXFileReference; lastKnownFileType = folder.iconcomposer.icon; path = "new-icon.icon"; sourceTree = "<group>"; };
+		C0D0A0050000000000000002 /* GitReviewScreenView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GitReviewScreenView.swift; sourceTree = "<group>"; };
 		C154B3168658C835D4FB3617 /* EntryHeaderView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EntryHeaderView.swift; sourceTree = "<group>"; };
 		C8B487BA0D6F33DD716E20C5 /* UserNotifications.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = UserNotifications.framework; path = System/Library/Frameworks/UserNotifications.framework; sourceTree = SDKROOT; };
 		CEFD79249F0E0C54DF4088DF /* CormacAgentHook */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = "compiled.mach-o.executable"; path = CormacAgentHook; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -253,6 +255,7 @@
 			children = (
 				5665607CE7DFDDFB6F4F9B75 /* Composer */,
 				D354F3915670928A477F986E /* Content */,
+				C0D0A0050000000000000003 /* GitReview */,
 				A27EA8E241F93F39E3F3DE43 /* Minimap */,
 				C0D0A0010000000000000003 /* Onboarding */,
 				1DD99F7F8D7A6F8BEB7F2E34 /* Overlay */,
@@ -540,6 +543,14 @@
 			path = Assets;
 			sourceTree = "<group>";
 		};
+		C0D0A0050000000000000003 /* GitReview */ = {
+			isa = PBXGroup;
+			children = (
+				C0D0A0050000000000000002 /* GitReviewScreenView.swift */,
+			);
+			path = GitReview;
+			sourceTree = "<group>";
+		};
 		C5E9A92A57CC04AD346DDCFD /* TabBar */ = {
 			isa = PBXGroup;
 			children = (
@@ -774,6 +785,7 @@
 				7FEF428974E7E008AA3989C5 /* GhosttyRuntime.swift in Sources */,
 				378ABF131C2AFABFC4F0E49A /* GhosttySurfaceView.swift in Sources */,
 				55E8A97AC612BA47C60BB9F6 /* GitDiffContent.swift in Sources */,
+				C0D0A0050000000000000001 /* GitReviewScreenView.swift in Sources */,
 				F5949114AA1543F4D8242F0B /* ImageContent.swift in Sources */,
 				66A11E2A37B4235FDB5938CD /* IndexingStatus.swift in Sources */,
 				0E2003436CDBB5C435AC0DAB /* KeyRecorderView.swift in Sources */,
@@ -1129,7 +1141,7 @@
 			repositoryURL = "https://github.com/terhechte/VikerKit.git";
 			requirement = {
 				kind = upToNextMajorVersion;
-				minimumVersion = 0.1.5;
+				minimumVersion = 0.1.7;
 			};
 		};
 /* End XCRemoteSwiftPackageReference section */

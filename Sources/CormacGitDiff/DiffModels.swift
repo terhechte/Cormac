@@ -29,6 +29,7 @@ public enum DiffChangeKind: Sendable, Equatable {
 
 public struct DiffFile: Identifiable, Sendable, Equatable {
     public let id: String
+    public let sourceID: String
     public let oldPath: String
     public let newPath: String
     public let change: DiffChangeKind
@@ -38,6 +39,7 @@ public struct DiffFile: Identifiable, Sendable, Equatable {
     public let patchHeaderLines: [String]
 
     public init(
+        sourceID: String? = nil,
         oldPath: String,
         newPath: String,
         change: DiffChangeKind = .modified,
@@ -53,7 +55,8 @@ public struct DiffFile: Identifiable, Sendable, Equatable {
         self.isBinary = isBinary
         self.isRenamed = isRenamed
         self.patchHeaderLines = patchHeaderLines
-        self.id = newPath.isEmpty ? oldPath : newPath
+        self.sourceID = sourceID ?? (newPath.isEmpty ? oldPath : newPath)
+        self.id = self.sourceID
     }
 
     public var displayName: String {
@@ -94,6 +97,7 @@ public struct DiffHunk: Identifiable, Sendable, Equatable {
     public let header: String
     public let lines: [DiffLine]
     public let rawLines: [String]
+    public let rawPatch: String
 
     public init(
         sourceID: String? = nil,
@@ -103,7 +107,8 @@ public struct DiffHunk: Identifiable, Sendable, Equatable {
         newCount: Int,
         header: String,
         lines: [DiffLine],
-        rawLines: [String]
+        rawLines: [String],
+        rawPatch: String = ""
     ) {
         self.sourceID = sourceID ?? "\(oldStart):\(oldCount):\(newStart):\(newCount):\(header)"
         self.oldStart = oldStart
@@ -113,6 +118,7 @@ public struct DiffHunk: Identifiable, Sendable, Equatable {
         self.header = header
         self.lines = lines
         self.rawLines = rawLines
+        self.rawPatch = rawPatch
         self.id = self.sourceID
     }
 }
@@ -126,9 +132,11 @@ public struct DiffLine: Identifiable, Sendable, Equatable {
     }
 
     public let id: String
+    public let sourceID: String
     public let type: LineType
     public let prefix: String
     public let content: String
+    public let rawContent: String
     public let oldLineNumber: Int?
     public let newLineNumber: Int?
     public let raw: String
@@ -138,9 +146,11 @@ public struct DiffLine: Identifiable, Sendable, Equatable {
     public let highlights: [VikerGitPatchHighlight]
 
     public init(
+        sourceID: String? = nil,
         type: LineType,
         prefix: String? = nil,
         content: String,
+        rawContent: String? = nil,
         oldLineNumber: Int?,
         newLineNumber: Int?,
         raw: String,
@@ -152,6 +162,7 @@ public struct DiffLine: Identifiable, Sendable, Equatable {
         self.type = type
         self.prefix = prefix ?? Self.defaultPrefix(for: type)
         self.content = content
+        self.rawContent = rawContent ?? content
         self.oldLineNumber = oldLineNumber
         self.newLineNumber = newLineNumber
         self.raw = raw
@@ -159,7 +170,8 @@ public struct DiffLine: Identifiable, Sendable, Equatable {
         self.precedingOldLineNumber = precedingOldLineNumber
         self.precedingNewLineNumber = precedingNewLineNumber
         self.highlights = highlights
-        self.id = "\(indexInHunk):\(oldLineNumber.map(String.init) ?? "-"):\(newLineNumber.map(String.init) ?? "-"):\(raw)"
+        self.sourceID = sourceID ?? "\(indexInHunk):\(oldLineNumber.map(String.init) ?? "-"):\(newLineNumber.map(String.init) ?? "-"):\(raw)"
+        self.id = self.sourceID
     }
 
     public var isChange: Bool {
@@ -213,6 +225,7 @@ public extension DiffFile {
         let oldPath = file.oldPath ?? (change == .added || change == .untracked ? "/dev/null" : "")
         let newPath = file.newPath ?? (change == .deleted ? "/dev/null" : oldPath)
         self.init(
+            sourceID: file.id,
             oldPath: oldPath,
             newPath: newPath,
             change: change,
@@ -250,9 +263,11 @@ public extension DiffHunk {
             let newLine = line.newLine.map(Int.clampedFromUInt64)
             let raw = "\(prefix)\(line.content)"
             let diffLine = DiffLine(
+                sourceID: line.id,
                 type: type,
                 prefix: prefix,
                 content: line.content,
+                rawContent: line.rawContent,
                 oldLineNumber: oldLine,
                 newLineNumber: newLine,
                 raw: raw,
@@ -278,7 +293,8 @@ public extension DiffHunk {
             newCount: Int.clampedFromUInt64(hunk.newLines),
             header: hunk.header,
             lines: lines,
-            rawLines: rawLines
+            rawLines: rawLines,
+            rawPatch: hunk.rawPatch
         )
     }
 }
