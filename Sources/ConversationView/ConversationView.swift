@@ -208,10 +208,10 @@ public struct ConversationView: View {
                 onExtensionSelected: actions.selectExtensionItem,
                 onSubmit: actions.submit
             )
-                .fixedSize(horizontal: false, vertical: true)
                 .frame(
                     maxWidth: .infinity,
-                    minHeight: composerInputMinHeight,
+                    minHeight: composerInputMaxHeight,
+                    idealHeight: composerInputMaxHeight,
                     maxHeight: composerInputMaxHeight,
                     alignment: .top
                 )
@@ -263,10 +263,6 @@ public struct ConversationView: View {
 
     private var canSubmit: Bool {
         !state.composerText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !state.isBusy
-    }
-
-    private var composerInputMinHeight: CGFloat {
-        34
     }
 
     private var composerInputMaxHeight: CGFloat {
@@ -925,7 +921,13 @@ private struct ConversationComposerInputPreview: View {
                     .allowsHitTesting(false)
             }
         }
-        .frame(maxWidth: .infinity, minHeight: 34, maxHeight: inputMaxHeight, alignment: .top)
+        .frame(
+            maxWidth: .infinity,
+            minHeight: inputMaxHeight,
+            idealHeight: inputMaxHeight,
+            maxHeight: inputMaxHeight,
+            alignment: .top
+        )
         .accessibilityLabel("Preview message input")
     }
 

@@ -2,6 +2,11 @@
 
 import PackageDescription
 
+let useLocalVikerKit = Context.environment["CORMAC_USE_LOCAL_VIKERKIT"] == "1"
+let vikerKitDependency: Package.Dependency = useLocalVikerKit
+    ? .package(path: "/Users/terhechte/Developer/Rust/Righter/swift/VikerKit")
+    : .package(url: "https://github.com/terhechte/VikerKit.git", from: "0.1.11")
+
 let package = Package(
     name: "Cormac",
     platforms: [
@@ -32,7 +37,7 @@ let package = Package(
         // SwiftUI markdown renderer used by the portable conversation UI.
         .package(url: "https://github.com/gonzalezreal/swift-markdown-ui", from: "2.0.0"),
         // Rust-backed editor engine and AppKit editor component.
-        .package(url: "https://github.com/terhechte/VikerKit.git", from: "0.1.11"),
+        vikerKitDependency,
     ],
     targets: [
         .executableTarget(

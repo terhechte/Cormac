@@ -43,6 +43,7 @@ final class ConversationComposerTextInputView: NSView {
     private static let autosuggestionAtSign = UnicodeScalar(64)!
     private static let autosuggestionSlash = UnicodeScalar(47)!
     private static let newlineScalar = UnicodeScalar(10)!
+    private static let editorCornerRadius: CGFloat = 8
 
     private let placeholderLabel = NSTextField(labelWithString: "")
     private let errorLabel = NSTextField(labelWithString: "")
@@ -92,9 +93,7 @@ final class ConversationComposerTextInputView: NSView {
     }
 
     override var intrinsicContentSize: NSSize {
-        let lineCount = max(1, lastKnownText.split(separator: "\n", omittingEmptySubsequences: false).count)
-        let contentHeight = CGFloat(lineCount) * 20 + 14
-        return NSSize(width: NSView.noIntrinsicMetric, height: min(max(34, contentHeight), maximumHeight))
+        NSSize(width: NSView.noIntrinsicMetric, height: maximumHeight)
     }
 
     override func layout() {
@@ -160,7 +159,7 @@ final class ConversationComposerTextInputView: NSView {
     }
 
     private func setup() {
-        setContentHuggingPriority(.required, for: .vertical)
+        setContentHuggingPriority(.defaultLow, for: .vertical)
         setContentCompressionResistancePriority(.required, for: .vertical)
 
         placeholderLabel.textColor = .placeholderTextColor
@@ -226,6 +225,7 @@ final class ConversationComposerTextInputView: NSView {
 
             let view = newComponent.view
             view.translatesAutoresizingMaskIntoConstraints = false
+            Self.configureComposerHostView(view)
             addSubview(view, positioned: .below, relativeTo: placeholderLabel)
             NSLayoutConstraint.activate([
                 view.leadingAnchor.constraint(equalTo: leadingAnchor),
@@ -235,6 +235,7 @@ final class ConversationComposerTextInputView: NSView {
             ])
             Self.configureComposerScrollViews(in: view)
             DispatchQueue.main.async {
+                Self.configureComposerHostView(view)
                 Self.configureComposerScrollViews(in: view)
             }
 
@@ -434,7 +435,7 @@ final class ConversationComposerTextInputView: NSView {
     private static func configureComposerScrollViews(in view: NSView) {
         if let scrollView = view as? NSScrollView {
             scrollView.hasHorizontalScroller = false
-            scrollView.hasVerticalScroller = false
+            scrollView.hasVerticalScroller = true
             scrollView.autohidesScrollers = true
             scrollView.scrollerStyle = .overlay
             scrollView.horizontalScrollElasticity = .none
@@ -446,6 +447,13 @@ final class ConversationComposerTextInputView: NSView {
         for subview in view.subviews {
             configureComposerScrollViews(in: subview)
         }
+    }
+
+    private static func configureComposerHostView(_ view: NSView) {
+        view.wantsLayer = true
+        view.layer?.cornerRadius = editorCornerRadius
+        view.layer?.cornerCurve = .continuous
+        view.layer?.masksToBounds = true
     }
 
     private static func matchesSlashCommand(_ command: VikerEditorSlashCommand, query: String) -> Bool {
