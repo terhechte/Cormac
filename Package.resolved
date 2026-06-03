@@ -1,5 +1,5 @@
 {
-  "originHash" : "f01cc24d3500f1477bd25593fcb86dc646fb3d6c17f99545d1cf18d480d333ae",
+  "originHash" : "666abf6fc46cc1ee69efab3b40d36ec7b0d0c8fea8e4f2201a5a22b037d55592",
   "pins" : [
     {
       "identity" : "eventsource",
@@ -168,8 +168,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/terhechte/VikerKit.git",
       "state" : {
-        "revision" : "7f0a38f0870c5a927ab37959415fa89dca7027cb",
-        "version" : "0.1.9"
+        "revision" : "9c89b832b3c36ed6022cf0ed8abc02ad25c356dd",
+        "version" : "0.1.11"
       }
     },
     {

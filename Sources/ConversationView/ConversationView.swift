@@ -2,7 +2,6 @@ import AppKit
 import CormacDesignSystem
 import SwiftUI
 import UniformTypeIdentifiers
-import VikerKit
 
 public struct ConversationView: View {
     @Binding private var state: ConversationViewState
@@ -10,6 +9,7 @@ public struct ConversationView: View {
 
     @Environment(\.conversationDesignTokens) private var tokens
     @State private var composerFocusRequestID: UUID?
+    @State private var isComposerExpanded = false
     @State private var isDropTargeted = false
     @State private var guardrailDetails: ConversationGuardrailNotice?
 
@@ -183,7 +183,7 @@ public struct ConversationView: View {
     }
 
     private var composerSurface: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: 8) {
             if !state.attachments.isEmpty {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 8) {
@@ -195,65 +195,30 @@ public struct ConversationView: View {
                 }
             }
 
-            HStack(alignment: .center, spacing: 10) {
-                ConversationComposerTextInput(
-                    text: $state.composerText,
-                    placeholder: state.composerPlaceholder,
-                    fontSize: tokens.typography.bodySize + 1,
-                    vimEnabled: state.isComposerVimEnabled,
-                    focusRequestID: composerFocusRequestID,
-                    onSubmit: actions.submit
+            ConversationComposerTextInput(
+                text: $state.composerText,
+                placeholder: state.composerPlaceholder,
+                fontSize: tokens.typography.bodySize + 1,
+                vimEnabled: state.isComposerVimEnabled,
+                maximumHeight: composerInputMaxHeight,
+                workspaceRootURL: composerWorkspaceRootURL,
+                extensionItems: state.extensionItems,
+                skills: state.skillSuggestions,
+                focusRequestID: composerFocusRequestID,
+                onExtensionSelected: actions.selectExtensionItem,
+                onSubmit: actions.submit
+            )
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(
+                    maxWidth: .infinity,
+                    minHeight: composerInputMinHeight,
+                    maxHeight: composerInputMaxHeight,
+                    alignment: .top
                 )
-                    .frame(minHeight: 34)
-                    .onChange(of: state.composerText) { _, newText in
-                        actions.composerTextChanged(newText)
-                    }
-                    .accessibilityLabel("Message input")
-
-                if state.memoryMode != .off {
-                    composerIconButton(
-                        systemImage: "brain",
-                        accessibilityLabel: "Insert memory snippet",
-                        help: "Insert memory snippet",
-                        action: actions.insertMemory
-                    )
+                .onChange(of: state.composerText) { _, newText in
+                    actions.composerTextChanged(newText)
                 }
-
-                composerIconButton(
-                    systemImage: "paperclip",
-                    accessibilityLabel: "Attach files or images",
-                    help: "Attach files or images",
-                    action: actions.attachFiles
-                )
-
-                if !state.extensionItems.isEmpty {
-                    composerIconButton(
-                        systemImage: "square.grid.2x2",
-                        accessibilityLabel: "Open skills and extensions",
-                        help: "Skills and extensions",
-                        action: actions.openSkillsAndExtensions
-                    )
-                }
-
-                Button(action: actions.submit) {
-                    ZStack {
-                        Circle()
-                            .fill(canSubmit ? Color.primary.opacity(0.88) : Color.primary.opacity(0.08))
-                        Circle()
-                            .strokeBorder(Color.primary.opacity(0.08), lineWidth: 1)
-                        Image(systemName: "arrow.up")
-                            .font(.system(size: 13, weight: .black))
-                            .foregroundStyle(canSubmit ? Color.white.opacity(0.96) : Color.primary.opacity(0.4))
-                            .offset(y: -0.5)
-                    }
-                    .frame(width: 38, height: 38)
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Send message")
-                .help("Send")
-                .keyboardShortcut(.return, modifiers: [.command])
-                .disabled(!canSubmit)
-            }
+                .accessibilityLabel("Message input")
 
             if state.isMentionAutocompleteActive {
                 mentionAutocompleteList
@@ -261,8 +226,8 @@ public struct ConversationView: View {
                 skillAutocompleteList
             }
 
-            if state.hasVisibleComposerControls {
-                ComposerControlBar(state: $state, actions: actions)
+            ComposerControlBar(state: $state, actions: actions) {
+                composerActionButtons
             }
         }
         .padding(.horizontal, 14)
@@ -298,6 +263,88 @@ public struct ConversationView: View {
 
     private var canSubmit: Bool {
         !state.composerText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !state.isBusy
+    }
+
+    private var composerInputMinHeight: CGFloat {
+        34
+    }
+
+    private var composerInputMaxHeight: CGFloat {
+        isComposerExpanded ? 260 : 72
+    }
+
+    private var composerExpansionSymbol: String {
+        isComposerExpanded ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right"
+    }
+
+    private var composerExpansionLabel: String {
+        isComposerExpanded ? "Shrink composer" : "Expand composer"
+    }
+
+    private var composerWorkspaceRootURL: URL? {
+        guard let projectPath = state.projectPath?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !projectPath.isEmpty else {
+            return nil
+        }
+        return URL(fileURLWithPath: projectPath, isDirectory: true)
+    }
+
+    private var composerActionButtons: some View {
+        HStack(spacing: 8) {
+            if state.memoryMode != .off {
+                composerIconButton(
+                    systemImage: "brain",
+                    accessibilityLabel: "Insert memory snippet",
+                    help: "Insert memory snippet",
+                    action: actions.insertMemory
+                )
+            }
+
+            composerIconButton(
+                systemImage: composerExpansionSymbol,
+                accessibilityLabel: composerExpansionLabel,
+                help: composerExpansionLabel
+            ) {
+                withAnimation(.easeInOut(duration: tokens.transitionDuration)) {
+                    isComposerExpanded.toggle()
+                }
+            }
+
+            composerIconButton(
+                systemImage: "paperclip",
+                accessibilityLabel: "Attach files or images",
+                help: "Attach files or images",
+                action: actions.attachFiles
+            )
+
+            if !state.extensionItems.isEmpty {
+                composerIconButton(
+                    systemImage: "square.grid.2x2",
+                    accessibilityLabel: "Open skills and extensions",
+                    help: "Skills and extensions",
+                    action: actions.openSkillsAndExtensions
+                )
+            }
+
+            Button(action: actions.submit) {
+                ZStack {
+                    Circle()
+                        .fill(canSubmit ? Color.primary.opacity(0.88) : Color.primary.opacity(0.08))
+                    Circle()
+                        .strokeBorder(Color.primary.opacity(0.08), lineWidth: 1)
+                    Image(systemName: "arrow.up")
+                        .font(.system(size: 13, weight: .black))
+                        .foregroundStyle(canSubmit ? Color.white.opacity(0.96) : Color.primary.opacity(0.4))
+                        .offset(y: -0.5)
+                }
+                .frame(width: 38, height: 38)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Send message")
+            .help("Send")
+            .keyboardShortcut(.return, modifiers: [.command])
+            .disabled(!canSubmit)
+        }
     }
 
     private func attachmentChip(_ attachment: ConversationAttachment) -> some View {
@@ -465,9 +512,10 @@ public struct ConversationView: View {
     }
 }
 
-private struct ComposerControlBar: View {
+private struct ComposerControlBar<TrailingContent: View>: View {
     @Binding var state: ConversationViewState
     let actions: ConversationViewActions
+    let trailingContent: TrailingContent
 
     @Environment(\.conversationDesignTokens) private var tokens
     @State private var isCustomModelSheetVisible = false
@@ -475,6 +523,16 @@ private struct ComposerControlBar: View {
     @State private var isControlPopoverVisible = false
     @State private var isExecutionPermissionsPanelVisible = false
     @State private var executionDraft = ConversationSafetySettings()
+
+    init(
+        state: Binding<ConversationViewState>,
+        actions: ConversationViewActions,
+        @ViewBuilder trailingContent: () -> TrailingContent
+    ) {
+        _state = state
+        self.actions = actions
+        self.trailingContent = trailingContent()
+    }
 
     var body: some View {
         HStack(spacing: 8) {
@@ -564,6 +622,8 @@ private struct ComposerControlBar: View {
             }
 
             Spacer()
+
+            trailingContent
         }
         .sheet(isPresented: $isCustomModelSheetVisible) {
             CustomModelSheet(
@@ -765,431 +825,217 @@ private struct ComposerControlBar: View {
     }
 }
 
-private extension ConversationViewState {
-    var hasVisibleComposerControls: Bool {
-        runtimeDefaultModelDisplayName != nil
-            || !featuredModelIDs.isEmpty
-            || !overflowModelIDs.isEmpty
-            || !selectedModelID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            || !availableReasoningEfforts.isEmpty
-            || !availableWebSearchModes.isEmpty
-            || memoryMode != .off
-    }
-}
-
 private func clampedNetworkAccess(for sandboxMode: ConversationSandboxMode, networkAccess: Bool) -> Bool {
     sandboxMode == .workspaceWrite ? networkAccess : false
 }
 
-private struct ConversationComposerTextInput: NSViewRepresentable {
-    @Binding var text: String
-    let placeholder: String
-    let fontSize: CGFloat
-    let vimEnabled: Bool
-    let focusRequestID: UUID?
-    let onSubmit: () -> Void
+#if DEBUG
+private struct ConversationComposerInputPreview: View {
+    @Environment(\.conversationDesignTokens) private var tokens
+    @State private var state = ConversationViewState(
+        composerPlaceholder: "Message your agent...",
+        isComposerVimEnabled: true,
+        skillSuggestions: [
+            ConversationSkill(id: "swift", name: "Swift", description: "Swift implementation guidance"),
+            ConversationSkill(id: "review", name: "Review", description: "Find implementation risks"),
+            ConversationSkill(id: "docs", name: "Docs", description: "Draft or update documentation"),
+        ],
+        selectedModelID: "gpt-5.5",
+        selectedModelDisplayName: "GPT-5.5 (xhigh)",
+        runtimeDefaultModelDisplayName: "GPT-5.5 (xhigh)",
+        featuredModelIDs: ["gpt-5.5", "gpt-5.5-mini"],
+        overflowModelIDs: ["local-preview"],
+        reasoningEffort: .xhigh,
+        availableReasoningEfforts: [.medium, .high, .xhigh],
+        webSearchMode: .off,
+        availableWebSearchModes: [],
+        memoryMode: .off,
+        extensionItems: [
+            ConversationExtensionItem(id: "command:/init", title: "/init", subtitle: "Create project instructions", symbolName: "wand.and.stars"),
+            ConversationExtensionItem(id: "command:/compact", title: "/compact", subtitle: "Summarize conversation context", symbolName: "arrow.down.doc"),
+            ConversationExtensionItem(id: "command:/review", title: "/review", subtitle: "Review current changes", symbolName: "checklist"),
+            ConversationExtensionItem(id: "mode:plan", title: "Plan mode", subtitle: "Ask before editing", symbolName: "list.bullet.rectangle"),
+            ConversationExtensionItem(id: "config:sandbox", title: "Sandbox settings", subtitle: "Execution permissions", symbolName: "lock.shield"),
+        ],
+        projectPath: "/Users/terhechte/Developer/Swift/Cormac",
+        isProjectTrusted: true
+    )
+    @State private var isExpanded = false
+    @FocusState private var isPreviewEditorFocused: Bool
 
-    func makeNSView(context: Context) -> ConversationComposerTextInputView {
-        let view = ConversationComposerTextInputView()
-        view.onTextChange = { text = $0 }
-        return view
+    var body: some View {
+        VStack {
+            Spacer(minLength: 0)
+            composerSurface
+        }
+        .padding(24)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Color(conversationHex: tokens.palette.backgroundHex))
+        .conversationAdaptiveDesignTokens()
+        .onAppear {
+            state.projectPath = workspaceRootURL.path
+            isPreviewEditorFocused = true
+        }
     }
 
-    func updateNSView(_ view: ConversationComposerTextInputView, context: Context) {
-        view.onTextChange = { text = $0 }
-        view.configure(
-            text: text,
-            placeholder: placeholder,
-            font: .systemFont(ofSize: fontSize),
-            vimEnabled: vimEnabled,
-            onSubmit: onSubmit
+    private var composerSurface: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            previewTextInput
+
+            ComposerControlBar(state: $state, actions: previewActions) {
+                previewActionButtons
+            }
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 12)
+        .background(
+            RoundedRectangle(cornerRadius: 22, style: .continuous)
+                .fill(Color(conversationHex: tokens.palette.panelHex).opacity(0.95))
         )
-        view.focusIfNeeded(requestID: focusRequestID)
-    }
-}
-
-private final class ConversationComposerTextInputView: NSView, NSTextViewDelegate {
-    let textView = ConversationComposerTextView()
-    private let placeholderLabel = NSTextField(labelWithString: "")
-    private var lastFocusRequestID: UUID?
-    private var measuredWidth: CGFloat = 0
-
-    var onTextChange: ((String) -> Void)?
-
-    override init(frame frameRect: NSRect) {
-        super.init(frame: frameRect)
-        setup()
+        .overlay {
+            RoundedRectangle(cornerRadius: 22, style: .continuous)
+                .strokeBorder(Color.primary.opacity(tokens.hairlineOpacity))
+        }
     }
 
-    required init?(coder: NSCoder) {
-        super.init(coder: coder)
-        setup()
+    private var inputMaxHeight: CGFloat {
+        isExpanded ? 260 : 72
     }
 
-    override var acceptsFirstResponder: Bool { true }
-
-    override func becomeFirstResponder() -> Bool {
-        window?.makeFirstResponder(textView) ?? false
+    private var canSubmit: Bool {
+        !state.composerText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
-    override var intrinsicContentSize: NSSize {
-        let width = max(bounds.width, 120)
-        textView.textContainer?.containerSize = NSSize(
-            width: width,
-            height: CGFloat.greatestFiniteMagnitude
+    private var previewTextInput: some View {
+        ZStack(alignment: .topLeading) {
+            TextEditor(text: $state.composerText)
+                .font(.system(size: tokens.typography.bodySize + 1))
+                .foregroundStyle(.primary)
+                .scrollContentBackground(.hidden)
+                .focused($isPreviewEditorFocused)
+                .padding(.horizontal, 2)
+                .padding(.vertical, 0)
+
+            if state.composerText.isEmpty {
+                Text(state.composerPlaceholder)
+                    .font(.system(size: tokens.typography.bodySize + 1))
+                    .foregroundStyle(.secondary)
+                    .padding(.leading, 6)
+                    .padding(.top, 8)
+                    .allowsHitTesting(false)
+            }
+        }
+        .frame(maxWidth: .infinity, minHeight: 34, maxHeight: inputMaxHeight, alignment: .top)
+        .accessibilityLabel("Preview message input")
+    }
+
+    private var previewActions: ConversationViewActions {
+        ConversationViewActions(
+            submit: submit,
+            setModel: { modelID in
+                state.selectedModelID = modelID
+                state.selectedModelDisplayName = modelID.isEmpty
+                    ? state.runtimeDefaultModelDisplayName ?? "Runtime default"
+                    : modelID
+            },
+            setCustomModel: { modelID in
+                state.selectedModelID = modelID
+                state.selectedModelDisplayName = modelID
+                if !state.overflowModelIDs.contains(modelID) {
+                    state.overflowModelIDs.append(modelID)
+                }
+            },
+            setReasoningEffort: { effort in
+                state.reasoningEffort = effort
+            },
+            openSkillsAndExtensions: {
+                state.isExtensionRailVisible.toggle()
+            },
+            selectExtensionItem: selectExtension
         )
-        if let layoutManager = textView.layoutManager,
-           let textContainer = textView.textContainer {
-            layoutManager.ensureLayout(for: textContainer)
-            let usedHeight = layoutManager.usedRect(for: textContainer).height
-            let height = ceil(usedHeight + textView.textContainerInset.height * 2)
-            return NSSize(width: NSView.noIntrinsicMetric, height: min(max(34, height), 126))
+    }
+
+    private var previewActionButtons: some View {
+        HStack(spacing: 8) {
+            previewIconButton(
+                systemImage: isExpanded ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right",
+                accessibilityLabel: isExpanded ? "Shrink composer" : "Expand composer",
+                action: { isExpanded.toggle() }
+            )
+
+            previewIconButton(
+                systemImage: "paperclip",
+                accessibilityLabel: "Attach files or images",
+                action: {}
+            )
+
+            previewIconButton(
+                systemImage: "square.grid.2x2",
+                accessibilityLabel: "Open skills and extensions",
+                action: previewActions.openSkillsAndExtensions
+            )
+
+            Button(action: submit) {
+                ZStack {
+                    Circle()
+                        .fill(canSubmit ? Color.primary.opacity(0.88) : Color.primary.opacity(0.08))
+                    Circle()
+                        .strokeBorder(Color.primary.opacity(0.08), lineWidth: 1)
+                    Image(systemName: "arrow.up")
+                        .font(.system(size: 13, weight: .black))
+                        .foregroundStyle(canSubmit ? Color.white.opacity(0.96) : Color.primary.opacity(0.4))
+                        .offset(y: -0.5)
+                }
+                .frame(width: 38, height: 38)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Send message")
+            .disabled(!canSubmit)
         }
-        return NSSize(width: NSView.noIntrinsicMetric, height: 34)
     }
 
-    override func layout() {
-        super.layout()
-        if abs(bounds.width - measuredWidth) > 0.5 {
-            measuredWidth = bounds.width
-            invalidateIntrinsicContentSize()
+    private var workspaceRootURL: URL {
+        let cormacURL = URL(fileURLWithPath: "/Users/terhechte/Developer/Swift/Cormac", isDirectory: true)
+        if FileManager.default.fileExists(atPath: cormacURL.appendingPathComponent("Package.swift").path) {
+            return cormacURL
+        }
+        return URL(fileURLWithPath: FileManager.default.currentDirectoryPath, isDirectory: true)
+    }
+
+    private func previewIconButton(systemImage: String, accessibilityLabel: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: systemImage)
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundStyle(.secondary)
+                .frame(width: 30, height: 30)
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(accessibilityLabel)
+        .help(accessibilityLabel)
+    }
+
+    private func selectExtension(_ selectedItem: ConversationExtensionItem) {
+        state.extensionItems = state.extensionItems.map { item in
+            var updated = item
+            updated.isSelected = item.id == selectedItem.id
+            return updated
         }
     }
 
-    func configure(text: String, placeholder: String, font: NSFont, vimEnabled: Bool, onSubmit: @escaping () -> Void) {
-        textView.submit = onSubmit
-        textView.isVimBindingsEnabled = vimEnabled
-        textView.font = font
-        placeholderLabel.font = font
-        placeholderLabel.stringValue = placeholder
-        if textView.string != text {
-            textView.string = text
-            textView.syncVimEditorTextIfNeeded()
-            updatePlaceholderVisibility()
-            invalidateIntrinsicContentSize()
-        }
-    }
-
-    func focusIfNeeded(requestID: UUID?) {
-        guard let requestID, requestID != lastFocusRequestID else { return }
-        lastFocusRequestID = requestID
-        DispatchQueue.main.async { [weak self] in
-            guard let self else { return }
-            self.textView.prepareForFocusedEditing()
-            self.window?.makeFirstResponder(self.textView)
-        }
-    }
-
-    func textDidChange(_ notification: Notification) {
-        textView.syncVimEditorTextIfNeeded()
-        updatePlaceholderVisibility()
-        invalidateIntrinsicContentSize()
-        onTextChange?(textView.string)
-    }
-
-    private func setup() {
-        textView.delegate = self
-        textView.drawsBackground = false
-        textView.isRichText = false
-        textView.importsGraphics = false
-        textView.allowsUndo = true
-        textView.isHorizontallyResizable = false
-        textView.isVerticallyResizable = true
-        textView.textContainerInset = NSSize(width: 0, height: 7)
-        textView.textContainer?.lineFragmentPadding = 0
-        textView.textContainer?.widthTracksTextView = true
-        textView.textContainer?.heightTracksTextView = false
-        textView.translatesAutoresizingMaskIntoConstraints = false
-
-        placeholderLabel.textColor = .placeholderTextColor
-        placeholderLabel.lineBreakMode = .byTruncatingTail
-        placeholderLabel.translatesAutoresizingMaskIntoConstraints = false
-
-        addSubview(textView)
-        addSubview(placeholderLabel)
-
-        NSLayoutConstraint.activate([
-            textView.leadingAnchor.constraint(equalTo: leadingAnchor),
-            textView.trailingAnchor.constraint(equalTo: trailingAnchor),
-            textView.topAnchor.constraint(equalTo: topAnchor),
-            textView.bottomAnchor.constraint(equalTo: bottomAnchor),
-
-            placeholderLabel.leadingAnchor.constraint(equalTo: leadingAnchor),
-            placeholderLabel.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor),
-            placeholderLabel.topAnchor.constraint(equalTo: topAnchor, constant: 8),
-        ])
-
-        updatePlaceholderVisibility()
-    }
-
-    private func updatePlaceholderVisibility() {
-        placeholderLabel.isHidden = !textView.string.isEmpty
+    private func submit() {
+        guard canSubmit else { return }
+        state.composerText = ""
+        isPreviewEditorFocused = true
     }
 }
 
-private final class ConversationComposerTextView: NSTextView {
-    var submit: (() -> Void)?
-
-    var isVimBindingsEnabled = false {
-        didSet {
-            guard isVimBindingsEnabled != oldValue else { return }
-            if isVimBindingsEnabled {
-                resetVimEditor(text: string)
-                enterVimInsertModeIfNeeded()
-            } else {
-                vimEditor = nil
-            }
-        }
-    }
-
-    private var vimEditor: VikerEditor?
-    private var isApplyingVimSnapshot = false
-
-    override func keyDown(with event: NSEvent) {
-        let isReturn = event.keyCode == 36 || event.keyCode == 76
-        if isReturn {
-            if event.modifierFlags.contains(.shift) {
-                if isVimBindingsEnabled {
-                    _ = processVimKey(event)
-                } else {
-                    insertNewlineIgnoringFieldEditor(self)
-                }
-                return
-            }
-            if event.modifierFlags.intersection([.control, .option]).isEmpty {
-                submit?()
-                return
-            }
-        }
-
-        if event.modifierFlags.intersection([.command]).contains(.command) {
-            super.keyDown(with: event)
-            return
-        }
-
-        if isVimBindingsEnabled, processVimKey(event) {
-            return
-        }
-
-        super.keyDown(with: event)
-    }
-
-    override func paste(_ sender: Any?) {
-        guard isVimBindingsEnabled,
-              let text = NSPasteboard.general.string(forType: .string),
-              !text.isEmpty else {
-            super.paste(sender)
-            return
-        }
-        syncVimEditorFromTextView()
-        do {
-            _ = try vimEditor?.inputText(text: text)
-            applyVimSnapshot()
-        } catch {
-            super.paste(sender)
-        }
-    }
-
-    func syncVimEditorTextIfNeeded() {
-        guard isVimBindingsEnabled, !isApplyingVimSnapshot else { return }
-        syncVimEditorFromTextView()
-    }
-
-    func prepareForFocusedEditing() {
-        guard isVimBindingsEnabled else { return }
-        syncVimEditorFromTextView()
-        enterVimInsertModeIfNeeded()
-    }
-
-    private func processVimKey(_ event: NSEvent) -> Bool {
-        syncVimEditorFromTextView()
-
-        if isVimModeToggle(event) {
-            processVimModeToggle()
-            return true
-        }
-
-        guard let keyEvent = Self.vikerKeyEvent(from: event) else { return false }
-        do {
-            _ = try vimEditor?.processKey(event: keyEvent)
-            applyVimSnapshot()
-        } catch {
-            return false
-        }
-        return true
-    }
-
-    private func syncVimEditorFromTextView() {
-        if vimEditor == nil {
-            resetVimEditor(text: string)
-        }
-        guard let vimEditor else { return }
-        do {
-            if (try? vimEditor.text()) != string {
-                try vimEditor.setText(text: string)
-            }
-            let position = Self.position(in: string, forUTF16Offset: selectedRange().location)
-            _ = try vimEditor.setCursor(row: position.row, column: position.column)
-        } catch {
-            resetVimEditor(text: string)
-        }
-    }
-
-    private func resetVimEditor(text: String) {
-        vimEditor = VikerEditor.fromText(text: text)
-    }
-
-    private func enterVimInsertModeIfNeeded() {
-        guard let vimEditor,
-              let snapshot = try? vimEditor.snapshot(),
-              snapshot.mode != .insert,
-              snapshot.mode != .replace else {
-            return
-        }
-        if snapshot.mode != .normal {
-            let escape = VikerKeyEvent(key: .escape, text: nil, ctrl: false, alt: false)
-            _ = try? vimEditor.processKey(event: escape)
-        }
-        let insert = VikerKeyEvent(key: .character, text: "i", ctrl: false, alt: false)
-        _ = try? vimEditor.processKey(event: insert)
-        applyVimSnapshot()
-    }
-
-    private func processVimModeToggle() {
-        guard let mode = try? vimEditor?.snapshot().mode else { return }
-        switch mode {
-        case .insert, .replace:
-            let escape = VikerKeyEvent(key: .escape, text: nil, ctrl: false, alt: false)
-            _ = try? vimEditor?.processKey(event: escape)
-        case .normal:
-            let insert = VikerKeyEvent(key: .character, text: "i", ctrl: false, alt: false)
-            _ = try? vimEditor?.processKey(event: insert)
-        default:
-            let escape = VikerKeyEvent(key: .escape, text: nil, ctrl: false, alt: false)
-            _ = try? vimEditor?.processKey(event: escape)
-            let insert = VikerKeyEvent(key: .character, text: "i", ctrl: false, alt: false)
-            _ = try? vimEditor?.processKey(event: insert)
-        }
-        applyVimSnapshot()
-    }
-
-    private func applyVimSnapshot() {
-        guard let snapshot = try? vimEditor?.snapshot() else { return }
-        isApplyingVimSnapshot = true
-        if string != snapshot.text {
-            string = snapshot.text
-        }
-        setSelectedRange(Self.selectedRange(in: snapshot.text, snapshot: snapshot))
-        isApplyingVimSnapshot = false
-        didChangeText()
-    }
-
-    private func isVimModeToggle(_ event: NSEvent) -> Bool {
-        let relevantModifiers = event.modifierFlags.intersection([.command, .control, .option, .shift])
-        return relevantModifiers == [.control]
-            && (event.charactersIgnoringModifiers == ";" || event.keyCode == 41)
-    }
-
-    private static func vikerKeyEvent(from event: NSEvent) -> VikerKeyEvent? {
-        let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
-        let ctrl = flags.contains(.control)
-        let alt = flags.contains(.option)
-        let shift = flags.contains(.shift)
-
-        let key: VikerKey
-        let text: String?
-
-        switch event.keyCode {
-        case 36, 76:
-            key = .enter
-            text = nil
-        case 48:
-            key = shift ? .backtab : .tab
-            text = nil
-        case 51:
-            key = .backspace
-            text = nil
-        case 53:
-            key = .escape
-            text = nil
-        case 123:
-            key = .left
-            text = nil
-        case 124:
-            key = .right
-            text = nil
-        case 125:
-            key = .down
-            text = nil
-        case 126:
-            key = .up
-            text = nil
-        default:
-            let characters = (ctrl || alt) ? event.charactersIgnoringModifiers : event.characters
-            guard let characters, !characters.isEmpty else { return nil }
-            key = .character
-            text = characters
-        }
-
-        return VikerKeyEvent(key: key, text: text, ctrl: ctrl, alt: alt)
-    }
-
-    private static func position(in text: String, forUTF16Offset offset: Int) -> VikerPosition {
-        var row: UInt64 = 0
-        var column: UInt64 = 0
-        var currentOffset = 0
-
-        for character in text {
-            guard currentOffset < offset else { break }
-            currentOffset += String(character).utf16.count
-            if character == "\n" {
-                row += 1
-                column = 0
-            } else {
-                column += 1
-            }
-        }
-
-        return VikerPosition(row: row, column: column)
-    }
-
-    private static func selectedRange(in text: String, snapshot: VikerSnapshot) -> NSRange {
-        let cursorOffset = utf16Offset(in: text, row: snapshot.cursor.row, column: snapshot.cursor.column)
-        guard let anchor = snapshot.visualAnchor else {
-            return NSRange(location: cursorOffset, length: 0)
-        }
-
-        let anchorOffset = utf16Offset(in: text, row: anchor.row, column: anchor.column)
-        let lower = min(anchorOffset, cursorOffset)
-        let upper = max(anchorOffset, cursorOffset)
-        return NSRange(location: lower, length: upper - lower)
-    }
-
-    private static func utf16Offset(in text: String, row targetRow: UInt64, column targetColumn: UInt64) -> Int {
-        var row: UInt64 = 0
-        var column: UInt64 = 0
-        var offset = 0
-
-        for character in text {
-            if row == targetRow && column >= targetColumn {
-                return offset
-            }
-
-            offset += String(character).utf16.count
-            if character == "\n" {
-                row += 1
-                column = 0
-                if row > targetRow {
-                    return offset
-                }
-            } else {
-                column += 1
-            }
-        }
-
-        return offset
-    }
+#Preview("Conversation Composer Input") {
+    ConversationComposerInputPreview()
+        .frame(width: 760, height: 240)
+        .preferredColorScheme(.dark)
 }
+#endif
 
 private struct CustomModelSheet: View {
     @Binding var modelID: String

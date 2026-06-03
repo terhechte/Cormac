@@ -91,8 +91,6 @@ public final class ACPAgentContent: NSObject, WorkspaceEntryContent {
         super.init()
         eventRelay.owner = self
         setupViews()
-        appendMessage(.system, "ACP client: \(configuration.client.displayCommand)")
-        appendMessage(.system, "Working directory: \(workingDirectory)")
         startIfNeeded()
     }
 
@@ -163,7 +161,11 @@ public final class ACPAgentContent: NSObject, WorkspaceEntryContent {
     private func makeActions() -> ConversationViewActions {
         ConversationViewActions(
             submit: { [weak self] in self?.submitPrompt() },
-            composerTextChanged: { [weak self] text in self?.updateMentionAutocomplete(for: text) },
+            composerTextChanged: { [weak self] _ in
+                self?.store.state.isMentionAutocompleteActive = false
+                self?.store.state.mentionSuggestions = []
+                self?.store.state.isSkillAutocompleteActive = false
+            },
             retryLoad: { [weak self] in self?.startIfNeeded() },
             attachFiles: { [weak self] in self?.presentAttachmentPicker() },
             insertMemory: { [weak self] in self?.toggleExtensionRail() },
@@ -452,7 +454,7 @@ public final class ACPAgentContent: NSObject, WorkspaceEntryContent {
         case .availableCommands(let commands):
             availableCommands = commands
             refreshExtensionItems()
-            store.state.statusMessage = commands.isEmpty ? "No runtime commands" : "\(commands.count) runtime command(s)"
+            store.state.statusMessage = nil
         case .modes(let modes):
             availableModes = modes.availableModes
             currentModeID = modes.currentModeId
@@ -470,8 +472,8 @@ public final class ACPAgentContent: NSObject, WorkspaceEntryContent {
             store.state.statusMessage = "Mode: \(displayName(forModeID: mode))"
         case .model(let model):
             applyModelSelection(model)
-        case .agentInfo(let info):
-            appendMessage(.system, "Agent: \(info)")
+        case .agentInfo:
+            break
         case .sessionTitle(let title):
             onTitleChange?(title)
             store.state.statusMessage = title
