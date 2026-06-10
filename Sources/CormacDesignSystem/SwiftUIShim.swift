@@ -22,10 +22,10 @@ public extension CormacDesign {
             public static var headerBackground: CormacUIColor { CormacUIColor(nsColor: CormacDesign.Color.headerBackground) }
             public static var floatingChromeBackground: CormacUIColor { CormacUIColor(nsColor: CormacDesign.Color.floatingChromeBackground) }
             public static var overlayScrim: CormacUIColor { CormacUIColor(nsColor: CormacDesign.Color.overlayScrim) }
-            public static var conversationBackground: CormacUIColor { CormacUIColor(red: 0.0, green: 0.0, blue: 0.0) }
-            public static var conversationPanel: CormacUIColor { CormacUIColor(red: 0.0706, green: 0.0706, blue: 0.0706) }
-            public static var conversationUserBubble: CormacUIColor { CormacUIColor(red: 0.102, green: 0.102, blue: 0.102) }
-            public static var conversationAccent: CormacUIColor { CormacUIColor(red: 0.961, green: 0.961, blue: 0.961) }
+            public static var conversationBackground: CormacUIColor { CormacUIColor(nsColor: CormacDesign.Color.cardBackground) }
+            public static var conversationPanel: CormacUIColor { CormacUIColor(nsColor: CormacDesign.Color.composerResponseBackground) }
+            public static var conversationUserBubble: CormacUIColor { CormacUIColor(nsColor: CormacDesign.Color.activeCardHeaderBackground) }
+            public static var conversationAccent: CormacUIColor { CormacUIColor(nsColor: CormacDesign.Color.composerPrimaryText) }
         }
 
         public enum Spacings {
@@ -172,10 +172,10 @@ public struct ConversationDesignTokens: Hashable, Sendable {
         public var userBubbleHex: String
 
         public init(
-            accentHex: String = "#F5F5F5",
-            backgroundHex: String = "#000000",
-            panelHex: String = "#121212",
-            userBubbleHex: String = "#1A1A1A"
+            accentHex: String = CormacDesign.Color.composerPrimaryText.cormacHexString,
+            backgroundHex: String = CormacDesign.Color.cardBackground.cormacHexString,
+            panelHex: String = CormacDesign.Color.composerResponseBackground.cormacHexString,
+            userBubbleHex: String = CormacDesign.Color.activeCardHeaderBackground.cormacHexString
         ) {
             self.accentHex = accentHex
             self.backgroundHex = backgroundHex
@@ -216,7 +216,9 @@ public struct ConversationDesignTokens: Hashable, Sendable {
         )
     )
 
-    public static let systemDark = ConversationDesignTokens()
+    public static var systemDark: ConversationDesignTokens {
+        ConversationDesignTokens()
+    }
 }
 
 private struct ConversationDesignTokensKey: EnvironmentKey {
@@ -242,13 +244,22 @@ public extension View {
 
 private struct AdaptiveConversationDesignTokensModifier: ViewModifier {
     @Environment(\.colorScheme) private var colorScheme
+    @State private var themeRevision = 0
 
     func body(content: Content) -> some View {
         content
             .environment(
                 \.conversationDesignTokens,
-                colorScheme == .dark ? .systemDark : .systemLight
+                adaptiveTokens(themeRevision: themeRevision)
             )
+            .onReceive(NotificationCenter.default.publisher(for: CormacThemeManager.didChange)) { _ in
+                themeRevision += 1
+            }
+    }
+
+    private func adaptiveTokens(themeRevision: Int) -> ConversationDesignTokens {
+        _ = themeRevision
+        return colorScheme == .dark ? ConversationDesignTokens.systemDark : ConversationDesignTokens.systemLight
     }
 }
 

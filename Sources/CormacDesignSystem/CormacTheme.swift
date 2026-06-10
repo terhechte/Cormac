@@ -527,7 +527,7 @@ public enum CormacThemeDefaults {
 
         public static let appBackground = NSColor(calibratedWhite: 0.07, alpha: 1.0)
         public static let stripBackground = NSColor(calibratedWhite: 0.08, alpha: 1.0)
-        public static let cardBackground = NSColor.black
+        public static let cardBackground = hex("#171A1D")
         public static let inactiveCardHeaderBackground = NSColor(calibratedRed: 0x15 / 255, green: 0x15 / 255, blue: 0x15 / 255, alpha: 1.0)
         public static let activeCardHeaderBackground = NSColor(calibratedRed: 0x20 / 255, green: 0x20 / 255, blue: 0x20 / 255, alpha: 1.0)
         public static let inactiveCardHeaderText = NSColor(calibratedRed: 0xAB / 255, green: 0xAB / 255, blue: 0xAB / 255, alpha: 1.0)
