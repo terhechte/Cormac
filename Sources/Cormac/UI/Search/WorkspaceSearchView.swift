@@ -824,18 +824,17 @@ private struct WorkspaceSearchResultRow: View {
         }
 
         var attributed = AttributedString(snippet)
-        if let range, range.location != NSNotFound,
-           range.location >= 0, range.location + range.length <= (snippet as NSString).length,
-           let lower = AttributedString.Index(
-               String.Index(utf16Offset: range.location, in: snippet),
-               within: attributed
-           ),
-           let upper = AttributedString.Index(
-               String.Index(utf16Offset: range.location + range.length, in: snippet),
-               within: attributed
-           ) {
-            attributed[lower..<upper].backgroundColor = Color.yellow.opacity(0.35)
-            attributed[lower..<upper].foregroundColor = Color(nsColor: .labelColor)
+        if let range, range.location != NSNotFound, range.length > 0,
+           range.location >= 0, range.location + range.length <= (snippet as NSString).length {
+            // Round outward to grapheme boundaries first: a raw UTF-16 offset
+            // that lands inside an emoji or combining sequence would fail the
+            // index conversion and silently drop the highlight.
+            let aligned = (snippet as NSString).rangeOfComposedCharacterSequences(for: range)
+            if let stringRange = Range(aligned, in: snippet),
+               let attributedRange = Range(stringRange, in: attributed) {
+                attributed[attributedRange].backgroundColor = Color.yellow.opacity(0.35)
+                attributed[attributedRange].foregroundColor = Color(nsColor: .labelColor)
+            }
         }
         return attributed
     }

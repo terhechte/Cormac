@@ -25,7 +25,9 @@ final class FileListContent: NSObject, WorkspaceEntryContent {
     private var currentURL: URL
     private var rows: [FileRow] = []
     private var visualAnchorRow: Int?
-    private var themeObserverToken: NSObjectProtocol?
+    // nonisolated(unsafe) so the deinit backstop can remove the observer;
+    // removeObserver is thread-safe and the token is only mutated on main.
+    private nonisolated(unsafe) var themeObserverToken: NSObjectProtocol?
 
     private(set) var title: String
     var onTitleChange: ((String) -> Void)?
@@ -316,6 +318,14 @@ final class FileListContent: NSObject, WorkspaceEntryContent {
         if let themeObserverToken {
             NotificationCenter.default.removeObserver(themeObserverToken)
             self.themeObserverToken = nil
+        }
+    }
+
+    deinit {
+        // Backstop for entries torn down without willClose(); removeObserver
+        // is thread-safe so this is fine from a nonisolated deinit.
+        if let themeObserverToken {
+            NotificationCenter.default.removeObserver(themeObserverToken)
         }
     }
 

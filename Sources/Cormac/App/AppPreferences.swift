@@ -320,7 +320,10 @@ final class AppPreferences {
         set {
             defaults.set(newValue.rawValue, forKey: Key.agentNotificationDeliveryMode.rawValue)
             defaults.set(newValue == .cormacFloatingWindows, forKey: Key.agentCustomNotificationsEnabled.rawValue)
+            // Both stored keys changed, so observers of either name get
+            // exactly one notification each.
             post(.agentNotificationDeliveryMode)
+            post(.agentCustomNotificationsEnabled)
         }
     }
 
@@ -330,7 +333,6 @@ final class AppPreferences {
         }
         set {
             agentNotificationDeliveryMode = newValue ? .cormacFloatingWindows : .macOSBanners
-            post(.agentCustomNotificationsEnabled)
         }
     }
 

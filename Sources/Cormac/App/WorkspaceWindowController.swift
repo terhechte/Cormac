@@ -6335,6 +6335,10 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NST
             store.removeObserver(storeObserverToken)
             self.storeObserverToken = nil
         }
+        if let indexingObserverToken {
+            IndexingStatus.shared.removeObserver(indexingObserverToken)
+            self.indexingObserverToken = nil
+        }
         statusBarRefreshTask?.cancel()
         statusBarRefreshTask = nil
         for task in workspaceTabBranchTasks.values {

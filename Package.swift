@@ -134,6 +134,14 @@ let package = Package(
             path: "Vendor/ghostty/macos/GhosttyKit.xcframework"
         ),
         .testTarget(
+            name: "CormacACPTests",
+            dependencies: ["CormacACP"]
+        ),
+        .testTarget(
+            name: "ConversationViewTests",
+            dependencies: ["ConversationView"]
+        ),
+        .testTarget(
             name: "CormacAITests",
             dependencies: ["CormacAI"]
         ),

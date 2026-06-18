@@ -95,7 +95,8 @@ final class ClipboardRingViewModel {
             entries = reversed.filter { $0.text.lowercased().contains(trimmed) }
         }
         if entries.indices.contains(selection) == false {
-            selection = entries.isEmpty ? 0 : 0
+            // The previously selected entry was filtered out; restart at the top.
+            selection = 0
         }
     }
 

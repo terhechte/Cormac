@@ -350,6 +350,9 @@ public actor ACPAgentSessionController {
 
     public func close() async {
         notificationTask?.cancel()
+        // Wait for in-flight event processing to finish so no permission
+        // request slips in between cancelAll() and client termination.
+        await notificationTask?.value
         notificationTask = nil
         await permissionBroker.cancelAll()
         if let sessionId {
@@ -475,15 +478,21 @@ private extension ACPAgentPastConversation {
     }
 }
 
-private actor ACPPermissionBroker {
+actor ACPPermissionBroker {
     private let eventSink: @Sendable (ACPAgentEvent) -> Void
     private var pendingContinuations: [String: CheckedContinuation<String?, Never>] = [:]
+    private var isClosed = false
 
     init(eventSink: @escaping @Sendable (ACPAgentEvent) -> Void) {
         self.eventSink = eventSink
     }
 
     func requestPermission(_ request: RequestPermissionRequest) async -> RequestPermissionResponse {
+        // A request arriving after cancelAll() would otherwise park its
+        // continuation in a broker nobody resolves anymore, hanging the agent.
+        guard !isClosed else {
+            return RequestPermissionResponse(outcome: PermissionOutcome(cancelled: true))
+        }
         let permission = ACPAgentPermissionRequest(request: request)
         let selectedOptionID = await withCheckedContinuation { continuation in
             pendingContinuations[permission.id] = continuation
@@ -502,6 +511,7 @@ private actor ACPPermissionBroker {
     }
 
     func cancelAll() {
+        isClosed = true
         let continuations = pendingContinuations
         pendingContinuations.removeAll()
         for (id, continuation) in continuations {
@@ -566,7 +576,8 @@ private extension ACPAgentPermissionRequest {
 }
 
 private actor ACPHostDelegate: ClientDelegate {
-    private let rootPath: String
+    private let pathGuard: ACPWorkspacePathGuard
+    private var rootPath: String { pathGuard.rootPath }
     private let permissionBroker: ACPPermissionBroker
     private let hostEnvironment: [String: String]
     private let fs = FileSystemDelegate()
@@ -575,23 +586,23 @@ private actor ACPHostDelegate: ClientDelegate {
     #endif
 
     init(rootPath: String, permissionBroker: ACPPermissionBroker, hostEnvironment: [String: String]) {
-        self.rootPath = URL(fileURLWithPath: rootPath).standardizedFileURL.path
+        self.pathGuard = ACPWorkspacePathGuard(rootPath: rootPath)
         self.permissionBroker = permissionBroker
         self.hostEnvironment = hostEnvironment
     }
 
     func handleFileReadRequest(_ path: String, sessionId: String, line: Int?, limit: Int?) async throws -> ReadTextFileResponse {
-        try ensureAllowed(path)
-        return try await fs.handleFileReadRequest(path, sessionId: sessionId, line: line, limit: limit)
+        let allowed = try pathGuard.validated(path)
+        return try await fs.handleFileReadRequest(allowed, sessionId: sessionId, line: line, limit: limit)
     }
 
     func handleFileWriteRequest(_ path: String, content: String, sessionId: String) async throws -> WriteTextFileResponse {
-        try ensureAllowed(path)
-        return try await fs.handleFileWriteRequest(path, content: content, sessionId: sessionId)
+        let allowed = try pathGuard.validated(path)
+        return try await fs.handleFileWriteRequest(allowed, content: content, sessionId: sessionId)
     }
 
     func handleTerminalCreate(command: String, sessionId: String, args: [String]?, cwd: String?, env: [EnvVariable]?, outputByteLimit: Int?) async throws -> CreateTerminalResponse {
-        if let cwd { try ensureAllowed(cwd) }
+        let cwd = try cwd.map { try pathGuard.validated($0) }
         #if os(macOS)
         let mergedEnv = await mergedTerminalEnvironment(env)
         return try await terminal.handleTerminalCreate(
@@ -641,13 +652,6 @@ private actor ACPHostDelegate: ClientDelegate {
 
     func handlePermissionRequest(request: RequestPermissionRequest) async throws -> RequestPermissionResponse {
         await permissionBroker.requestPermission(request)
-    }
-
-    private func ensureAllowed(_ path: String) throws {
-        let standardized = URL(fileURLWithPath: path).standardizedFileURL.path
-        guard standardized == rootPath || standardized.hasPrefix(rootPath + "/") else {
-            throw CocoaError(.fileReadNoPermission)
-        }
     }
 
     private func mergedTerminalEnvironment(_ env: [EnvVariable]?) async -> [EnvVariable]? {

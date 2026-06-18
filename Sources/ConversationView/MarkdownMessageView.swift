@@ -193,14 +193,24 @@ enum MarkdownMessageProcessor {
         replacement: (NSTextCheckingResult, String) -> String?
     ) -> String {
         guard let regex = try? NSRegularExpression(pattern: pattern) else { return input }
-        var output = input
         let matches = regex.matches(in: input, range: NSRange(input.startIndex..., in: input))
-        for match in matches.reversed() {
-            guard let matchRange = Range(match.range, in: output),
-                  let next = replacement(match, output)
+        guard !matches.isEmpty else { return input }
+        // Build the result forward from slices of the original string so
+        // every NSRange is only ever resolved against the string it was
+        // computed from — mixing ranges and mutated copies corrupts output
+        // once multi-scalar characters (emoji, CJK) are involved.
+        var output = ""
+        var cursor = input.startIndex
+        for match in matches {
+            guard let matchRange = Range(match.range, in: input),
+                  matchRange.lowerBound >= cursor,
+                  let next = replacement(match, input)
             else { continue }
-            output.replaceSubrange(matchRange, with: next)
+            output += input[cursor..<matchRange.lowerBound]
+            output += next
+            cursor = matchRange.upperBound
         }
+        output += input[cursor...]
         return output
     }
 

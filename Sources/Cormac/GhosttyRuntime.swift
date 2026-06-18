@@ -694,24 +694,35 @@ final class GhosttyRuntime {
         return true
     }
 
+    // Ghostty invokes the surface callbacks below on the main thread (its own
+    // macOS apprt accesses AppKit in them without dispatching); only wakeup is
+    // documented as callable from any thread. assumeIsolated makes that
+    // contract explicit and traps deterministically instead of racing if it
+    // is ever violated.
     fileprivate nonisolated static func readClipboard(
         _ userdata: UnsafeMutableRawPointer?,
         location: ghostty_clipboard_e,
         state: UnsafeMutableRawPointer?
     ) -> Bool {
         guard let userdata else { return false }
-        let surfaceView = Unmanaged<GhosttySurfaceView>.fromOpaque(userdata).takeUnretainedValue()
-        guard let surface = surfaceView.surface,
-              let pasteboard = pasteboard(for: location),
-              let content = pasteboard.string(forType: .string) else {
-            return false
-        }
+        // Safe: assumeIsolated executes synchronously on this same thread,
+        // the pointers never actually cross an isolation boundary.
+        nonisolated(unsafe) let unsafeUserdata = userdata
+        nonisolated(unsafe) let unsafeState = state
+        return MainActor.assumeIsolated {
+            let surfaceView = Unmanaged<GhosttySurfaceView>.fromOpaque(unsafeUserdata).takeUnretainedValue()
+            guard let surface = surfaceView.surface,
+                  let pasteboard = pasteboard(for: location),
+                  let content = pasteboard.string(forType: .string) else {
+                return false
+            }
 
-        content.withCString { pointer in
-            ghostty_surface_complete_clipboard_request(surface, pointer, state, false)
-        }
+            content.withCString { pointer in
+                ghostty_surface_complete_clipboard_request(surface, pointer, unsafeState, false)
+            }
 
-        return true
+            return true
+        }
     }
 
     fileprivate nonisolated static func confirmReadClipboard(
@@ -737,24 +748,29 @@ final class GhosttyRuntime {
             return
         }
 
-        let items = UnsafeBufferPointer(start: content, count: len)
-        let stringValue = items.first(where: {
-            guard let mime = $0.mime else { return false }
-            return String(cString: mime) == "text/plain"
-        }).flatMap { item -> String? in
-            guard let data = item.data else { return nil }
-            return String(cString: data)
-        }
+        // Safe: assumeIsolated executes synchronously on this same thread,
+        // the pointer never actually crosses an isolation boundary.
+        nonisolated(unsafe) let unsafeContent = content
+        MainActor.assumeIsolated {
+            let items = UnsafeBufferPointer(start: unsafeContent, count: len)
+            let stringValue = items.first(where: {
+                guard let mime = $0.mime else { return false }
+                return String(cString: mime) == "text/plain"
+            }).flatMap { item -> String? in
+                guard let data = item.data else { return nil }
+                return String(cString: data)
+            }
 
-        guard let stringValue else { return }
+            guard let stringValue else { return }
 
-        pasteboard.clearContents()
-        pasteboard.setString(stringValue, forType: .string)
+            pasteboard.clearContents()
+            pasteboard.setString(stringValue, forType: .string)
 
-        // Cormac-side clipboard ring: only record writes to the standard
-        // pasteboard (selection clipboard would record every mouse drag).
-        if location == GHOSTTY_CLIPBOARD_STANDARD {
-            clipboardRingRecordFromAnyContext(stringValue)
+            // Cormac-side clipboard ring: only record writes to the standard
+            // pasteboard (selection clipboard would record every mouse drag).
+            if location == GHOSTTY_CLIPBOARD_STANDARD {
+                clipboardRingRecordFromAnyContext(stringValue)
+            }
         }
     }
 

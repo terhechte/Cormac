@@ -107,6 +107,7 @@ final class EditorContent: NSObject, WorkspaceEntryContent {
         component.willClose()
     }
 
+
     func flushPendingAutosave() {
         component.flushPendingAutosave()
     }
@@ -187,19 +188,21 @@ final class EditorContent: NSObject, WorkspaceEntryContent {
 
     private func startVimModePollingIfNeeded() {
         guard showsHeaderVimModeControl else { return }
-        let timer = Timer(
-            timeInterval: 0.2,
-            target: self,
-            selector: #selector(vimModePollTimerFired(_:)),
-            userInfo: nil,
-            repeats: true
-        )
+        // Block-based with a weak capture: a target/selector timer would
+        // retain self via the run loop and keep the editor alive forever if
+        // the entry is torn down without willClose(). If self is gone the
+        // timer invalidates itself, so no deinit backstop is needed.
+        let timer = Timer(timeInterval: 0.2, repeats: true) { [weak self] timer in
+            guard let self else {
+                timer.invalidate()
+                return
+            }
+            MainActor.assumeIsolated {
+                self.notifyVimModeChangeIfNeeded()
+            }
+        }
         RunLoop.main.add(timer, forMode: .common)
         vimModePollTimer = timer
-    }
-
-    @objc private func vimModePollTimerFired(_ timer: Timer) {
-        notifyVimModeChangeIfNeeded()
     }
 
     private func notifyVimModeChangeIfNeeded(force: Bool = false) {

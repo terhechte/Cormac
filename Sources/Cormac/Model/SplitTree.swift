@@ -21,7 +21,15 @@ indirect enum SplitTree: Codable, Sendable, Equatable {
         case .leaf(let id):
             return id
         case .split(_, let children):
-            return children.first?.tree.firstPaneID ?? UUID()
+            guard let first = children.first else {
+                // Splits are always created with >= 2 children and collapse
+                // when reduced to 1, so an empty split means corrupted state.
+                // Surface it in development rather than silently handing out
+                // a phantom pane id that exists nowhere in the tree.
+                assertionFailure("SplitTree.split with no children — corrupted tree state")
+                return UUID()
+            }
+            return first.tree.firstPaneID
         }
     }
 
