@@ -156,7 +156,10 @@ public actor ACPAgentSessionController {
                 customEnvironment: configuration.client.environment
             )
             try await client.launch(
-                agentPath: configuration.client.executablePath,
+                agentPath: ACPAgentEnvironment.resolvedExecutablePath(
+                    configuration.client.executablePath,
+                    environment: launchEnvironment
+                ),
                 arguments: configuration.client.arguments,
                 workingDirectory: workingDirectory,
                 environment: launchEnvironment
@@ -311,7 +314,10 @@ public actor ACPAgentSessionController {
                 customEnvironment: configuration.client.environment
             )
             try await client.launch(
-                agentPath: configuration.client.executablePath,
+                agentPath: ACPAgentEnvironment.resolvedExecutablePath(
+                    configuration.client.executablePath,
+                    environment: launchEnvironment
+                ),
                 arguments: configuration.client.arguments,
                 workingDirectory: workingDirectory,
                 environment: launchEnvironment
@@ -723,7 +729,7 @@ private actor ACPHostDelegate: ClientDelegate {
     }
 }
 
-private enum ACPAgentEnvironment {
+enum ACPAgentEnvironment {
     static func mergedEnvironment(customEnvironment: [String: String]) async -> [String: String] {
         #if os(macOS)
         var environment = await ShellEnvironment.loadUserShellEnvironmentAsync()
@@ -733,6 +739,29 @@ private enum ACPAgentEnvironment {
 
         merge(customEnvironment: customEnvironment, into: &environment)
         return environment
+    }
+
+    static func resolvedExecutablePath(
+        _ executablePath: String,
+        environment: [String: String],
+        fileManager: FileManager = .default
+    ) -> String {
+        let trimmed = executablePath.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return executablePath }
+        guard !trimmed.contains("/") else {
+            return (trimmed as NSString).expandingTildeInPath
+        }
+
+        for directory in executableSearchDirectories(environment: environment) {
+            let candidate = URL(fileURLWithPath: directory, isDirectory: true)
+                .appendingPathComponent(trimmed)
+                .path
+            if fileManager.isExecutableFile(atPath: candidate) {
+                return candidate
+            }
+        }
+
+        return executablePath
     }
 
     static func merge(customEnvironment: [String: String], into environment: inout [String: String]) {
@@ -747,6 +776,20 @@ private enum ACPAgentEnvironment {
         } else {
             environment[name] = value
         }
+    }
+
+    private static func executableSearchDirectories(environment: [String: String]) -> [String] {
+        let fallbackPath = "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+        var seen = Set<String>()
+        var result: [String] = []
+
+        for entry in pathEntries(environment["PATH"] ?? fallbackPath) + pathEntries(fallbackPath) {
+            let expanded = (entry as NSString).expandingTildeInPath
+            guard seen.insert(expanded).inserted else { continue }
+            result.append(expanded)
+        }
+
+        return result
     }
 
     private static func pathByPrependingCustomEntries(from customPath: String, to basePath: String) -> String {
