@@ -5248,6 +5248,9 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NST
                 }
             )
         }
+        content.onPermissionResolved = { permissionID in
+            AgentAttentionCenter.shared.clearEvent(eventID: "acp-\(permissionID)")
+        }
         content.onAgentResponse = { alert in
             AgentAttentionCenter.shared.submit(
                 AgentAttentionEvent(

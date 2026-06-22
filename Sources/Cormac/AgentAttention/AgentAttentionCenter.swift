@@ -367,6 +367,21 @@ final class AgentAttentionCenter: NSObject, UNUserNotificationCenterDelegate {
         postAttentionChange()
     }
 
+    func clearEvent(eventID: String) {
+        let removedEvent = eventsByID.removeValue(forKey: eventID) != nil
+        let removedActiveEvent = activeEventsByID.removeValue(forKey: eventID) != nil
+        responseHandlers.removeValue(forKey: eventID)
+        AgentAttentionFloatingWindowManager.shared.dismiss(eventID: eventID)
+        if Self.canUseUserNotifications {
+            let notificationID = "agent-attention-\(eventID)"
+            UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: [notificationID])
+            UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: [notificationID])
+        }
+        if removedEvent || removedActiveEvent {
+            postAttentionChange()
+        }
+    }
+
     func dismissFloatingWindow(eventID: String) {
         guard let event = eventsByID[eventID] ?? activeEventsByID[eventID] else { return }
         if !event.isActionable {

@@ -365,6 +365,10 @@ public actor ACPAgentSessionController {
         await permissionBroker.resolvePermission(id: id, optionID: optionID)
     }
 
+    public func setAutoAcceptPermissions(_ enabled: Bool) async {
+        await permissionBroker.setAutoAcceptPermissions(enabled)
+    }
+
     public var isBusy: Bool { busy }
 
     private static func sortedPastConversations(_ conversations: [ACPAgentPastConversation]) -> [ACPAgentPastConversation] {
@@ -481,6 +485,7 @@ private extension ACPAgentPastConversation {
 actor ACPPermissionBroker {
     private let eventSink: @Sendable (ACPAgentEvent) -> Void
     private var pendingContinuations: [String: CheckedContinuation<String?, Never>] = [:]
+    private var autoAcceptPermissions = false
     private var isClosed = false
 
     init(eventSink: @escaping @Sendable (ACPAgentEvent) -> Void) {
@@ -493,6 +498,12 @@ actor ACPPermissionBroker {
         guard !isClosed else {
             return RequestPermissionResponse(outcome: PermissionOutcome(cancelled: true))
         }
+        if autoAcceptPermissions {
+            if let optionID = Self.autoAcceptOptionID(in: request.options) {
+                return RequestPermissionResponse(outcome: PermissionOutcome(optionId: optionID))
+            }
+            return RequestPermissionResponse(outcome: PermissionOutcome(cancelled: true))
+        }
         let permission = ACPAgentPermissionRequest(request: request)
         let selectedOptionID = await withCheckedContinuation { continuation in
             pendingContinuations[permission.id] = continuation
@@ -502,6 +513,10 @@ actor ACPPermissionBroker {
             return RequestPermissionResponse(outcome: PermissionOutcome(optionId: selectedOptionID))
         }
         return RequestPermissionResponse(outcome: PermissionOutcome(cancelled: true))
+    }
+
+    func setAutoAcceptPermissions(_ enabled: Bool) {
+        autoAcceptPermissions = enabled
     }
 
     func resolvePermission(id: String, optionID: String?) {
@@ -518,6 +533,39 @@ actor ACPPermissionBroker {
             continuation.resume(returning: nil)
             eventSink(.permissionResolved(id))
         }
+    }
+
+    private static func autoAcceptOptionID(in options: [PermissionOption]) -> String? {
+        let allowing = options.filter { option in
+            isAllowingOption(option)
+        }
+        let candidates = allowing.isEmpty ? options.filter { !isRejectingOption($0) } : allowing
+        return candidates.first { option in
+            let text = optionText(option)
+            return !text.contains("always") && !text.contains("session")
+        }?.optionId ?? candidates.first?.optionId
+    }
+
+    private static func isAllowingOption(_ option: PermissionOption) -> Bool {
+        let text = optionText(option)
+        return text.contains("allow")
+            || text.contains("approve")
+            || text.contains("accept")
+            || text.contains("permit")
+            || text.contains("continue")
+            || text.contains("proceed")
+            || text.contains("confirm")
+            || text.contains("yes")
+            || text.contains("ok")
+    }
+
+    private static func isRejectingOption(_ option: PermissionOption) -> Bool {
+        let text = optionText(option)
+        return text.contains("reject") || text.contains("deny") || text.contains("cancel") || text.contains("no")
+    }
+
+    private static func optionText(_ option: PermissionOption) -> String {
+        "\(option.kind) \(option.name)".lowercased()
     }
 }
 

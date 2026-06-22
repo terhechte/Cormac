@@ -14,6 +14,7 @@ public final class ACPAgentContent: NSObject, WorkspaceEntryContent {
     public var onBecomeActive: (() -> Void)?
     public var onSessionIDChange: ((String) -> Void)?
     public var onPermissionRequest: ((ACPAgentPermissionRequest) -> Void)?
+    public var onPermissionResolved: ((String) -> Void)?
     public var onAgentResponse: ((ACPAgentResponseAlert) -> Void)?
 
     private let configuration: ACPAgentEntryConfiguration
@@ -28,6 +29,7 @@ public final class ACPAgentContent: NSObject, WorkspaceEntryContent {
     private var toolPresentations: [String: ACPToolPresentation] = [:]
     private var actionIDsByToolID: [String: UUID] = [:]
     private var pendingPermissions: [String: ACPAgentPermissionRequest] = [:]
+    private var silentlyResolvedPermissionIDs: Set<String> = []
     private var availableModes: [ModeInfo] = []
     private var currentModeID: String?
     private var availableModels: [ModelInfo] = []
@@ -144,7 +146,13 @@ public final class ACPAgentContent: NSObject, WorkspaceEntryContent {
             self?.onBecomeActive?()
         }
 
-        let view = ACPAgentConversationContainer(store: store, actions: makeActions())
+        let view = ACPAgentConversationContainer(
+            store: store,
+            actions: makeActions(),
+            setAutoAcceptPermissions: { [weak self] enabled in
+                self?.setAutoAcceptPermissions(enabled)
+            }
+        )
             .conversationAdaptiveDesignTokens()
         let hostingView = NSHostingView(rootView: AnyView(view))
         hostingView.translatesAutoresizingMaskIntoConstraints = false
@@ -355,6 +363,26 @@ public final class ACPAgentContent: NSObject, WorkspaceEntryContent {
         resolvePermissionRequest(id: approval.id, optionID: optionID)
     }
 
+    private func setAutoAcceptPermissions(_ enabled: Bool) {
+        guard store.autoAcceptPermissions != enabled else { return }
+        store.autoAcceptPermissions = enabled
+        Task { await session.setAutoAcceptPermissions(enabled) }
+        if enabled {
+            autoAcceptPendingPermissions()
+        }
+    }
+
+    private func autoAcceptPendingPermissions() {
+        for request in pendingPermissions.values {
+            autoAcceptPermissionRequest(request)
+        }
+    }
+
+    private func autoAcceptPermissionRequest(_ request: ACPAgentPermissionRequest) {
+        silentlyResolvedPermissionIDs.insert(request.id)
+        resolvePermissionRequest(id: request.id, optionID: allowOption(in: request, preferSession: false)?.optionID)
+    }
+
     private func toggleExtensionRail(forceVisible: Bool? = nil) {
         guard !store.state.extensionItems.isEmpty else { return }
         store.state.isExtensionRailVisible = forceVisible ?? !store.state.isExtensionRailVisible
@@ -484,6 +512,10 @@ public final class ACPAgentContent: NSObject, WorkspaceEntryContent {
             if store.state.pendingApproval?.id == id {
                 store.state.pendingApproval = nil
             }
+            onPermissionResolved?(id)
+            if silentlyResolvedPermissionIDs.remove(id) != nil {
+                return
+            }
             appendAction(
                 ConversationActionCard(
                     method: "approval/reset",
@@ -611,6 +643,10 @@ public final class ACPAgentContent: NSObject, WorkspaceEntryContent {
 
     private func presentPermissionRequest(_ request: ACPAgentPermissionRequest) {
         pendingPermissions[request.id] = request
+        if store.autoAcceptPermissions {
+            autoAcceptPermissionRequest(request)
+            return
+        }
         onPermissionRequest?(request)
         let allowOnce = allowOption(in: request, preferSession: false)
         let allowSession = allowOption(in: request, preferSession: true)
@@ -655,9 +691,21 @@ public final class ACPAgentContent: NSObject, WorkspaceEntryContent {
     private func allowOption(in request: ACPAgentPermissionRequest, preferSession: Bool) -> ACPAgentPermissionOption? {
         let allowing = request.options.filter { option in
             let text = "\(option.kind) \(option.name)".lowercased()
-            return text.contains("allow") || text.contains("approve") || text.contains("accept") || text.contains("yes")
+            return text.contains("allow")
+                || text.contains("approve")
+                || text.contains("accept")
+                || text.contains("permit")
+                || text.contains("continue")
+                || text.contains("proceed")
+                || text.contains("confirm")
+                || text.contains("yes")
+                || text.contains("ok")
         }
-        guard !allowing.isEmpty else { return request.options.first }
+        guard !allowing.isEmpty else {
+            return request.options.first { option in
+                !isRejectingOption(option)
+            }
+        }
         if preferSession {
             return allowing.first { option in
                 let text = "\(option.kind) \(option.name)".lowercased()
@@ -670,10 +718,14 @@ public final class ACPAgentContent: NSObject, WorkspaceEntryContent {
         } ?? allowing.first
     }
 
+    private func isRejectingOption(_ option: ACPAgentPermissionOption) -> Bool {
+        let text = "\(option.kind) \(option.name)".lowercased()
+        return text.contains("reject") || text.contains("deny") || text.contains("cancel") || text.contains("no")
+    }
+
     private func rejectOption(in request: ACPAgentPermissionRequest) -> ACPAgentPermissionOption? {
         request.options.first { option in
-            let text = "\(option.kind) \(option.name)".lowercased()
-            return text.contains("reject") || text.contains("deny") || text.contains("cancel") || text.contains("no")
+            isRejectingOption(option)
         }
     }
 
@@ -853,6 +905,7 @@ public final class ACPAgentRootView: NSView {
 @MainActor
 private final class ACPConversationStore: ObservableObject {
     @Published var state: ConversationViewState
+    @Published var autoAcceptPermissions = false
 
     init(state: ConversationViewState) {
         self.state = state
@@ -862,9 +915,47 @@ private final class ACPConversationStore: ObservableObject {
 private struct ACPAgentConversationContainer: View {
     @ObservedObject var store: ACPConversationStore
     let actions: ConversationViewActions
+    let setAutoAcceptPermissions: (Bool) -> Void
 
     var body: some View {
-        ConversationView(state: $store.state, actions: actions)
+        VStack(spacing: 0) {
+            ConversationView(state: $store.state, actions: actions)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+
+            autoAcceptFooter
+        }
+    }
+
+    private var autoAcceptFooter: some View {
+        HStack(spacing: 8) {
+            Toggle("Auto-accept permissions", isOn: autoAcceptBinding)
+                .toggleStyle(.checkbox)
+                .font(.caption)
+                .help("Silently approve ACP permission requests while enabled.")
+
+            Text("Silently approves ACP permission requests while enabled.")
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .truncationMode(.tail)
+
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 7)
+        .background(Color(nsColor: .windowBackgroundColor))
+        .overlay(alignment: .top) {
+            Rectangle()
+                .fill(Color.primary.opacity(0.08))
+                .frame(height: 1)
+        }
+    }
+
+    private var autoAcceptBinding: Binding<Bool> {
+        Binding(
+            get: { store.autoAcceptPermissions },
+            set: { setAutoAcceptPermissions($0) }
+        )
     }
 }
 
