@@ -7598,6 +7598,7 @@ private final class WorkspaceFileNavigatorSidebarView: NSView, NSOutlineViewData
     private var observedSessionWorkspaceURL: URL?
     private var currentWorkspace: Workspace?
     private var loadTask: Task<Void, Never>?
+    private var interactionPreviewController: WorkspaceAIInteractionPreviewWindowController?
     private var mode: Mode = .files
     private var isModifiedOnly = false
     private var isRecentOnly = false
@@ -8023,20 +8024,23 @@ private final class WorkspaceFileNavigatorSidebarView: NSView, NSOutlineViewData
     func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
         guard conversations.indices.contains(row) else { return nil }
         let identifier = NSUserInterfaceItemIdentifier("WorkspaceAIInteractionCell")
-        let cell = tableView.makeView(withIdentifier: identifier, owner: self) as? CormacSidebarTwoLineCellView
-            ?? CormacSidebarTwoLineCellView()
+        let cell = tableView.makeView(withIdentifier: identifier, owner: self) as? WorkspaceAIInteractionCellView
+            ?? WorkspaceAIInteractionCellView()
         cell.identifier = identifier
         let conversation = conversations[row]
         let title = conversation.title?.trimmingCharacters(in: .whitespacesAndNewlines)
         let displayTitle = title?.isEmpty == false
             ? title!
             : conversation.sourcePath.deletingPathExtension().lastPathComponent
-        cell.configure(.init(
+        cell.configure(
             title: String.sanitizedForAppKit(displayTitle),
             subtitle: Self.providerLabel(conversation.provider),
             trailingText: Self.shortRelativeTime(conversation.endedAt ?? conversation.startedAt),
-            toolTip: conversation.sourcePath.path
-        ))
+            toolTip: conversation.sourcePath.path,
+            onPreview: { [weak self] in
+                self?.previewInteraction(conversation)
+            }
+        )
         return cell
     }
 
@@ -8054,6 +8058,12 @@ private final class WorkspaceFileNavigatorSidebarView: NSView, NSOutlineViewData
             client: matchingACPClient(for: conversation)
         )
         let menu = NSMenu()
+
+        let previewItem = NSMenuItem(title: "Preview", action: #selector(previewInteractionFromMenu(_:)), keyEquivalent: "")
+        previewItem.target = self
+        previewItem.representedObject = payload
+        menu.addItem(previewItem)
+        menu.addItem(.separator())
 
         let cliItem = NSMenuItem(title: "Open in CLI", action: #selector(openInteractionInCLI(_:)), keyEquivalent: "")
         cliItem.target = self
@@ -8086,7 +8096,35 @@ private final class WorkspaceFileNavigatorSidebarView: NSView, NSOutlineViewData
         menu.addItem(editorItem)
 
         let point = interactionTableView.convert(event.locationInWindow, from: nil)
-        menu.popUp(positioning: cliItem, at: point, in: interactionTableView)
+        menu.popUp(positioning: previewItem, at: point, in: interactionTableView)
+    }
+
+    private func previewInteraction(_ conversation: Conversation) {
+        if let existingWindow = interactionPreviewController?.window {
+            if let parent = existingWindow.sheetParent {
+                parent.endSheet(existingWindow)
+            } else {
+                existingWindow.close()
+            }
+        }
+
+        let controller = WorkspaceAIInteractionPreviewWindowController(conversation: conversation)
+        interactionPreviewController = controller
+        guard let previewWindow = controller.window else { return }
+
+        if let hostWindow = window {
+            hostWindow.beginSheet(previewWindow) { [weak self, weak controller] _ in
+                guard let self, self.interactionPreviewController === controller else { return }
+                self.interactionPreviewController = nil
+            }
+        } else {
+            controller.showWindow(nil)
+        }
+    }
+
+    @objc private func previewInteractionFromMenu(_ sender: NSMenuItem) {
+        guard let payload = sender.representedObject as? WorkspaceAIInteractionMenuPayload else { return }
+        previewInteraction(payload.conversation)
     }
 
     @objc private func openInteractionInCLI(_ sender: NSMenuItem) {
@@ -8227,6 +8265,85 @@ private final class WorkspaceAIInteractionTableView: NSTableView {
     }
 }
 
+@MainActor
+private final class WorkspaceAIInteractionCellView: NSTableCellView {
+    private let titleField = NSTextField.cormacLabel("", style: .captionMedium)
+    private let subtitleField = NSTextField.cormacLabel("", style: .caption, color: CormacDesign.Color.sidebarSecondaryText)
+    private let trailingField = NSTextField.cormacLabel("", style: .captionMedium, color: CormacDesign.Color.sidebarSecondaryText)
+    private let previewButton = NSButton()
+    private var onPreview: (() -> Void)?
+
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        setup()
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    func configure(
+        title: String,
+        subtitle: String,
+        trailingText: String,
+        toolTip: String?,
+        onPreview: @escaping () -> Void
+    ) {
+        titleField.stringValue = title
+        subtitleField.stringValue = subtitle
+        trailingField.stringValue = trailingText
+        self.toolTip = toolTip
+        self.onPreview = onPreview
+    }
+
+    private func setup() {
+        titleField.lineBreakMode = .byTruncatingTail
+        titleField.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(titleField)
+
+        subtitleField.lineBreakMode = .byTruncatingTail
+        subtitleField.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(subtitleField)
+
+        trailingField.alignment = .right
+        trailingField.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(trailingField)
+
+        previewButton.applyCormacIconButtonStyle(
+            symbolName: "eye",
+            accessibilityLabel: "Preview Session",
+            target: self,
+            action: #selector(previewClicked(_:)),
+            style: .sidebarControl
+        )
+        previewButton.constrainToCormacIconButtonSize(.sidebarControl)
+        previewButton.setContentHuggingPriority(.required, for: .horizontal)
+        previewButton.setContentCompressionResistancePriority(.required, for: .horizontal)
+        addSubview(previewButton)
+
+        NSLayoutConstraint.activate([
+            titleField.leadingAnchor.constraint(equalTo: leadingAnchor, constant: CormacDesign.Padding.Sidebar.interactionHorizontal),
+            titleField.trailingAnchor.constraint(lessThanOrEqualTo: trailingField.leadingAnchor, constant: -CormacDesign.Padding.small),
+            titleField.topAnchor.constraint(equalTo: topAnchor, constant: CormacDesign.Padding.Sidebar.interactionTop),
+
+            subtitleField.leadingAnchor.constraint(equalTo: titleField.leadingAnchor),
+            subtitleField.trailingAnchor.constraint(lessThanOrEqualTo: previewButton.leadingAnchor, constant: -CormacDesign.Padding.small),
+            subtitleField.topAnchor.constraint(equalTo: titleField.bottomAnchor, constant: CormacDesign.Padding.Sidebar.interactionSubtitleGap),
+
+            previewButton.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -CormacDesign.Padding.Sidebar.interactionHorizontal),
+            previewButton.centerYAnchor.constraint(equalTo: centerYAnchor),
+
+            trailingField.trailingAnchor.constraint(equalTo: previewButton.leadingAnchor, constant: -CormacDesign.Padding.xsmall),
+            trailingField.firstBaselineAnchor.constraint(equalTo: titleField.firstBaselineAnchor),
+            trailingField.widthAnchor.constraint(equalToConstant: CormacDesign.Size.sidebarMetaWidth),
+        ])
+    }
+
+    @objc private func previewClicked(_ sender: Any?) {
+        onPreview?()
+    }
+}
+
 private final class WorkspaceAIInteractionMenuPayload: NSObject {
     let conversation: Conversation
     let client: ACPClientConfiguration?
@@ -8234,6 +8351,474 @@ private final class WorkspaceAIInteractionMenuPayload: NSObject {
     init(conversation: Conversation, client: ACPClientConfiguration?) {
         self.conversation = conversation
         self.client = client
+    }
+}
+
+@MainActor
+private final class WorkspaceAIInteractionPreviewWindowController: NSWindowController {
+    init(conversation: Conversation) {
+        let panel = NSPanel(
+            contentRect: NSRect(x: 0, y: 0, width: 760, height: 620),
+            styleMask: [.titled, .closable, .resizable, .fullSizeContentView],
+            backing: .buffered,
+            defer: false
+        )
+        panel.title = "AI Session Preview"
+        panel.minSize = NSSize(width: 560, height: 420)
+        panel.isReleasedWhenClosed = false
+        panel.titlebarAppearsTransparent = false
+
+        panel.contentViewController = NSHostingController(
+            rootView: WorkspaceAIInteractionPreviewView(conversation: conversation) { [weak panel] in
+                guard let panel else { return }
+                if let parent = panel.sheetParent {
+                    parent.endSheet(panel)
+                } else {
+                    panel.close()
+                }
+            }
+        )
+
+        super.init(window: panel)
+        shouldCascadeWindows = false
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+}
+
+private struct WorkspaceAIInteractionPreviewView: View {
+    let conversation: Conversation
+    let onClose: () -> Void
+
+    private var displayTitle: String {
+        let title = conversation.title?.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let title, !title.isEmpty { return title }
+        return conversation.sourcePath.deletingPathExtension().lastPathComponent
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            header
+            Divider()
+            ScrollView(.vertical, showsIndicators: true) {
+                LazyVStack(alignment: .leading, spacing: 14) {
+                    detailsSection
+                    if !conversation.metadata.isEmpty {
+                        metadataSection
+                    }
+                    if conversation.messages.isEmpty {
+                        emptyMessages
+                    } else {
+                        ForEach(Array(conversation.messages.enumerated()), id: \.offset) { _, message in
+                            WorkspaceAIInteractionMessagePreviewRow(message: message)
+                        }
+                    }
+                }
+                .padding(18)
+            }
+            .textSelection(.enabled)
+            Divider()
+            footer
+        }
+        .frame(minWidth: 560, minHeight: 420)
+        .background(Color(nsColor: .windowBackgroundColor))
+    }
+
+    private var header: some View {
+        HStack(alignment: .top, spacing: 12) {
+            VStack(alignment: .leading, spacing: 5) {
+                Text(String.sanitizedForAppKit(displayTitle))
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(Color(nsColor: .labelColor))
+                    .lineLimit(2)
+                HStack(spacing: 8) {
+                    WorkspaceAIInteractionPreviewPill(text: WorkspaceAIInteractionPreviewFormatter.providerLabel(conversation.provider))
+                    Text(WorkspaceAIInteractionPreviewFormatter.sessionRange(conversation))
+                        .font(.system(size: 11))
+                        .foregroundStyle(Color(nsColor: .secondaryLabelColor))
+                        .lineLimit(1)
+                }
+            }
+            Spacer(minLength: 12)
+            VStack(alignment: .trailing, spacing: 3) {
+                Text("\(conversation.messages.count) messages")
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(Color(nsColor: .labelColor))
+                Text(WorkspaceAIInteractionPreviewFormatter.shortRelativeTime(conversation.endedAt ?? conversation.startedAt))
+                    .font(.system(size: 11))
+                    .foregroundStyle(Color(nsColor: .secondaryLabelColor))
+            }
+        }
+        .padding(.horizontal, 18)
+        .padding(.vertical, 14)
+    }
+
+    private var detailsSection: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            WorkspaceAIInteractionPreviewSectionTitle("Session")
+            VStack(alignment: .leading, spacing: 6) {
+                WorkspaceAIInteractionDetailRow(label: "Workspace", value: conversation.workspace?.path ?? "Unknown")
+                if let externalID = conversation.externalID?.trimmingCharacters(in: .whitespacesAndNewlines), !externalID.isEmpty {
+                    WorkspaceAIInteractionDetailRow(label: "Session ID", value: externalID)
+                }
+                WorkspaceAIInteractionDetailRow(label: "Source", value: conversation.sourcePath.path)
+            }
+        }
+    }
+
+    private var metadataSection: some View {
+        DisclosureGroup {
+            VStack(alignment: .leading, spacing: 8) {
+                ForEach(conversation.metadata.keys.sorted(), id: \.self) { key in
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(String.sanitizedForAppKit(key))
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(Color(nsColor: .secondaryLabelColor))
+                        WorkspaceAIInteractionCodeBlock(
+                            text: WorkspaceAIInteractionPreviewFormatter.renderJSON(conversation.metadata[key] ?? .null),
+                            maxHeight: 180
+                        )
+                    }
+                }
+            }
+            .padding(.top, 8)
+        } label: {
+            WorkspaceAIInteractionPreviewSectionTitle("Metadata")
+        }
+        .font(.system(size: 12))
+    }
+
+    private var emptyMessages: some View {
+        Text("No messages were parsed for this session.")
+            .font(.system(size: 12))
+            .foregroundStyle(Color(nsColor: .secondaryLabelColor))
+            .frame(maxWidth: .infinity, alignment: .center)
+            .padding(.vertical, 32)
+    }
+
+    private var footer: some View {
+        HStack(spacing: 10) {
+            Text(String.sanitizedForAppKit(conversation.sourcePath.path))
+                .font(.system(size: 11, design: .monospaced))
+                .foregroundStyle(Color(nsColor: .tertiaryLabelColor))
+                .lineLimit(1)
+                .truncationMode(.middle)
+            Spacer(minLength: 16)
+            Button("Close", action: onClose)
+                .keyboardShortcut(.cancelAction)
+        }
+        .padding(.horizontal, 18)
+        .padding(.vertical, 10)
+    }
+}
+
+private struct WorkspaceAIInteractionMessagePreviewRow: View {
+    let message: Message
+
+    private var trimmedContent: String {
+        message.content.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .center, spacing: 8) {
+                WorkspaceAIInteractionPreviewPill(
+                    text: WorkspaceAIInteractionPreviewFormatter.roleLabel(message.role),
+                    color: WorkspaceAIInteractionPreviewFormatter.roleColor(message.role)
+                )
+                if let author = message.author?.trimmingCharacters(in: .whitespacesAndNewlines), !author.isEmpty {
+                    Text(String.sanitizedForAppKit(author))
+                        .font(.system(size: 11))
+                        .foregroundStyle(Color(nsColor: .secondaryLabelColor))
+                }
+                if let createdAt = message.createdAt {
+                    Text(WorkspaceAIInteractionPreviewFormatter.formatDate(createdAt))
+                        .font(.system(size: 11))
+                        .foregroundStyle(Color(nsColor: .tertiaryLabelColor))
+                }
+                Spacer(minLength: 8)
+                Text("#\(message.idx + 1)")
+                    .font(.system(size: 11, weight: .medium, design: .monospaced))
+                    .foregroundStyle(Color(nsColor: .tertiaryLabelColor))
+            }
+
+            if trimmedContent.isEmpty {
+                Text("No textual content.")
+                    .font(.system(size: 12))
+                    .foregroundStyle(Color(nsColor: .secondaryLabelColor))
+                    .italic()
+            } else {
+                Text(String.sanitizedForAppKit(trimmedContent))
+                    .font(.system(size: 12))
+                    .foregroundStyle(Color(nsColor: .labelColor))
+                    .lineSpacing(3)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            if !message.invocations.isEmpty {
+                VStack(alignment: .leading, spacing: 8) {
+                    WorkspaceAIInteractionPreviewSectionTitle("Tool Calls")
+                    ForEach(Array(message.invocations.enumerated()), id: \.offset) { _, invocation in
+                        WorkspaceAIInteractionInvocationView(invocation: invocation)
+                    }
+                }
+            }
+
+            if !message.snippets.isEmpty {
+                VStack(alignment: .leading, spacing: 8) {
+                    WorkspaceAIInteractionPreviewSectionTitle("Snippets")
+                    ForEach(Array(message.snippets.enumerated()), id: \.offset) { _, snippet in
+                        WorkspaceAIInteractionSnippetView(snippet: snippet)
+                    }
+                }
+            }
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            RoundedRectangle(cornerRadius: 8)
+                .fill(Color(nsColor: .textBackgroundColor))
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 8)
+                .stroke(Color(nsColor: .separatorColor).opacity(0.55), lineWidth: 1)
+        )
+    }
+}
+
+private struct WorkspaceAIInteractionInvocationView: View {
+    let invocation: Invocation
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 8) {
+                WorkspaceAIInteractionPreviewPill(text: invocation.kind)
+                Text(String.sanitizedForAppKit(invocation.name))
+                    .font(.system(size: 12, weight: .medium, design: .monospaced))
+                    .foregroundStyle(Color(nsColor: .labelColor))
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                Spacer(minLength: 8)
+                if let callID = invocation.callID?.trimmingCharacters(in: .whitespacesAndNewlines), !callID.isEmpty {
+                    Text(String.sanitizedForAppKit(callID))
+                        .font(.system(size: 10, design: .monospaced))
+                        .foregroundStyle(Color(nsColor: .tertiaryLabelColor))
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                }
+            }
+            if let rawName = invocation.rawName?.trimmingCharacters(in: .whitespacesAndNewlines),
+               !rawName.isEmpty,
+               rawName != invocation.name {
+                WorkspaceAIInteractionDetailRow(label: "Raw", value: rawName)
+            }
+            if let arguments = invocation.arguments, !arguments.isNull {
+                WorkspaceAIInteractionCodeBlock(
+                    text: WorkspaceAIInteractionPreviewFormatter.renderJSON(arguments),
+                    maxHeight: 220
+                )
+            }
+        }
+        .padding(10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color(nsColor: .controlBackgroundColor).opacity(0.55))
+        .clipShape(RoundedRectangle(cornerRadius: 6))
+    }
+}
+
+private struct WorkspaceAIInteractionSnippetView: View {
+    let snippet: Snippet
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 8) {
+                Text(String.sanitizedForAppKit(title))
+                    .font(.system(size: 11, weight: .medium, design: .monospaced))
+                    .foregroundStyle(Color(nsColor: .labelColor))
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                Spacer(minLength: 8)
+                if let language = snippet.language?.trimmingCharacters(in: .whitespacesAndNewlines), !language.isEmpty {
+                    WorkspaceAIInteractionPreviewPill(text: language)
+                }
+            }
+
+            if let snippetText = snippet.snippetText?.trimmingCharacters(in: .whitespacesAndNewlines), !snippetText.isEmpty {
+                WorkspaceAIInteractionCodeBlock(text: snippetText, maxHeight: 240)
+            } else {
+                Text("No snippet text.")
+                    .font(.system(size: 12))
+                    .foregroundStyle(Color(nsColor: .secondaryLabelColor))
+                    .italic()
+            }
+        }
+        .padding(10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color(nsColor: .controlBackgroundColor).opacity(0.55))
+        .clipShape(RoundedRectangle(cornerRadius: 6))
+    }
+
+    private var title: String {
+        let path = snippet.filePath?.path ?? "Unknown file"
+        guard let startLine = snippet.startLine else { return path }
+        if let endLine = snippet.endLine, endLine != startLine {
+            return "\(path):\(startLine)-\(endLine)"
+        }
+        return "\(path):\(startLine)"
+    }
+}
+
+private struct WorkspaceAIInteractionDetailRow: View {
+    let label: String
+    let value: String
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 10) {
+            Text(label)
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(Color(nsColor: .secondaryLabelColor))
+                .frame(width: 76, alignment: .leading)
+            Text(String.sanitizedForAppKit(value))
+                .font(.system(size: 11, design: .monospaced))
+                .foregroundStyle(Color(nsColor: .labelColor))
+                .lineLimit(2)
+                .truncationMode(.middle)
+        }
+    }
+}
+
+private struct WorkspaceAIInteractionCodeBlock: View {
+    let text: String
+    let maxHeight: CGFloat
+
+    var body: some View {
+        ScrollView([.vertical, .horizontal], showsIndicators: true) {
+            Text(String.sanitizedForAppKit(text))
+                .font(.system(size: 11, design: .monospaced))
+                .foregroundStyle(Color(nsColor: .labelColor))
+                .padding(9)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .frame(maxHeight: maxHeight)
+        .background(Color(nsColor: .windowBackgroundColor))
+        .clipShape(RoundedRectangle(cornerRadius: 6))
+        .overlay(
+            RoundedRectangle(cornerRadius: 6)
+                .stroke(Color(nsColor: .separatorColor).opacity(0.55), lineWidth: 1)
+        )
+    }
+}
+
+private struct WorkspaceAIInteractionPreviewPill: View {
+    var text: String
+    var color: Color = Color(nsColor: .controlAccentColor)
+
+    var body: some View {
+        Text(String.sanitizedForAppKit(text))
+            .font(.system(size: 10, weight: .semibold))
+            .foregroundStyle(color)
+            .lineLimit(1)
+            .padding(.horizontal, 7)
+            .padding(.vertical, 3)
+            .background(color.opacity(0.14))
+            .clipShape(Capsule())
+    }
+}
+
+private struct WorkspaceAIInteractionPreviewSectionTitle: View {
+    let text: String
+
+    init(_ text: String) {
+        self.text = text
+    }
+
+    var body: some View {
+        Text(text)
+            .font(.system(size: 11, weight: .semibold))
+            .foregroundStyle(Color(nsColor: .secondaryLabelColor))
+            .textCase(.uppercase)
+    }
+}
+
+private enum WorkspaceAIInteractionPreviewFormatter {
+    static func providerLabel(_ provider: Provider) -> String {
+        switch provider {
+        case .claudeCode: return "Claude Code"
+        case .codex: return "Codex"
+        case .piAgent: return "Pi"
+        case .openCode: return "OpenCode"
+        }
+    }
+
+    static func roleLabel(_ role: String) -> String {
+        let trimmed = role.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return "Message" }
+        return trimmed
+            .split(separator: "_")
+            .map { $0.prefix(1).uppercased() + $0.dropFirst().lowercased() }
+            .joined(separator: " ")
+    }
+
+    static func roleColor(_ role: String) -> Color {
+        switch role.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
+        case "assistant", "agent":
+            return Color(nsColor: .systemBlue)
+        case "user", "human":
+            return Color(nsColor: .systemGreen)
+        case "tool", "function":
+            return Color(nsColor: .systemPurple)
+        case "system":
+            return Color(nsColor: .systemOrange)
+        default:
+            return Color(nsColor: .secondaryLabelColor)
+        }
+    }
+
+    static func sessionRange(_ conversation: Conversation) -> String {
+        switch (conversation.startedAt, conversation.endedAt) {
+        case (.some(let start), .some(let end)):
+            if Calendar.current.isDate(start, inSameDayAs: end) {
+                return "\(formatDate(start)) - \(formatTime(end))"
+            }
+            return "\(formatDate(start)) - \(formatDate(end))"
+        case (.some(let start), .none):
+            return "Started \(formatDate(start))"
+        case (.none, .some(let end)):
+            return "Ended \(formatDate(end))"
+        case (.none, .none):
+            return "No timestamp"
+        }
+    }
+
+    static func shortRelativeTime(_ date: Date?) -> String {
+        guard let date else { return "" }
+        let elapsed = max(0, Date().timeIntervalSince(date))
+        if elapsed < 60 { return "now" }
+        if elapsed < 60 * 60 { return "\(Int(elapsed / 60))m ago" }
+        if elapsed < 24 * 60 * 60 { return "\(Int(elapsed / 3600))h ago" }
+        if elapsed < 7 * 24 * 60 * 60 { return "\(Int(elapsed / 86_400))d ago" }
+        if elapsed < 30 * 24 * 60 * 60 { return "\(Int(elapsed / 604_800))w ago" }
+        return formatDate(date)
+    }
+
+    static func formatDate(_ date: Date) -> String {
+        DateFormatter.localizedString(from: date, dateStyle: .medium, timeStyle: .short)
+    }
+
+    private static func formatTime(_ date: Date) -> String {
+        DateFormatter.localizedString(from: date, dateStyle: .none, timeStyle: .short)
+    }
+
+    static func renderJSON(_ value: JSONValue) -> String {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        guard let data = try? encoder.encode(value),
+              let text = String(data: data, encoding: .utf8) else {
+            return "\(value)"
+        }
+        return text
     }
 }
 
