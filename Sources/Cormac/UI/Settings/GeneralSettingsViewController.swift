@@ -3,6 +3,7 @@ import CormacDesignSystem
 
 @MainActor
 final class GeneralSettingsViewController: NSViewController {
+    private let onboardingWizard = OnboardingWizardController()
     private let widthField = NSTextField()
     private let widthStepper = NSStepper()
     private let heightField = NSTextField()
@@ -103,6 +104,16 @@ final class GeneralSettingsViewController: NSViewController {
         grid.addRow(with: [
             makeLabel("Workspace tabs:"),
             workspaceTabBranchCheckbox
+        ])
+
+        let setupButton = CormacSettingsControls.resetButton(
+            title: "Run Setup Again",
+            target: self,
+            action: #selector(runSetupAgain(_:))
+        )
+        grid.addRow(with: [
+            makeLabel("Setup:"),
+            setupButton
         ])
 
         let note = NSTextField(labelWithString: "Width applies to newly created entries. Height applies the next time the quick terminal is opened in a workspace. Folder workspaces use the selected first card when created from a folder. Vim bindings use ⌃; to switch between Insert and Normal mode, and never apply to terminal cards.")
@@ -239,5 +250,9 @@ final class GeneralSettingsViewController: NSViewController {
 
     @objc private func workspaceTabBranchChanged(_ sender: NSButton) {
         AppPreferences.shared.showGitBranchInWorkspaceTabs = sender.state == .on
+    }
+
+    @objc private func runSetupAgain(_ sender: Any?) {
+        onboardingWizard.present(attachedTo: view.window, allowRerun: true)
     }
 }

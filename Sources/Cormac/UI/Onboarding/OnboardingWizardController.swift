@@ -12,10 +12,10 @@ final class OnboardingWizardController: NSObject, NSWindowDelegate {
     private weak var parentWindow: NSWindow?
     private var sheetWindow: NSWindow?
 
-    func present(attachedTo parentWindow: NSWindow?) {
+    func present(attachedTo parentWindow: NSWindow?, allowRerun: Bool = false) {
         guard let parentWindow,
               sheetWindow == nil,
-              !AppPreferences.shared.onboardingCompleted else {
+              allowRerun || !AppPreferences.shared.onboardingCompleted else {
             return
         }
 
