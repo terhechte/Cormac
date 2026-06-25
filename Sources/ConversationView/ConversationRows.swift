@@ -51,6 +51,7 @@ struct MessageRow: View {
     let projectPath: String?
 
     @Environment(\.conversationDesignTokens) private var tokens
+    @State private var isHovered = false
 
     var body: some View {
         let isUser = message.role == .user
@@ -73,6 +74,8 @@ struct MessageRow: View {
                     )
             }
             .frame(maxWidth: .infinity)
+            .overlay(alignment: .bottomTrailing) { copyButton }
+            .onHover { isHovered = $0 }
         } else if isProgress {
             messageText
                 .font(.system(size: max(tokens.typography.bodySize - 2, 13)))
@@ -89,6 +92,16 @@ struct MessageRow: View {
                 .multilineTextAlignment(.leading)
                 .padding(.vertical, 2)
                 .frame(maxWidth: .infinity, alignment: .leading)
+                .overlay(alignment: .bottomTrailing) { copyButton }
+                .onHover { isHovered = $0 }
+        }
+    }
+
+    @ViewBuilder
+    private var copyButton: some View {
+        if isHovered {
+            CardCopyButton(text: message.text)
+                .transition(.opacity)
         }
     }
 

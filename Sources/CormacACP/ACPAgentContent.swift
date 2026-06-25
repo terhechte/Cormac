@@ -550,6 +550,12 @@ public final class ACPAgentContent: NSObject, WorkspaceEntryContent {
         case .sessionID(let id):
             currentSessionID = id
             onSessionIDChange?(id)
+            // The session is now established. Leave the loading spinner even if
+            // the transcript is still empty so a ready conversation shows its
+            // empty state instead of "Preparing conversation…" forever.
+            if case .loading = store.state.surface {
+                store.state.surface = .loaded(rows)
+            }
         }
     }
 
