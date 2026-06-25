@@ -12,6 +12,8 @@ public struct ConversationView: View {
     @State private var isComposerExpanded = false
     @State private var isDropTargeted = false
     @State private var guardrailDetails: ConversationGuardrailNotice?
+    @State private var isScrolledToBottom = true
+    @State private var transcriptViewportHeight: CGFloat = 0
 
     public init(state: Binding<ConversationViewState>, actions: ConversationViewActions = ConversationViewActions()) {
         _state = state
@@ -103,32 +105,87 @@ public struct ConversationView: View {
             }
         case let .loaded(rows):
             conversationWithExtensionRail {
-                ScrollViewReader { proxy in
-                    List(rows, id: \.id) { row in
-                        transcriptRow(row)
-                            .padding(.vertical, tokens.spacing.small)
-                            .listRowSeparator(.hidden)
-                            .listRowBackground(Color.clear)
-                            .listRowInsets(
-                                EdgeInsets(
-                                    top: 0,
-                                    leading: tokens.spacing.medium,
-                                    bottom: 0,
-                                    trailing: tokens.spacing.medium
-                                )
-                            )
-                    }
-                    .listStyle(.plain)
-                    .scrollContentBackground(.hidden)
-                    .onAppear {
-                        scrollToBottom(rows: rows, proxy: proxy, animated: false)
-                    }
-                    .onChange(of: rows) { _, newRows in
-                        scrollToBottom(rows: newRows, proxy: proxy, animated: true)
-                    }
-                }
+                transcriptScrollView(rows: rows)
             }
         }
+    }
+
+    @ViewBuilder
+    private func transcriptScrollView(rows: [ConversationTranscriptRow]) -> some View {
+        ScrollViewReader { proxy in
+            ScrollView {
+                LazyVStack(spacing: 0) {
+                    ForEach(rows, id: \.id) { row in
+                        transcriptRow(row)
+                            .id(row.id)
+                            .padding(.vertical, tokens.spacing.small)
+                            .padding(.horizontal, tokens.spacing.medium)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                }
+                .background(
+                    GeometryReader { contentProxy in
+                        Color.clear.preference(
+                            key: TranscriptBottomOffsetKey.self,
+                            value: contentProxy.frame(in: .named(transcriptScrollSpace)).maxY
+                        )
+                    }
+                )
+            }
+            .coordinateSpace(name: transcriptScrollSpace)
+            .scrollContentBackground(.hidden)
+            .background(
+                GeometryReader { viewportProxy in
+                    Color.clear
+                        .onAppear { transcriptViewportHeight = viewportProxy.size.height }
+                        .onChange(of: viewportProxy.size.height) { _, newValue in
+                            transcriptViewportHeight = newValue
+                        }
+                }
+            )
+            .onPreferenceChange(TranscriptBottomOffsetKey.self) { contentMaxY in
+                // contentMaxY is the bottom edge of the content within the viewport's
+                // coordinate space. At the very bottom it equals the viewport height.
+                isScrolledToBottom = contentMaxY <= transcriptViewportHeight + 40
+            }
+            .overlay(alignment: .bottomTrailing) {
+                if !isScrolledToBottom {
+                    scrollToBottomButton {
+                        scrollToBottom(rows: rows, proxy: proxy, animated: true)
+                    }
+                    .padding(.trailing, tokens.spacing.medium)
+                    .padding(.bottom, tokens.spacing.small)
+                    .transition(.opacity.combined(with: .scale(scale: 0.85)))
+                }
+            }
+            .animation(.easeOut(duration: tokens.transitionDuration), value: isScrolledToBottom)
+            .onAppear {
+                scrollToBottom(rows: rows, proxy: proxy, animated: false)
+            }
+            .onChange(of: rows) { _, newRows in
+                guard isScrolledToBottom else { return }
+                scrollToBottom(rows: newRows, proxy: proxy, animated: true)
+            }
+        }
+    }
+
+    private func scrollToBottomButton(action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: "arrow.down")
+                .font(.system(size: 14, weight: .bold))
+                .foregroundStyle(.primary.opacity(0.85))
+                .frame(width: 34, height: 34)
+                .background(
+                    Circle().fill(Color(conversationHex: tokens.palette.panelHex).opacity(0.98))
+                )
+                .overlay(
+                    Circle().strokeBorder(Color.primary.opacity(tokens.hairlineOpacity))
+                )
+                .shadow(color: Color.black.opacity(0.18), radius: 6, x: 0, y: 2)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Scroll to bottom")
+        .help("Scroll to latest")
     }
 
     @ViewBuilder
@@ -505,6 +562,15 @@ public struct ConversationView: View {
                 proxy.scrollTo(lastID, anchor: .bottom)
             }
         }
+    }
+}
+
+private let transcriptScrollSpace = "conversation.transcript.scroll"
+
+private struct TranscriptBottomOffsetKey: PreferenceKey {
+    static let defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
+        value = nextValue()
     }
 }
 

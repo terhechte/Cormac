@@ -1,5 +1,49 @@
+import AppKit
 import CormacDesignSystem
 import SwiftUI
+
+/// Builds the full, copyable text representation of an action card.
+func cardCopyText(for card: ConversationActionCard) -> String {
+    var lines: [String] = []
+    let title = card.title.trimmingCharacters(in: .whitespacesAndNewlines)
+    if !title.isEmpty { lines.append(title) }
+    let method = card.method.trimmingCharacters(in: .whitespacesAndNewlines)
+    if !method.isEmpty { lines.append(method) }
+    let detail = card.detail.trimmingCharacters(in: .whitespacesAndNewlines)
+    if !detail.isEmpty {
+        if !lines.isEmpty { lines.append("") }
+        lines.append(detail)
+    }
+    return lines.joined(separator: "\n")
+}
+
+/// Small "Copy" affordance shown in the bottom-right corner of cards.
+struct CardCopyButton: View {
+    let text: String
+    var size: CGFloat = 11
+
+    @State private var didCopy = false
+
+    var body: some View {
+        Button {
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(text, forType: .string)
+            withAnimation(.easeOut(duration: 0.12)) { didCopy = true }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) {
+                withAnimation(.easeOut(duration: 0.2)) { didCopy = false }
+            }
+        } label: {
+            Image(systemName: didCopy ? "checkmark" : "doc.on.doc")
+                .font(.system(size: size, weight: .semibold))
+                .foregroundStyle(didCopy ? Color.green : Color.secondary)
+                .frame(width: 22, height: 22)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(didCopy ? "Copied" : "Copy card contents")
+        .help("Copy card contents")
+    }
+}
 
 struct MessageRow: View {
     let message: ConversationMessage
@@ -116,6 +160,11 @@ struct ActionCardRow: View {
             in: shape
         )
         .overlay(shape.strokeBorder(tint.opacity(state.tone == .error ? 0.18 : 0.1)))
+        .overlay(alignment: .bottomTrailing) {
+            CardCopyButton(text: cardCopyText(for: card))
+                .padding(.trailing, 6)
+                .padding(.bottom, 4)
+        }
     }
 }
 
@@ -165,6 +214,11 @@ struct InlineActionNoticeRow: View {
             RoundedRectangle(cornerRadius: 12, style: .continuous)
                 .strokeBorder(tint.opacity(state.tone == .error ? 0.16 : 0.08))
         )
+        .overlay(alignment: .bottomTrailing) {
+            CardCopyButton(text: cardCopyText(for: card), size: 10)
+                .padding(.trailing, 6)
+                .padding(.bottom, 2)
+        }
     }
 }
 
