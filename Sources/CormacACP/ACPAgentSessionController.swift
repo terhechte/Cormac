@@ -146,6 +146,30 @@ public actor ACPAgentSessionController {
         )
     }
 
+    /// Upper bound on how long the ACP initialize/session handshake may take
+    /// before the card gives up and reports a failure.
+    private static let handshakeTimeout: TimeInterval = 90
+
+    /// Runs `operation`, throwing `ACPHandshakeTimeoutError` if it doesn't
+    /// finish within `seconds`.
+    private static func withTimeout<T: Sendable>(
+        seconds: TimeInterval,
+        _ operation: @escaping @Sendable () async throws -> T
+    ) async throws -> T {
+        try await withThrowingTaskGroup(of: T.self) { group in
+            group.addTask { try await operation() }
+            group.addTask {
+                try await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
+                throw ACPHandshakeTimeoutError()
+            }
+            guard let result = try await group.next() else {
+                throw ACPHandshakeTimeoutError()
+            }
+            group.cancelAll()
+            return result
+        }
+    }
+
     public func start() async {
         guard !started else { return }
         started = true
@@ -178,32 +202,56 @@ public actor ACPAgentSessionController {
                 }
             }
 
+            // Bound the handshake so a wedged agent (e.g. one whose startup is
+            // stalled by a misbehaving plugin hook) surfaces a clear failure
+            // instead of leaving the card stuck on "Preparing conversation…"
+            // forever.
             let capabilities = ClientCapabilities(
                 fs: FileSystemCapabilities(readTextFile: true, writeTextFile: true),
                 terminal: true
             )
             let initialization = try await client.initialize(
                 capabilities: capabilities,
-                clientInfo: ClientInfo(name: "cormac", title: "Cormac", version: "1.0")
+                clientInfo: ClientInfo(name: "cormac", title: "Cormac", version: "1.0"),
+                timeout: Self.handshakeTimeout
             )
             if let agentInfo = initialization.agentInfo {
                 let title = agentInfo.title ?? agentInfo.name
                 eventSink(.agentInfo("\(title) \(agentInfo.version)"))
             }
 
+            var resumed = false
             if let existing = configuration.sessionID, !existing.isEmpty {
-                let loaded = try await client.loadSession(sessionId: SessionId(existing), cwd: workingDirectory)
-                sessionId = loaded.sessionId ?? SessionId(existing)
-                eventSink(.sessionID((loaded.sessionId ?? SessionId(existing)).value))
-                emitSessionOptions(modes: loaded.modes, models: loaded.models, configOptions: loaded.configOptions)
-            } else {
-                let created = try await client.newSession(workingDirectory: workingDirectory)
+                do {
+                    let cwd = workingDirectory
+                    let loaded = try await Self.withTimeout(seconds: Self.handshakeTimeout) { [client] in
+                        try await client.loadSession(sessionId: SessionId(existing), cwd: cwd)
+                    }
+                    sessionId = loaded.sessionId ?? SessionId(existing)
+                    eventSink(.sessionID((loaded.sessionId ?? SessionId(existing)).value))
+                    emitSessionOptions(modes: loaded.modes, models: loaded.models, configOptions: loaded.configOptions)
+                    resumed = true
+                } catch is ACPHandshakeTimeoutError {
+                    throw ACPHandshakeTimeoutError()
+                } catch {
+                    // The saved session no longer exists on the agent (e.g.
+                    // "Resource not found"). Don't fail startup — fall back to a
+                    // fresh session so the card stays usable.
+                    eventSink(.status("Previous conversation could not be resumed; starting a new session."))
+                }
+            }
+
+            if !resumed {
+                let created = try await client.newSession(workingDirectory: workingDirectory, timeout: Self.handshakeTimeout)
                 sessionId = created.sessionId
                 eventSink(.sessionID(created.sessionId.value))
                 emitSessionOptions(modes: created.modes, models: created.models, configOptions: created.configOptions)
             }
             eventSink(.status("Ready"))
         } catch {
+            // Kill the (possibly hung) agent process so it can't linger after a
+            // failed handshake.
+            await client.terminate()
             // The agent process exits before/around `initialize` when something
             // is wrong with the command itself (bad path, corrupted npx cache,
             // missing dependency). The swift-acp Client discards the agent's
@@ -710,6 +758,12 @@ private extension ACPAgentPermissionRequest {
     }
 }
 
+struct ACPHandshakeTimeoutError: LocalizedError {
+    var errorDescription: String? {
+        "The agent did not respond while starting up. It may be stuck during initialization (for example, a slow or misbehaving startup hook)."
+    }
+}
+
 private actor ACPHostDelegate: ClientDelegate {
     private let pathGuard: ACPWorkspacePathGuard
     private var rootPath: String { pathGuard.rootPath }
@@ -819,6 +873,9 @@ enum ACPAgentEnvironment {
         #endif
 
         merge(customEnvironment: customEnvironment, into: &environment)
+        #if os(macOS)
+        ACPHookSuppression.apply(to: &environment)
+        #endif
         return environment
     }
 
