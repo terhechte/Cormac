@@ -458,14 +458,7 @@ public final class ACPAgentContent: NSObject, WorkspaceEntryContent {
             appendMessage(.assistant, text, coalesces: true)
             recordAgentResponseChunk(text)
         case .thoughtText(let text):
-            appendAction(
-                ConversationActionCard(
-                    method: "agent/thought",
-                    title: "Thinking",
-                    detail: text,
-                    itemType: "reasoning"
-                )
-            )
+            appendThought(text)
         case .toolCall(let call):
             upsertToolPresentation(ACPToolPresentation(call: call))
         case .toolUpdate(let details):
@@ -597,6 +590,29 @@ public final class ACPAgentContent: NSObject, WorkspaceEntryContent {
             lastCoalescedMessage = coalesces ? (role, message.id) : nil
         }
         syncRows()
+    }
+
+    private func appendThought(_ text: String) {
+        guard !text.isEmpty else { return }
+        // Coalesce consecutive thought chunks into a single "Thinking" card
+        // so the reasoning trace renders as one bubble instead of one per token.
+        if case var .action(card) = rows.last,
+           card.itemType == "reasoning",
+           card.method == "agent/thought" {
+            card.detail += text
+            rows[rows.count - 1] = .action(card)
+            lastCoalescedMessage = nil
+            syncRows()
+            return
+        }
+        appendAction(
+            ConversationActionCard(
+                method: "agent/thought",
+                title: "Thinking",
+                detail: text,
+                itemType: "reasoning"
+            )
+        )
     }
 
     private func appendAction(_ action: ConversationActionCard) {

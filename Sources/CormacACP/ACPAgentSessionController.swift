@@ -150,11 +150,11 @@ public actor ACPAgentSessionController {
         guard !started else { return }
         started = true
         eventSink(.status("Starting \(configuration.client.name)…"))
+        let launchEnvironment = await ACPAgentEnvironment.mergedEnvironment(
+            customEnvironment: configuration.client.environment
+        )
         do {
             await client.setDelegate(delegate)
-            let launchEnvironment = await ACPAgentEnvironment.mergedEnvironment(
-                customEnvironment: configuration.client.environment
-            )
             try await client.launch(
                 agentPath: ACPAgentEnvironment.resolvedExecutablePath(
                     configuration.client.executablePath,
@@ -204,7 +204,21 @@ public actor ACPAgentSessionController {
             }
             eventSink(.status("Ready"))
         } catch {
-            eventSink(.error(error.localizedDescription))
+            // The agent process exits before/around `initialize` when something
+            // is wrong with the command itself (bad path, corrupted npx cache,
+            // missing dependency). The swift-acp Client discards the agent's
+            // stderr, so the raw error here is opaque ("exit code 254"). Probe
+            // the same command to recover its stderr and surface it.
+            let diagnostics = await Self.captureStartupStderr(
+                configuration: configuration,
+                workingDirectory: workingDirectory,
+                environment: launchEnvironment
+            )
+            if diagnostics.isEmpty {
+                eventSink(.error(error.localizedDescription))
+            } else {
+                eventSink(.error("\(error.localizedDescription)\n\n\(configuration.client.name) output:\n\(diagnostics)"))
+            }
             eventSink(.status("Failed"))
         }
     }
@@ -369,6 +383,73 @@ public actor ACPAgentSessionController {
 
     public func resolvePermission(id: String, optionID: String?) async {
         await permissionBroker.resolvePermission(id: id, optionID: optionID)
+    }
+
+    /// Re-runs the configured agent command to recover the stderr it printed
+    /// before exiting. Only invoked after `start()` has already failed, so the
+    /// process under inspection is a fresh, short-lived launch that we feed an
+    /// immediate EOF on stdin and bound with a timeout. Returns the trailing
+    /// `maxBytes` of combined stderr/stdout, or an empty string if nothing
+    /// useful was captured.
+    private static func captureStartupStderr(
+        configuration: ACPAgentEntryConfiguration,
+        workingDirectory: String,
+        environment: [String: String],
+        maxBytes: Int = 8192,
+        timeout: TimeInterval = 5
+    ) async -> String {
+        #if os(macOS)
+        let executablePath = ACPAgentEnvironment.resolvedExecutablePath(
+            configuration.client.executablePath,
+            environment: environment
+        )
+
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: executablePath)
+        process.arguments = configuration.client.arguments
+        process.environment = environment
+        process.currentDirectoryURL = URL(fileURLWithPath: workingDirectory)
+
+        let stderrPipe = Pipe()
+        let stdoutPipe = Pipe()
+        let stdinPipe = Pipe()
+        process.standardError = stderrPipe
+        process.standardOutput = stdoutPipe
+        process.standardInput = stdinPipe
+
+        do {
+            try process.run()
+        } catch {
+            return "Could not launch \(executablePath): \(error.localizedDescription)"
+        }
+
+        // Signal EOF so a well-behaved agent shuts down promptly; misbehaving
+        // ones are bounded by the timeout below.
+        try? stdinPipe.fileHandleForWriting.close()
+
+        let deadline = Date().addingTimeInterval(timeout)
+        while process.isRunning && Date() < deadline {
+            try? await Task.sleep(nanoseconds: 100_000_000)
+        }
+        if process.isRunning {
+            process.terminate()
+            try? await Task.sleep(nanoseconds: 200_000_000)
+        }
+
+        let stderrData = (try? stderrPipe.fileHandleForReading.readToEnd()) ?? Data()
+        let stdoutData = (try? stdoutPipe.fileHandleForReading.readToEnd()) ?? Data()
+        try? stdinPipe.fileHandleForReading.close()
+
+        let combined = !stderrData.isEmpty ? stderrData : stdoutData
+        guard !combined.isEmpty else { return "" }
+
+        let tail = combined.count > maxBytes ? combined.suffix(maxBytes) : combined
+        let text = String(decoding: tail, as: UTF8.self)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        return text
+        #else
+        return ""
+        #endif
     }
 
     public func setAutoAcceptPermissions(_ enabled: Bool) async {

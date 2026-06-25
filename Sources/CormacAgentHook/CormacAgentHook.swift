@@ -1226,26 +1226,26 @@ struct CormacAgentHook {
     }
 
     private static func enableCodexHooksFeature(configURL: URL) {
-        var text = (try? String(contentsOf: configURL, encoding: .utf8)) ?? ""
-        if text.range(of: #"(?m)^\s*codex_hooks\s*=\s*true\s*$"#, options: .regularExpression) != nil {
-            return
-        }
-        if text.range(of: #"(?m)^\s*codex_hooks\s*=\s*false\s*$"#, options: .regularExpression) != nil {
-            text = text.replacingOccurrences(
-                of: #"(?m)^\s*codex_hooks\s*=\s*false\s*$"#,
-                with: "codex_hooks = true",
-                options: .regularExpression
-            )
+        let originalText = (try? String(contentsOf: configURL, encoding: .utf8)) ?? ""
+        var lines = originalText.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
+
+        // Strip every existing hooks/codex_hooks assignment so we never leave
+        // duplicate keys behind (legacy `codex_hooks`, or repeated `hooks`
+        // lines from earlier runs). We re-add a single canonical line below.
+        let featureKeyPattern = #"^\s*(codex_)?hooks\s*=.*$"#
+        lines.removeAll { $0.range(of: featureKeyPattern, options: .regularExpression) != nil }
+
+        // Ensure a single `hooks = true` under the `[features]` table.
+        if let featuresIndex = lines.firstIndex(where: { $0.trimmingCharacters(in: .whitespaces) == "[features]" }) {
+            lines.insert("hooks = true", at: featuresIndex + 1)
         } else {
-            var lines = text.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
-            if let featuresIndex = lines.firstIndex(where: { $0.trimmingCharacters(in: .whitespaces) == "[features]" }) {
-                lines.insert("codex_hooks = true", at: featuresIndex + 1)
-                text = lines.joined(separator: "\n")
-            } else {
-                if !text.isEmpty, !text.hasSuffix("\n") { text += "\n" }
-                text += "\n[features]\ncodex_hooks = true\n"
-            }
+            if !lines.isEmpty, !(lines.last?.isEmpty ?? true) { lines.append("") }
+            lines.append("[features]")
+            lines.append("hooks = true")
         }
+
+        let text = lines.joined(separator: "\n")
+        guard text != originalText else { return }
 
         do {
             try FileManager.default.createDirectory(at: configURL.deletingLastPathComponent(), withIntermediateDirectories: true)

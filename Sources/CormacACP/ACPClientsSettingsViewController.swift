@@ -9,6 +9,7 @@ public final class ACPClientsSettingsViewController: NSViewController, NSTableVi
 
     private let tableView = NSTableView()
     private let registryPopup = NSPopUpButton()
+    private let defaultClientPopup = NSPopUpButton()
     private let statusLabel = NSTextField(labelWithString: "")
     private var registryAgents: [RegistryAgent] = []
 
@@ -68,12 +69,22 @@ public final class ACPClientsSettingsViewController: NSViewController, NSTableVi
         installedButtons.orientation = .horizontal
         installedButtons.spacing = 8
 
+        let defaultClientLabel = NSTextField(labelWithString: "Default for new cards:")
+        defaultClientLabel.font = .systemFont(ofSize: 12)
+        defaultClientPopup.target = self
+        defaultClientPopup.action = #selector(defaultClientChanged(_:))
+        defaultClientPopup.translatesAutoresizingMaskIntoConstraints = false
+        let defaultClientRow = NSStackView(views: [defaultClientLabel, defaultClientPopup])
+        defaultClientRow.orientation = .horizontal
+        defaultClientRow.alignment = .centerY
+        defaultClientRow.spacing = 8
+
         let registryButtons = NSStackView(views: [registryPopup, refreshButton, installButton])
         registryButtons.orientation = .horizontal
         registryButtons.alignment = .centerY
         registryButtons.spacing = 8
 
-        let stack = NSStackView(views: [topStack, scrollView, installedButtons, makeDivider(), registryButtons, statusLabel])
+        let stack = NSStackView(views: [topStack, scrollView, installedButtons, defaultClientRow, makeDivider(), registryButtons, statusLabel])
         stack.orientation = .vertical
         stack.alignment = .leading
         stack.spacing = 12
@@ -88,6 +99,7 @@ public final class ACPClientsSettingsViewController: NSViewController, NSTableVi
             scrollView.widthAnchor.constraint(equalTo: stack.widthAnchor),
             scrollView.heightAnchor.constraint(equalToConstant: 250),
             registryPopup.widthAnchor.constraint(equalToConstant: 280),
+            defaultClientPopup.widthAnchor.constraint(equalToConstant: 240),
         ])
 
         refresh()
@@ -118,7 +130,39 @@ public final class ACPClientsSettingsViewController: NSViewController, NSTableVi
 
     private func refresh() {
         tableView.reloadData()
+        refreshDefaultClientPopup()
         statusLabel.stringValue = store.clients.isEmpty ? "No ACP clients configured." : "\(store.clients.count) client(s) configured."
+    }
+
+    private func refreshDefaultClientPopup() {
+        defaultClientPopup.removeAllItems()
+        defaultClientPopup.isEnabled = !store.clients.isEmpty
+
+        let mostRecentItem = NSMenuItem(title: "Most recently used", action: nil, keyEquivalent: "")
+        mostRecentItem.representedObject = nil
+        defaultClientPopup.menu?.addItem(mostRecentItem)
+        defaultClientPopup.menu?.addItem(.separator())
+
+        for client in store.clients {
+            let item = NSMenuItem(title: client.name, action: nil, keyEquivalent: "")
+            item.representedObject = client.id.uuidString
+            defaultClientPopup.menu?.addItem(item)
+        }
+
+        if let defaultID = store.defaultClientID,
+           let item = defaultClientPopup.menu?.items.first(where: { ($0.representedObject as? String) == defaultID.uuidString }) {
+            defaultClientPopup.select(item)
+        } else {
+            defaultClientPopup.select(mostRecentItem)
+        }
+    }
+
+    @objc private func defaultClientChanged(_ sender: NSPopUpButton) {
+        if let raw = sender.selectedItem?.representedObject as? String, let id = UUID(uuidString: raw) {
+            store.setDefaultClient(id: id)
+        } else {
+            store.setDefaultClient(id: nil)
+        }
     }
 
     private func makeColumn(identifier: String, title: String, width: CGFloat) -> NSTableColumn {
