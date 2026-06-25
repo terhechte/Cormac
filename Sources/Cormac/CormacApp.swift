@@ -1,5 +1,6 @@
 import AppKit
 import CormacDesignSystem
+import CormacWorkspaceUI
 import Foundation
 import GridLinked
 
@@ -344,6 +345,39 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
         true
+    }
+
+    /// Give process-owning content (ACP agents) a chance to shut down cleanly
+    /// before we exit. `applicationWillTerminate` runs too late and can't await
+    /// async work, so we defer termination with `.terminateLater`, run the
+    /// shutdown on the main run loop (which keeps spinning), and reply once it
+    /// finishes or a short timeout elapses. An abrupt kill can interrupt an
+    /// agent mid-write to its shared credential store, logging the user out.
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        let contents = controllers.values.flatMap { $0.allPaneContents() }
+        guard !contents.isEmpty else { return .terminateNow }
+
+        Task { @MainActor in
+            var replied = false
+            func replyOnce() {
+                guard !replied else { return }
+                replied = true
+                sender.reply(toApplicationShouldTerminate: true)
+            }
+            // Watchdog: never let a stuck agent block quitting. Each
+            // gracefulShutdown() is itself bounded (SIGTERM then SIGKILL), but
+            // this is a defensive ceiling on the whole sweep.
+            let watchdog = Task { @MainActor in
+                try? await Task.sleep(nanoseconds: 3_000_000_000)
+                replyOnce()
+            }
+            for content in contents {
+                await content.gracefulShutdown()
+            }
+            watchdog.cancel()
+            replyOnce()
+        }
+        return .terminateLater
     }
 
     func applicationWillTerminate(_ notification: Notification) {

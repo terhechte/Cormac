@@ -1558,6 +1558,13 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NST
     /// `Workspace.paneHistories`. Called once from the app's terminate hook
     /// — never on every debounced save, so a freshly-restored (still-empty)
     /// session can't clobber meaningful history from the previous run.
+    /// All live pane contents across every workspace, used at app termination
+    /// to give process-owning content (ACP agents) a chance to shut down
+    /// cleanly before the process exits.
+    func allPaneContents() -> [any WorkspaceEntryContent] {
+        paneContentsByWorkspace.values.flatMap { $0.values }
+    }
+
     func captureAllPaneHistories() {
         for workspace in store.workspaces {
             guard let panes = paneContentsByWorkspace[workspace.id] else { continue }

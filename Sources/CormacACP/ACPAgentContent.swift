@@ -117,6 +117,15 @@ public final class ACPAgentContent: NSObject, WorkspaceEntryContent {
         Task { await session.close() }
     }
 
+    /// Awaitable teardown for app termination: shuts the agent subprocess down
+    /// cleanly (closing its session and terminating the process) instead of
+    /// letting it be killed abruptly when the app exits. An abrupt kill can
+    /// interrupt the agent mid-write to its shared credential store, which is
+    /// the suspected cause of being logged out of the CLI on quit.
+    public func gracefulShutdown() async {
+        await session.close()
+    }
+
     public func viewportDidChange() {}
 
     public func listPastConversations() async throws -> [ACPAgentPastConversation] {
