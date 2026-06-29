@@ -4,6 +4,8 @@
 
 Cormac runs unsandboxed (it spawns user shells, like any terminal emulator) with the Hardened Runtime enabled. See [SECURITY.md](SECURITY.md) for the full security model, including how agent file access is confined to the workspace.
 
+![Assets/cormac-workspace-browser.png](Assets/cormac-workspace-browser.png)
+
 ## Project Layout
 
 - `Vendor/ghostty`: source checkout of [ghostty-org/ghostty](https://github.com/ghostty-org/ghostty)
