@@ -1,0 +1,205 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Cormac - terminal workspaces for agents, files, and live code</title>
+    <meta
+      name="description"
+      content="Cormac is a macOS workspace app for terminal-driven engineering work, coding agents, file browsing, editors, and browser cards."
+    >
+    <link rel="icon" href="assets/cormac-icon.png">
+    <link rel="stylesheet" href="styles.css">
+  </head>
+  <body>
+    <header class="site-header" data-header>
+      <a class="brand" href="#top" aria-label="Cormac home">
+        <img src="assets/cormac-icon.png" width="32" height="32" alt="">
+        <span>Cormac</span>
+      </a>
+      <nav class="nav-links" aria-label="Primary navigation">
+        <a href="#workspace">Workspace</a>
+        <a href="#features">Features</a>
+        <a href="#workflow">Workflow</a>
+      </nav>
+      <a class="header-action" href="#workspace">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M5 12h14M13 6l6 6-6 6"></path>
+        </svg>
+        <span>See the app</span>
+      </a>
+    </header>
+
+    <main id="top">
+      <section class="hero" aria-labelledby="hero-title">
+        <div class="hero-media" aria-hidden="true">
+          <img src="assets/cormac-workspace.png" alt="">
+        </div>
+        <div class="hero-shade" aria-hidden="true"></div>
+        <div class="hero-content">
+          <p class="eyebrow">macOS workspaces for terminal-native teams</p>
+          <h1 id="hero-title">Cormac</h1>
+          <p class="hero-copy">
+            A focused command center where terminals, coding agents, file trees,
+            editors, diffs, and browser cards stay in one native workspace.
+          </p>
+          <div class="hero-actions">
+            <a class="button button-primary" href="#workspace">
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M4 5h16v14H4z"></path>
+                <path d="M8 9l3 3-3 3M13 15h3"></path>
+              </svg>
+              <span>Explore workspace</span>
+            </a>
+            <a class="button button-secondary" href="assets/cormac-workspace.png">
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M8 3h8l3 3v15H5V3z"></path>
+                <path d="M8 14l3 3 5-7"></path>
+              </svg>
+              <span>Open screenshot</span>
+            </a>
+          </div>
+        </div>
+        <a class="hero-scroll" href="#workspace" aria-label="Scroll to workspace preview">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M12 5v14M6 13l6 6 6-6"></path>
+          </svg>
+        </a>
+      </section>
+
+      <section class="section intro-band" id="workspace" aria-labelledby="workspace-title">
+        <div class="section-inner">
+          <div class="section-heading">
+            <p class="eyebrow">Live workspace capture</p>
+            <h2 id="workspace-title">Cards that stay useful while work is moving.</h2>
+            <p>
+              This site uses a real Cormac screenshot launched from a predefined
+              state: file navigator, terminal output from a harmless
+              <code>ls -la</code>, and a visible coding-agent card.
+            </p>
+          </div>
+          <figure class="product-shot">
+            <img
+              src="assets/cormac-workspace.png"
+              alt="Cormac workspace showing a file list, terminal output, and a coding agent card."
+              loading="eager"
+            >
+          </figure>
+        </div>
+      </section>
+
+      <section class="section feature-band" id="features" aria-labelledby="features-title">
+        <div class="section-inner">
+          <div class="section-heading compact">
+            <p class="eyebrow">What it brings together</p>
+            <h2 id="features-title">Native panes for the work around the command line.</h2>
+          </div>
+          <div class="feature-grid">
+            <article class="feature-card">
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M4 5h16v14H4z"></path>
+                <path d="M7 9l3 3-3 3M12 15h5"></path>
+              </svg>
+              <h3>Terminal first</h3>
+              <p>Ghostty-powered terminal surfaces run alongside the files and context they need.</p>
+            </article>
+            <article class="feature-card">
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M6 8h12v10H6z"></path>
+                <path d="M9 8V5h6v3M9 12h.01M15 12h.01M10 16h4"></path>
+              </svg>
+              <h3>Agent cards</h3>
+              <p>Coding-agent sessions sit in the same strip as terminals, diffs, editors, and docs.</p>
+            </article>
+            <article class="feature-card">
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M4 6h16M4 12h16M4 18h10"></path>
+                <path d="M8 4v16M16 4v10"></path>
+              </svg>
+              <h3>Workspace tabs</h3>
+              <p>Switch between projects, reviews, and investigations without losing the surface layout.</p>
+            </article>
+            <article class="feature-card">
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M5 4h7l2 3h5v13H5z"></path>
+                <path d="M8 12h8M8 16h5"></path>
+              </svg>
+              <h3>Files in reach</h3>
+              <p>Keep the file tree, editors, and diffs visible next to the commands that refer to them.</p>
+            </article>
+            <article class="feature-card">
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M5 5h14v14H5z"></path>
+                <path d="M8 9h8M8 13h5M8 17h7"></path>
+              </svg>
+              <h3>Readable density</h3>
+              <p>Compact chrome, stable card widths, and native controls make repeated work scannable.</p>
+            </article>
+            <article class="feature-card">
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M11 5a6 6 0 1 0 4.2 10.3L20 20"></path>
+                <path d="M8 11h6"></path>
+              </svg>
+              <h3>Search and minimap</h3>
+              <p>Find context across live terminal output, browser cards, files, and workspaces.</p>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <section class="section workflow-band" id="workflow" aria-labelledby="workflow-title">
+        <div class="section-inner workflow-layout">
+          <div class="section-heading">
+            <p class="eyebrow">How it feels</p>
+            <h2 id="workflow-title">Less window juggling. More local context.</h2>
+            <p>
+              Cormac is built for days where the useful state lives across
+              shells, agent turns, source files, and documentation.
+            </p>
+          </div>
+          <div class="workflow-list">
+            <article>
+              <span>01</span>
+              <h3>Pin the project</h3>
+              <p>Open a workspace on a folder and keep related surfaces in one horizontal strip.</p>
+            </article>
+            <article>
+              <span>02</span>
+              <h3>Run and review</h3>
+              <p>Use terminals, diffs, editors, and file cards without separating the conversation from the code.</p>
+            </article>
+            <article>
+              <span>03</span>
+              <h3>Hand off to agents</h3>
+              <p>Start coding-agent cards with the same workspace context and bring attention back when they need input.</p>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <section class="section closing-band" aria-labelledby="closing-title">
+        <div class="section-inner closing-layout">
+          <div>
+            <p class="eyebrow">Built around the real app</p>
+            <h2 id="closing-title">The screenshot is generated, not staged by hand.</h2>
+          </div>
+          <p>
+            The asset above comes from Cormac's CLI screenshot harness using
+            <code>--state</code> and <code>--output</code>, with harmless
+            terminal and agent commands visible in the captured workspace.
+          </p>
+        </div>
+      </section>
+    </main>
+
+    <footer class="site-footer">
+      <a class="brand" href="#top" aria-label="Cormac home">
+        <img src="assets/cormac-icon.png" width="28" height="28" alt="">
+        <span>Cormac</span>
+      </a>
+      <span>Native workspaces for command-line software work.</span>
+    </footer>
+
+    <script src="script.js"></script>
+  </body>
+</html>

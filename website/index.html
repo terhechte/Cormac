@@ -1,205 +1,970 @@
 <!doctype html>
-<html lang="en">
-  <head>
-    <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Cormac - terminal workspaces for agents, files, and live code</title>
-    <meta
-      name="description"
-      content="Cormac is a macOS workspace app for terminal-driven engineering work, coding agents, file browsing, editors, and browser cards."
-    >
-    <link rel="icon" href="assets/cormac-icon.png">
-    <link rel="stylesheet" href="styles.css">
-  </head>
-  <body>
-    <header class="site-header" data-header>
-      <a class="brand" href="#top" aria-label="Cormac home">
-        <img src="assets/cormac-icon.png" width="32" height="32" alt="">
-        <span>Cormac</span>
-      </a>
-      <nav class="nav-links" aria-label="Primary navigation">
-        <a href="#workspace">Workspace</a>
-        <a href="#features">Features</a>
-        <a href="#workflow">Workflow</a>
-      </nav>
-      <a class="header-action" href="#workspace">
-        <svg viewBox="0 0 24 24" aria-hidden="true">
-          <path d="M5 12h14M13 6l6 6-6 6"></path>
-        </svg>
-        <span>See the app</span>
-      </a>
-    </header>
+<html lang="en" data-density="cozy">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Cormac — the workspace for command-line software work</title>
+<meta name="description" content="Cormac is a native macOS workspace that keeps terminals, coding agents, files, diffs, and project context together — so engineers can hold more context with less effort." />
 
-    <main id="top">
-      <section class="hero" aria-labelledby="hero-title">
-        <div class="hero-media" aria-hidden="true">
-          <img src="assets/cormac-workspace.png" alt="">
-        </div>
-        <div class="hero-shade" aria-hidden="true"></div>
-        <div class="hero-content">
-          <p class="eyebrow">macOS workspaces for terminal-native teams</p>
-          <h1 id="hero-title">Cormac</h1>
-          <p class="hero-copy">
-            A focused command center where terminals, coding agents, file trees,
-            editors, diffs, and browser cards stay in one native workspace.
-          </p>
-          <div class="hero-actions">
-            <a class="button button-primary" href="#workspace">
-              <svg viewBox="0 0 24 24" aria-hidden="true">
-                <path d="M4 5h16v14H4z"></path>
-                <path d="M8 9l3 3-3 3M13 15h3"></path>
-              </svg>
-              <span>Explore workspace</span>
-            </a>
-            <a class="button button-secondary" href="assets/cormac-workspace.png">
-              <svg viewBox="0 0 24 24" aria-hidden="true">
-                <path d="M8 3h8l3 3v15H5V3z"></path>
-                <path d="M8 14l3 3 5-7"></path>
-              </svg>
-              <span>Open screenshot</span>
-            </a>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@300;400;500;600&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet" />
+<link rel="stylesheet" href="styles.css" />
+
+<template id="__bundler_thumbnail">
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+    <rect width="100" height="100" fill="#0a0b0d"/>
+    <rect x="22" y="22" width="56" height="56" rx="12" fill="none" stroke="#7cc4d6" stroke-width="3"/>
+    <rect x="36" y="36" width="28" height="28" rx="3" fill="#7cc4d6"/>
+  </svg>
+</template>
+
+<script src="https://unpkg.com/react@18.3.1/umd/react.development.js" integrity="sha384-hD6/rw4ppMLGNu3tX5cjIb+uRZ7UkRJ6BPkLpg4hAu/6onKUg4lLsHAs9EBPT82L" crossorigin="anonymous"></script>
+<script src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.development.js" integrity="sha384-u6aeetuaXnQ38mYT8rp6sbXaQe3NL9t+IBXmnYxwkUI2Hw4bsp2Wvmx4yRQF1uAm" crossorigin="anonymous"></script>
+<script src="https://unpkg.com/@babel/standalone@7.29.0/babel.min.js" integrity="sha384-m08KidiNqLdpJqLq95G/LEi8Qvjl/xUYll3QILypMoQ65QorJ9Lvtp2RXYGBFj1y" crossorigin="anonymous"></script>
+</head>
+<body>
+
+<!-- ============ NAV ============ -->
+<header class="nav">
+  <div class="container nav-inner">
+    <a class="brand" href="#top">
+      <span class="brand-mark" aria-hidden="true"></span>
+      <span>Cormac</span>
+    </a>
+    <nav class="nav-links" aria-label="Primary">
+      <a href="#concepts">Concepts</a>
+      <a href="#jump">Jump menu</a>
+      <a href="#features">Features</a>
+      <a href="#workflows">Workflows</a>
+      <a href="#different">Why Cormac</a>
+    </nav>
+    <div class="nav-right">
+      <a class="nav-icon" href="https://github.com/terhechte/cormac" aria-label="Cormac on GitHub" rel="noopener" target="_blank">
+        <svg width="18" height="18" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8a8 8 0 0 0 5.47 7.59c.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82a7.42 7.42 0 0 1 4 0c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8"/></svg>
+      </a>
+      <a class="btn btn-primary btn-sm" href="#download">Download</a>
+    </div>
+  </div>
+</header>
+
+<main id="top">
+
+<!-- ============ HERO ============ -->
+<section class="hero">
+  <div class="container">
+    <span class="eyebrow"><span class="dot" aria-hidden="true"></span><span>NATIVE FOR MACOS</span></span>
+    <h1>The workspace where <em>command-line work</em> finally has a home.</h1>
+    <p class="hero-sub">Cormac is a native macOS app that puts terminals, coding agents, files, diffs, editors, browsers, and project context into one organized workspace — so the truth of your task stops scattering across windows. A <em>scrolling window manager</em> arranges everything as <em>cards</em> grouped into workspaces; one keystroke jumps you to any of them.</p>
+
+    <div class="hero-actions">
+      <a class="btn btn-primary" href="#download">
+        <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M8 2v9m0 0 3.5-3.5M8 11 4.5 7.5M2.5 13.5h11" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        Download for macOS
+      </a>
+      <a class="btn" href="#features">See what's inside</a>
+    </div>
+
+    <div class="hero-meta">
+      <span><b>Apple silicon</b> · macOS 14+</span>
+    </div>
+
+    <div class="hero-shot">
+      <img src="assets/cormac-hero-1.jpg" alt="Cormac workspace with terminal, file editor, and a permission-request dialog" />
+    </div>
+  </div>
+</section>
+
+<!-- ============ CONCEPTS ============ -->
+<section class="section" id="concepts">
+  <div class="container">
+    <div class="section-head">
+      <div class="section-label">01 / Concepts</div>
+      <div>
+        <h2 class="section-title">Three primitives, composed however the task wants them.</h2>
+        <p class="section-lead">Cormac is opinionated about how command-line work is organized — but flexible about what goes inside. The whole app is built on three ideas that stay out of your way until you need them.</p>
+      </div>
+    </div>
+
+    <div class="concepts">
+      <div class="concept">
+        <div class="concept-num">→ workspace</div>
+        <div class="concept-icon">
+          <div class="ic-workspace">
+            <div></div><div></div><div></div>
+            <div></div><div></div><div></div>
           </div>
         </div>
-        <a class="hero-scroll" href="#workspace" aria-label="Scroll to workspace preview">
-          <svg viewBox="0 0 24 24" aria-hidden="true">
-            <path d="M12 5v14M6 13l6 6 6-6"></path>
-          </svg>
+        <h3>Workspace</h3>
+        <p>A durable container for a project, investigation, or review. Tied to a folder, named, color-coded — and preserved across sessions. Switch tasks without losing your place.</p>
+      </div>
+      <div class="concept">
+        <div class="concept-num">→ card</div>
+        <div class="concept-icon">
+          <div class="ic-card">
+            <div class="bar b1"></div>
+            <div class="bar b2"></div>
+            <div class="bar b3"></div>
+            <div class="bar b4"></div>
+            <div class="bar b5"></div>
+          </div>
+        </div>
+        <h3>Card</h3>
+        <p>A focused work surface inside a workspace. Terminals, coding agents, file lists, editors, diffs, browsers, images, PDFs — each one a stable, scannable rectangle with its own identity.</p>
+      </div>
+      <div class="concept">
+        <div class="concept-num">→ map</div>
+        <div class="concept-icon">
+          <div class="ic-map" aria-hidden="true">
+            <div class="ic-map-row">
+              <div class="ic-map-card"></div>
+              <div class="ic-map-card sel"></div>
+              <div class="ic-map-card"></div>
+            </div>
+            <div class="ic-map-row">
+              <div class="ic-map-card"></div>
+              <div class="ic-map-card"></div>
+            </div>
+            <div class="ic-map-row">
+              <div class="ic-map-card"></div>
+              <div class="ic-map-card"></div>
+              <div class="ic-map-card"></div>
+            </div>
+          </div>
+        </div>
+        <h3>Map &amp; search</h3>
+        <p>One keystroke lifts a minimap of every workspace and every card — type a number then a letter to land anywhere. The same surface searches live agent transcripts, command output, and earlier sessions, so you can recover any thread without leaving the keyboard.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ JUMP MENU (special feature) ============ -->
+<section class="section section-jump" id="jump">
+  <div class="container">
+    <div class="section-head">
+      <div class="section-label">★ / Jump menu</div>
+      <div>
+        <h2 class="section-title">Press once. Be anywhere.</h2>
+        <p class="section-lead">Cormac uses a scrolling window manager underneath — dozens of cards organized into workspaces. The jump menu draws a map of the whole thing and lets a single keystroke land you anywhere in it.</p>
+      </div>
+    </div>
+
+    <div class="jm-stage">
+      <!-- ambient backdrop — faint code/terminal underneath -->
+      <div class="jm-backdrop" aria-hidden="true">
+        <div class="jm-bd-line"><span class="jm-bd-n">3</span><span class="jm-bd-key">"input":</span> <span class="jm-bd-brace">{</span></div>
+        <div class="jm-bd-line"><span class="jm-bd-n">4</span><span class="jm-bd-key">  "model":</span> <span class="jm-bd-str">"claude-sonnet-4.5"</span>,</div>
+        <div class="jm-bd-line"><span class="jm-bd-n">5</span><span class="jm-bd-key">  "stream":</span> <span class="jm-bd-bool">true</span>,</div>
+        <div class="jm-bd-line"><span class="jm-bd-n">6</span><span class="jm-bd-key">  "max_tokens":</span> <span class="jm-bd-num">4096</span></div>
+        <div class="jm-bd-line"><span class="jm-bd-n">7</span><span class="jm-bd-brace">}</span></div>
+        <div class="jm-bd-line jm-bd-prompt"><span class="jm-bd-dim">~/Developer/cormac</span> <span class="jm-bd-arrow">›</span> pnpm dev</div>
+        <div class="jm-bd-line jm-bd-dim2">› ready on http://localhost:3000</div>
+      </div>
+
+      <!-- the floating jump menu -->
+      <div class="jm-menu" id="jm-menu">
+        <!-- mode + shortcut header -->
+        <div class="jm-head">
+          <div class="jm-modes">
+            <span class="jm-mode active" data-mode="all">All workspaces</span>
+            <span class="jm-mode" data-mode="current">Current workspace</span>
+          </div>
+          <div class="jm-shortcut">
+            <kbd>⌘</kbd><kbd>↵</kbd>
+          </div>
+        </div>
+
+        <!-- Workspace 01 -->
+        <div class="jm-ws">
+          <div class="jm-ws-head">
+            <span class="jm-num">1</span>
+            <span class="jm-dot" style="--dot:#6fa0e0"></span>
+            <span class="jm-name">upbeat</span>
+            <span class="jm-path">~/Developer/Typescript/upbeat</span>
+          </div>
+          <div class="jm-cards" data-cols="3">
+            <div class="jm-card" data-ws="1" data-key="a">
+              <span class="jm-bar" style="--bar:#6fa0e0"></span>
+              <span class="jm-letter">a</span>
+              <span class="jm-content">Upbeat</span>
+              <span class="jm-icon">
+                <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.2"><circle cx="8" cy="8" r="5.5"/><ellipse cx="8" cy="8" rx="2.4" ry="5.5"/><path d="M2.5 8h11"/></svg>
+              </span>
+            </div>
+            <div class="jm-card" data-ws="1" data-key="b">
+              <span class="jm-bar" style="--bar:#a87de0"></span>
+              <span class="jm-letter">b</span>
+              <span class="jm-content">Codex CLI</span>
+              <span class="jm-icon">
+                <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"><path d="M8 2.5v3M8 10.5v3M2.5 8h3M10.5 8h3M4.2 4.2l2 2M9.8 9.8l2 2M11.8 4.2l-2 2M6.2 9.8l-2 2"/></svg>
+              </span>
+            </div>
+            <div class="jm-card" data-ws="1" data-key="c">
+              <span class="jm-bar" style="--bar:#e89a4a"></span>
+              <span class="jm-letter">c</span>
+              <span class="jm-content">Git Diff</span>
+              <span class="jm-icon">
+                <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.2"><circle cx="4" cy="3.5" r="1.4"/><circle cx="4" cy="12.5" r="1.4"/><circle cx="12" cy="8" r="1.4"/><path d="M4 5v6M5.5 12.5c4 0 5-2.5 5-4.5"/></svg>
+              </span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Workspace 02 -->
+        <div class="jm-ws">
+          <div class="jm-ws-head">
+            <span class="jm-num">2</span>
+            <span class="jm-dot" style="--dot:#7cc4d6"></span>
+            <span class="jm-name">ds4</span>
+            <span class="jm-path">~/Developer/ds4</span>
+          </div>
+          <div class="jm-cards" data-cols="2">
+            <div class="jm-card" data-ws="2" data-key="a">
+              <span class="jm-bar" style="--bar:#7fdc66"></span>
+              <span class="jm-letter">a</span>
+              <span class="jm-content">Terminal</span>
+              <span class="jm-icon">
+                <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3 5l3 3-3 3M8 11h5"/></svg>
+              </span>
+            </div>
+            <div class="jm-card" data-ws="2" data-key="b">
+              <span class="jm-bar" style="--bar:#e0c54a"></span>
+              <span class="jm-letter">b</span>
+              <span class="jm-content">AGENT.md</span>
+              <span class="jm-icon">
+                <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"><path d="M4 2h5l3 3v9H4z"/><path d="M9 2v3h3"/></svg>
+              </span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Workspace 03 -->
+        <div class="jm-ws">
+          <div class="jm-ws-head">
+            <span class="jm-num">3</span>
+            <span class="jm-dot" style="--dot:#e89a4a"></span>
+            <span class="jm-name">Clipboard Sommelier</span>
+            <span class="jm-path">~/Documents/Clipboard Sommelier</span>
+          </div>
+          <div class="jm-cards" data-cols="2">
+            <div class="jm-card" data-ws="3" data-key="a">
+              <span class="jm-bar" style="--bar:#7fdc66"></span>
+              <span class="jm-letter">a</span>
+              <span class="jm-content">Terminal</span>
+              <span class="jm-icon">
+                <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3 5l3 3-3 3M8 11h5"/></svg>
+              </span>
+            </div>
+            <div class="jm-card" data-ws="3" data-key="b">
+              <span class="jm-bar" style="--bar:#7fdc66"></span>
+              <span class="jm-letter">b</span>
+              <span class="jm-content">Terminal</span>
+              <span class="jm-icon">
+                <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3 5l3 3-3 3M8 11h5"/></svg>
+              </span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Workspace 04 -->
+        <div class="jm-ws">
+          <div class="jm-ws-head">
+            <span class="jm-num">4</span>
+            <span class="jm-dot" style="--dot:#d670a8"></span>
+            <span class="jm-name">Pinkish</span>
+            <span class="jm-path">~/Developer/Swift/Pinkish</span>
+          </div>
+          <div class="jm-cards" data-cols="2">
+            <div class="jm-card" data-ws="4" data-key="a">
+              <span class="jm-bar" style="--bar:#7fdc66"></span>
+              <span class="jm-letter">a</span>
+              <span class="jm-content">Terminal</span>
+              <span class="jm-icon">
+                <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3 5l3 3-3 3M8 11h5"/></svg>
+              </span>
+            </div>
+            <div class="jm-card" data-ws="4" data-key="b">
+              <span class="jm-bar" style="--bar:#7fdc66"></span>
+              <span class="jm-letter">b</span>
+              <span class="jm-content">Terminal</span>
+              <span class="jm-icon">
+                <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3 5l3 3-3 3M8 11h5"/></svg>
+              </span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Workspace 05 -->
+        <div class="jm-ws">
+          <div class="jm-ws-head">
+            <span class="jm-num">5</span>
+            <span class="jm-dot" style="--dot:#7cc4d6"></span>
+            <span class="jm-name">ata2</span>
+            <span class="jm-path">~/Documents/Clipboard Sommelier/ata2</span>
+          </div>
+          <div class="jm-cards" data-cols="3">
+            <div class="jm-card" data-ws="5" data-key="a">
+              <span class="jm-bar" style="--bar:#7fdc66"></span>
+              <span class="jm-letter">a</span>
+              <span class="jm-content">ata2</span>
+              <span class="jm-icon">
+                <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3 5l3 3-3 3M8 11h5"/></svg>
+              </span>
+            </div>
+            <div class="jm-card" data-ws="5" data-key="b">
+              <span class="jm-bar" style="--bar:#e0c54a"></span>
+              <span class="jm-letter">b</span>
+              <span class="jm-content">training_data.json</span>
+              <span class="jm-icon">
+                <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"><path d="M4 2h5l3 3v9H4z"/><path d="M9 2v3h3"/></svg>
+              </span>
+            </div>
+            <div class="jm-card" data-ws="5" data-key="c">
+              <span class="jm-bar" style="--bar:#a87de0"></span>
+              <span class="jm-letter">c</span>
+              <span class="jm-content">Codex CLI</span>
+              <span class="jm-icon">
+                <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"><path d="M8 2.5v3M8 10.5v3M2.5 8h3M10.5 8h3M4.2 4.2l2 2M9.8 9.8l2 2M11.8 4.2l-2 2M6.2 9.8l-2 2"/></svg>
+              </span>
+            </div>
+          </div>
+        </div>
+
+        <div class="jm-foot">
+          <span class="jm-hint"><kbd>1</kbd>–<kbd>9</kbd> workspace · <kbd>a</kbd>–<kbd>z</kbd> card · <kbd>esc</kbd> dismiss</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- below-stage explainer rail -->
+    <div class="jm-explain">
+      <div class="jm-ex">
+        <span class="jm-ex-num">→ 01</span>
+        <h4>One keystroke, every card.</h4>
+        <p>Hit <span class="mono jm-kbd-inline">⌘↵</span> from anywhere. Cormac draws a live map of every workspace and every card inside it.</p>
+      </div>
+      <div class="jm-ex">
+        <span class="jm-ex-num">→ 02</span>
+        <h4>Two keys to land.</h4>
+        <p>Each card carries a letter; each workspace carries a number. Type the workspace number, then the card letter — you're there.</p>
+      </div>
+      <div class="jm-ex">
+        <span class="jm-ex-num">→ 03</span>
+        <h4>Current or everywhere.</h4>
+        <p>Scope to the workspace you're in for a quick shuffle, or open the global map when the task crosses projects.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ FEATURES ============ -->
+<section class="section" id="features">
+  <div class="container">
+    <div class="section-head">
+      <div class="section-label">02 / Features</div>
+      <div>
+        <h2 class="section-title">A workspace that holds the whole task at once.</h2>
+        <p class="section-lead">Cormac isn't an IDE, a multiplexer, or a chat wrapper. It's the durable surface where all of those things live together — so you can stop switching apps to do one thing.</p>
+      </div>
+    </div>
+
+    <div class="features">
+
+      <!-- Workspace switching - wide hero feature with real screenshot -->
+      <article class="feature wide">
+        <div class="feature-body">
+          <span class="feature-tag">F01 / Workspaces &amp; tabs</span>
+          <h3>One app, every project — never another window pile.</h3>
+          <p>Open as many workspaces as you have tasks. Each one keeps its own cards, accent color, folder context, and active selection. Switch tabs to switch tasks; come back tomorrow and everything is where you left it.</p>
+        </div>
+        <div class="feature-shot">
+          <img src="assets/cormac-workspace-browser.jpg" alt="A Cormac workspace with a browser card, a coding agent card, and a git diff card open side by side" />
+        </div>
+      </article>
+
+      <!-- Terminal card -->
+      <article class="feature">
+        <div class="feature-body">
+          <span class="feature-tag">F02 / Terminal cards</span>
+          <h3>The terminal is the center, not an embedded afterthought.</h3>
+          <p>First-class shells with split panes, persistent history, and command output that doesn't disappear the moment you scroll. Drop a quick terminal from the keyboard without disturbing your layout.</p>
+        </div>
+        <div class="feature-shot">
+          <div class="mock">
+            <div class="mock-header">
+              <span class="traffic"><span></span><span></span><span></span></span>
+              <span>terminal · payments-api · zsh</span>
+              <span style="margin-left:auto;color:var(--dim)">↕ split</span>
+            </div>
+            <div class="mock-body">
+              <div><span class="ac">$</span> pnpm test --filter payments</div>
+              <div class="dim">› running 142 tests across 18 files…</div>
+              <div><span class="ok">✓</span> auth/session.test.ts <span class="dim">(12)</span></div>
+              <div><span class="ok">✓</span> billing/charge.test.ts <span class="dim">(8)</span></div>
+              <div><span class="err">✗</span> billing/refund.test.ts <span class="dim">(3)</span></div>
+              <div class="dim">  &nbsp;at refund.amount &gt; original.amount</div>
+              <div class="dim">  &nbsp;billing/refund.ts:47:9</div>
+              <div><span class="ok">✓</span> webhooks/stripe.test.ts <span class="dim">(6)</span></div>
+              <div class="warn">⚠ 1 failing · 141 passed · 2.3s</div>
+              <div><span class="ac">$</span> <span style="background:var(--surface);padding:0 4px">_</span></div>
+            </div>
+          </div>
+        </div>
+      </article>
+
+      <!-- Agent card -->
+      <article class="feature">
+        <div class="feature-body">
+          <span class="feature-tag">F03 / Coding agent cards</span>
+          <h3>Agents are teammates, not chat windows.</h3>
+          <p>Each agent session is its own card next to the files and commands it affects. Conversations live in a structured transcript. Permission requests surface where you can act on them — not buried in a terminal scrollback.</p>
+        </div>
+        <div class="feature-shot" style="align-items:stretch;padding:18px">
+          <div class="agent-mock" style="width:100%">
+            <div class="agent-row user">
+              <div class="agent-av">B</div>
+              <div class="agent-body">
+                <div class="who"><span>you</span><span class="dim">· 10:14</span></div>
+                <div class="msg">find the bug in <span class="mono" style="color:var(--text)">refund.ts</span> — refund test is failing</div>
+              </div>
+            </div>
+            <div class="agent-row">
+              <div class="agent-av ai">◇</div>
+              <div class="agent-body">
+                <div class="who"><span>claude · sonnet 4.5</span><span class="state">working</span></div>
+                <div class="msg">Reading <span class="mono" style="color:var(--accent)">billing/refund.ts</span> and the failing test. The guard at line 47 is comparing cents to dollars — I'll inline a patch.</div>
+              </div>
+            </div>
+            <div class="agent-row attention">
+              <div class="agent-av attn">!</div>
+              <div class="agent-body">
+                <div class="who"><span>permission needed</span><span class="state attn">awaiting you</span></div>
+                <div class="msg">May I edit <span class="mono" style="color:var(--text)">src/billing/refund.ts</span> and re-run <span class="mono" style="color:var(--text)">pnpm test --filter payments</span>?</div>
+                <div class="agent-actions">
+                  <button class="deny">Deny</button>
+                  <button>Once</button>
+                  <button class="allow">Allow</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </article>
+
+      <!-- Attention -->
+      <article class="feature">
+        <div class="feature-body">
+          <span class="feature-tag">F04 / Attention &amp; notifications</span>
+          <h3>The app points you to the exact thing that needs a decision.</h3>
+          <p>When an agent finishes, stalls, or asks for permission, Cormac highlights the workspace, the card, and the pane that needs you. Run many agents in parallel without losing track of which one is waiting.</p>
+        </div>
+        <div class="feature-shot">
+          <div class="shot-placeholder">
+            <span class="ph-label">screenshot · attention-banner.png</span>
+            <span class="ph-meta">workspace tab highlight + floating banner</span>
+          </div>
+        </div>
+      </article>
+
+      <!-- Files + Editor combined -->
+      <article class="feature wide">
+        <div class="feature-body">
+          <span class="feature-tag">F05 / Files, folders &amp; editors</span>
+          <h3>Project files sit next to the output that motivated opening them.</h3>
+          <p>Browse repositories, open files as editor cards, and inspect their context without leaving the workspace. Lightweight edits happen in place; full IDE switches stay optional, not required.</p>
+        </div>
+        <div class="feature-shot">
+          <img src="assets/cormac-files-terminal.jpg" alt="A Cormac workspace showing the files panel on the left, a browser card in the center, and a coding agent on the right" />
+        </div>
+      </article>
+
+      <!-- Git Diff -->
+      <article class="feature">
+        <div class="feature-body">
+          <span class="feature-tag">F06 / Git diff cards</span>
+          <h3>Review changes where they were made.</h3>
+          <p>Inspect hunks, stage, stash, discard, and comment — all next to the agent turn or the terminal output that produced the change. Reviewing your own work and an agent's work uses the same surface.</p>
+        </div>
+        <div class="feature-shot">
+          <div class="shot-placeholder">
+            <span class="ph-label">screenshot · git-diff-card.png</span>
+            <span class="ph-meta">hunks · stage / stash / discard</span>
+          </div>
+        </div>
+      </article>
+
+      <!-- Browser card -->
+      <article class="feature">
+        <div class="feature-body">
+          <span class="feature-tag">F07 / Browser cards</span>
+          <h3>Docs, dashboards, and local apps belong to the task.</h3>
+          <p>Pin documentation, an issue, a dashboard, or <span class="mono" style="color:var(--text)">localhost:3000</span> to the workspace so it stops drowning in general browser activity. Navigate back, forward, reload — without leaving Cormac.</p>
+        </div>
+        <div class="feature-shot">
+          <div class="shot-placeholder">
+            <span class="ph-label">screenshot · browser-card.png</span>
+            <span class="ph-meta">localhost dev app inside a workspace</span>
+          </div>
+        </div>
+      </article>
+
+      <!-- Command palette (mock) -->
+      <article class="feature third">
+        <div class="feature-body">
+          <span class="feature-tag">F08 / Command palette</span>
+          <h3>One keystroke to anywhere.</h3>
+          <p>Open recent folders, create new cards, jump between workspaces, fire actions — all from one search surface, keyboard first.</p>
+        </div>
+        <div class="feature-shot" style="align-items:flex-start;padding:18px;background:linear-gradient(180deg,#0b0d10,#0a0b0d)">
+          <div class="palette">
+            <div class="palette-input">
+              <span style="color:var(--dim)">›</span>
+              <span style="color:var(--text)">new card</span>
+              <span class="caret"></span>
+            </div>
+            <div class="palette-list">
+              <div class="palette-row sel">
+                <span class="ic">⌘</span>
+                <span>New Terminal Card</span>
+                <span class="kbd">⌘T</span>
+              </div>
+              <div class="palette-row">
+                <span class="ic">◇</span>
+                <span>New Coding Agent Card</span>
+                <span class="kbd">⌘⇧A</span>
+              </div>
+              <div class="palette-row">
+                <span class="ic">⌥</span>
+                <span>New Browser Card</span>
+                <span class="kbd">⌘⇧B</span>
+              </div>
+              <div class="palette-row">
+                <span class="ic">▤</span>
+                <span>New File List</span>
+                <span class="kbd">⌘⇧F</span>
+              </div>
+              <div class="palette-row">
+                <span class="ic">±</span>
+                <span>New Git Diff</span>
+                <span class="kbd">⌘⇧D</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </article>
+
+      <!-- Search (mock) -->
+      <article class="feature third">
+        <div class="feature-body">
+          <span class="feature-tag">F09 / Workspace search</span>
+          <h3>Find the line you saw an hour ago.</h3>
+          <p>Search inside a card, across a workspace, or across every workspace. Jump straight back into the terminal scrollback or browser tab where it lives.</p>
+        </div>
+        <div class="feature-shot" style="align-items:flex-start;padding:0">
+          <div class="search-mock" style="width:100%">
+            <div class="search-input">
+              <span style="color:var(--dim)">⌕</span>
+              <span><span class="term">refund.amount</span></span>
+              <span class="scope">workspace</span>
+            </div>
+            <div class="search-result">
+              <div class="src"><span class="pill">terminal</span><span>payments-api · 10:14</span></div>
+              <div class="ln">billing/refund.ts:47  if (<mark>refund.amount</mark> &gt; original.amount) throw…</div>
+            </div>
+            <div class="search-result">
+              <div class="src"><span class="pill">diff</span><span>refund.ts · staged</span></div>
+              <div class="ln">- if (<mark>refund.amount</mark> &gt; original.amount) {</div>
+            </div>
+            <div class="search-result">
+              <div class="src"><span class="pill">agent</span><span>claude · sonnet 4.5</span></div>
+              <div class="ln">…comparing <mark>refund.amount</mark> in cents to dollars, will patch…</div>
+            </div>
+          </div>
+        </div>
+      </article>
+
+      <!-- Minimap -->
+      <article class="feature third">
+        <div class="feature-body">
+          <span class="feature-tag">F10 / Minimap</span>
+          <h3>Stay oriented when the workspace gets dense.</h3>
+          <p>A compact overview of every card and pane. Click to jump. Keep five terminals, two agents, three browsers, and a diff visible without losing the map.</p>
+        </div>
+        <div class="feature-shot">
+          <div class="shot-placeholder">
+            <span class="ph-label">screenshot · minimap-overview.png</span>
+            <span class="ph-meta">card grid + active selection</span>
+          </div>
+        </div>
+      </article>
+
+      <!-- Cross-workspace agent search -->
+      <article class="feature wide">
+        <div class="feature-body">
+          <span class="feature-tag">F11 / Cross-workspace agent search</span>
+          <h3>Search every conversation — live and historical — without leaving the keyboard.</h3>
+          <p>Cormac indexes the transcripts of every coding agent you've run: the one churning on a refactor right now, the one you used two weeks ago to track down a race condition, the messages that scrolled out of view this morning. Search across all workspaces at once or scope down to a project — results jump you straight to the turn that mentioned what you typed.</p>
+        </div>
+        <div class="feature-shot" style="align-items:flex-start;padding:0">
+          <div class="xs-mock">
+            <div class="xs-input">
+              <span class="xs-icon">⌕</span>
+              <span class="xs-term">refund.amount</span>
+              <span class="xs-scope">
+                <span class="xs-scope-tab active">All workspaces</span>
+                <span class="xs-scope-tab">Current</span>
+              </span>
+              <span class="xs-counts">42 matches · 7 workspaces</span>
+            </div>
+            <div class="xs-results">
+              <div class="xs-group">
+                <div class="xs-group-head">
+                  <span class="xs-dot" style="--d:#6fa0e0"></span>
+                  <span class="xs-ws">upbeat</span>
+                  <span class="xs-when">live · claude · sonnet 4.5</span>
+                  <span class="xs-live">●</span>
+                </div>
+                <div class="xs-result">
+                  <span class="xs-role">assistant</span>
+                  <span class="xs-line">…comparing <mark>refund.amount</mark> in cents to dollars at <span class="mono">refund.ts:47</span> — patching now…</span>
+                </div>
+                <div class="xs-result">
+                  <span class="xs-role you">you</span>
+                  <span class="xs-line">why is <mark>refund.amount</mark> larger than the original on this run?</span>
+                </div>
+              </div>
+              <div class="xs-group">
+                <div class="xs-group-head">
+                  <span class="xs-dot" style="--d:#e89a4a"></span>
+                  <span class="xs-ws">payments-api</span>
+                  <span class="xs-when">2 weeks ago · codex</span>
+                </div>
+                <div class="xs-result">
+                  <span class="xs-role">assistant</span>
+                  <span class="xs-line">introduced <mark>refund.amount</mark> guard. all three failing cases now return early with an audit log entry…</span>
+                </div>
+              </div>
+              <div class="xs-group">
+                <div class="xs-group-head">
+                  <span class="xs-dot" style="--d:#a87de0"></span>
+                  <span class="xs-ws">ata2</span>
+                  <span class="xs-when">yesterday · gemini cli</span>
+                </div>
+                <div class="xs-result">
+                  <span class="xs-role">assistant</span>
+                  <span class="xs-line">test fixture defines <mark>refund.amount</mark> = 1200 against an order of $9.99 — likely a unit mismatch…</span>
+                </div>
+              </div>
+            </div>
+            <div class="xs-foot">
+              <span class="xs-foot-hint">↑↓ navigate · <kbd>↵</kbd> jump to turn · <kbd>⌥</kbd> open card in place</span>
+            </div>
+          </div>
+        </div>
+      </article>
+
+      <!-- ACP agents -->
+      <article class="feature">
+        <div class="feature-body">
+          <span class="feature-tag">F12 / ACP coding agents</span>
+          <h3>Bring your agent of choice. One first-class UI for all of them.</h3>
+          <p>Cormac speaks the Agent Client Protocol, so Claude Code, Gemini CLI, Codex, and any other ACP-compatible backend show up as the same kind of card — with structured turns, inline tool calls, and permission prompts you can actually click. Switch backends mid-thread; keep the conversation.</p>
+        </div>
+        <div class="feature-shot" style="align-items:stretch;padding:18px">
+          <div class="acp-mock">
+            <div class="acp-head">
+              <div class="acp-pick">
+                <span class="acp-pick-label">ACP backend</span>
+                <span class="acp-pick-current">
+                  <span class="acp-pick-dot" style="--d:#a87de0"></span>
+                  Claude Code
+                  <span class="acp-pick-arrow">▾</span>
+                </span>
+              </div>
+              <div class="acp-status">connected · 24ms</div>
+            </div>
+            <div class="acp-list">
+              <div class="acp-row active">
+                <span class="acp-dot" style="--d:#a87de0"></span>
+                <span class="acp-name">Claude Code</span>
+                <span class="acp-meta">sonnet 4.5 · running</span>
+                <span class="acp-check">✓</span>
+              </div>
+              <div class="acp-row">
+                <span class="acp-dot" style="--d:#7cc4d6"></span>
+                <span class="acp-name">Gemini CLI</span>
+                <span class="acp-meta">2.5 pro · idle</span>
+              </div>
+              <div class="acp-row">
+                <span class="acp-dot" style="--d:#7fdc66"></span>
+                <span class="acp-name">Codex CLI</span>
+                <span class="acp-meta">gpt-5 · idle</span>
+              </div>
+              <div class="acp-row">
+                <span class="acp-dot" style="--d:#e89a4a"></span>
+                <span class="acp-name">Custom · zed-acp</span>
+                <span class="acp-meta">local · stdio</span>
+              </div>
+            </div>
+            <div class="acp-foot">
+              <span>Same card. Same shortcuts. Different brain.</span>
+            </div>
+          </div>
+        </div>
+      </article>
+
+    </div>
+  </div>
+</section>
+
+<!-- ============ WORKFLOWS ============ -->
+<section class="section" id="workflows">
+  <div class="container">
+    <div class="section-head">
+      <div class="section-label">03 / Workflows</div>
+      <div>
+        <h2 class="section-title">Built for the way you actually work.</h2>
+        <p class="section-lead">Four shapes of task that come up every day. Cormac doesn't dictate the path — it just gives the path a place to live.</p>
+      </div>
+    </div>
+
+    <div class="workflows">
+
+      <article class="workflow">
+        <div class="workflow-head">
+          <span class="workflow-num">01</span>
+          <h3>Start a project session</h3>
+        </div>
+        <ol>
+          <li>Open or create a workspace for a repository.</li>
+          <li>Cormac shows the folder context and an initial terminal card.</li>
+          <li>Run project commands, open files, and add cards as the task grows.</li>
+          <li>The workspace becomes the durable home for the task.</li>
+        </ol>
+        <div class="workflow-outcome">
+          <strong>Outcome</strong>
+          Begin work without assembling context across multiple apps.
+        </div>
+      </article>
+
+      <article class="workflow">
+        <div class="workflow-head">
+          <span class="workflow-num">02</span>
+          <h3>Use an agent on a real task</h3>
+        </div>
+        <ol>
+          <li>Create a coding-agent card in a project workspace.</li>
+          <li>Give the agent a task and watch it work.</li>
+          <li>Keep terminal output, diffs, and files visible alongside the transcript.</li>
+          <li>Cormac highlights the card when it needs a decision.</li>
+          <li>Review changes and continue — all in the same workspace.</li>
+        </ol>
+        <div class="workflow-outcome">
+          <strong>Outcome</strong>
+          Agent work feels supervised, contextual, and connected to the local project.
+        </div>
+      </article>
+
+      <article class="workflow">
+        <div class="workflow-head">
+          <span class="workflow-num">03</span>
+          <h3>Investigate a failure</h3>
+        </div>
+        <ol>
+          <li>Run a failing command in a terminal card.</li>
+          <li>Open the relevant files, docs, and diffs as new cards.</li>
+          <li>Search terminal output and workspace context for the symptom.</li>
+          <li>Lean on an agent card for explanation, patch suggestions, or next steps.</li>
+          <li>Verify the fix in the terminal and review the diff inline.</li>
+        </ol>
+        <div class="workflow-outcome">
+          <strong>Outcome</strong>
+          The full investigation stays visible and recoverable.
+        </div>
+      </article>
+
+      <article class="workflow">
+        <div class="workflow-head">
+          <span class="workflow-num">04</span>
+          <h3>Review work before shipping</h3>
+        </div>
+        <ol>
+          <li>Open a release or review workspace.</li>
+          <li>Bring terminal checks, the diff, the files, and the agent thread together.</li>
+          <li>Move through cards, stage and comment on changes, run final commands.</li>
+          <li>Keep output and decisions together until the review is done.</li>
+        </ol>
+        <div class="workflow-outcome">
+          <strong>Outcome</strong>
+          Review work is structured, repeatable, and less dependent on memory.
+        </div>
+      </article>
+
+    </div>
+  </div>
+</section>
+
+<!-- ============ DIFFERENTIATORS ============ -->
+<section class="section" id="different">
+  <div class="container">
+    <div class="section-head">
+      <div class="section-label">04 / Why Cormac</div>
+      <div>
+        <h2 class="section-title">Calm, dense, competent. No novelty UI.</h2>
+        <p class="section-lead">Cormac sits between terminal multiplexers, code editors, and AI coding tools — and refuses to compete with any of them on their own ground. The point is the workspace.</p>
+      </div>
+    </div>
+
+    <div class="diffs">
+      <div class="diff">
+        <span class="n">→ 01</span>
+        <h4>Agents become spatial.</h4>
+        <p>Sessions aren't hidden in a sidebar or buried in scrollback. They're cards that sit next to the evidence, files, and commands they affect.</p>
+      </div>
+      <div class="diff">
+        <span class="n">→ 02</span>
+        <h4>Terminal work becomes persistent.</h4>
+        <p>Shells live inside durable workspaces with the rest of the task around them. Output you cared about an hour ago is still there.</p>
+      </div>
+      <div class="diff">
+        <span class="n">→ 03</span>
+        <h4>Project surfaces compose.</h4>
+        <p>Terminal, agent, file, editor, diff, browser, image, and PDF — one workspace model, every card type, whatever the task wants.</p>
+      </div>
+      <div class="diff">
+        <span class="n">→ 04</span>
+        <h4>Built for repeated daily use.</h4>
+        <p>Compact controls, keyboard access, familiar macOS behavior, stable layouts. The app you open at the start of a serious task and keep open until the work is done.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ CTA ============ -->
+<section class="cta" id="download">
+  <div class="container">
+    <h2>Stop reconstructing context every morning.</h2>
+    <p>Cormac is free during beta on Apple silicon Macs. Open it once and your tasks have a home.</p>
+    <div class="cta-actions">
+      <a class="btn btn-primary" href="#">
+        <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M8 2v9m0 0 3.5-3.5M8 11 4.5 7.5M2.5 13.5h11" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        Download for macOS
+      </a>
+    </div>
+    <div class="cta-meta">
+      <span>macOS 14+</span>
+      <span>Apple silicon</span>
+      <span>signed &amp; notarized</span>
+    </div>
+  </div>
+</section>
+
+<!-- ============ FOOTER ============ -->
+<footer class="footer">
+  <div class="container">
+    <div class="footer-inner footer-inner-2col">
+      <div>
+        <a class="brand" href="#top">
+          <span class="brand-mark" aria-hidden="true"></span>
+          <span>Cormac</span>
         </a>
-      </section>
+        <p class="footer-tag">A native macOS workspace where command-line work, coding agents, and project context finally live together.</p>
+      </div>
+      <div>
+        <h5>Resources <span class="soon">(coming soon)</span></h5>
+        <ul>
+          <li><a href="#">Docs</a></li>
+          <li><a href="#">Keyboard reference</a></li>
+          <li><a href="#">Themes</a></li>
+          <li><a href="#">Community</a></li>
+        </ul>
+      </div>
+    </div>
+    <div class="footer-base">
+      <span>© 2026 Ben Terhechte</span>
+      <span>macOS 14+ · Apple silicon</span>
+    </div>
+  </div>
+</footer>
 
-      <section class="section intro-band" id="workspace" aria-labelledby="workspace-title">
-        <div class="section-inner">
-          <div class="section-heading">
-            <p class="eyebrow">Live workspace capture</p>
-            <h2 id="workspace-title">Cards that stay useful while work is moving.</h2>
-            <p>
-              This site uses a real Cormac screenshot launched from a predefined
-              state: file navigator, terminal output from a harmless
-              <code>ls -la</code>, and a visible coding-agent card.
-            </p>
-          </div>
-          <figure class="product-shot">
-            <img
-              src="assets/cormac-workspace.png"
-              alt="Cormac workspace showing a file list, terminal output, and a coding agent card."
-              loading="eager"
-            >
-          </figure>
-        </div>
-      </section>
+</main>
 
-      <section class="section feature-band" id="features" aria-labelledby="features-title">
-        <div class="section-inner">
-          <div class="section-heading compact">
-            <p class="eyebrow">What it brings together</p>
-            <h2 id="features-title">Native panes for the work around the command line.</h2>
-          </div>
-          <div class="feature-grid">
-            <article class="feature-card">
-              <svg viewBox="0 0 24 24" aria-hidden="true">
-                <path d="M4 5h16v14H4z"></path>
-                <path d="M7 9l3 3-3 3M12 15h5"></path>
-              </svg>
-              <h3>Terminal first</h3>
-              <p>Ghostty-powered terminal surfaces run alongside the files and context they need.</p>
-            </article>
-            <article class="feature-card">
-              <svg viewBox="0 0 24 24" aria-hidden="true">
-                <path d="M6 8h12v10H6z"></path>
-                <path d="M9 8V5h6v3M9 12h.01M15 12h.01M10 16h4"></path>
-              </svg>
-              <h3>Agent cards</h3>
-              <p>Coding-agent sessions sit in the same strip as terminals, diffs, editors, and docs.</p>
-            </article>
-            <article class="feature-card">
-              <svg viewBox="0 0 24 24" aria-hidden="true">
-                <path d="M4 6h16M4 12h16M4 18h10"></path>
-                <path d="M8 4v16M16 4v10"></path>
-              </svg>
-              <h3>Workspace tabs</h3>
-              <p>Switch between projects, reviews, and investigations without losing the surface layout.</p>
-            </article>
-            <article class="feature-card">
-              <svg viewBox="0 0 24 24" aria-hidden="true">
-                <path d="M5 4h7l2 3h5v13H5z"></path>
-                <path d="M8 12h8M8 16h5"></path>
-              </svg>
-              <h3>Files in reach</h3>
-              <p>Keep the file tree, editors, and diffs visible next to the commands that refer to them.</p>
-            </article>
-            <article class="feature-card">
-              <svg viewBox="0 0 24 24" aria-hidden="true">
-                <path d="M5 5h14v14H5z"></path>
-                <path d="M8 9h8M8 13h5M8 17h7"></path>
-              </svg>
-              <h3>Readable density</h3>
-              <p>Compact chrome, stable card widths, and native controls make repeated work scannable.</p>
-            </article>
-            <article class="feature-card">
-              <svg viewBox="0 0 24 24" aria-hidden="true">
-                <path d="M11 5a6 6 0 1 0 4.2 10.3L20 20"></path>
-                <path d="M8 11h6"></path>
-              </svg>
-              <h3>Search and minimap</h3>
-              <p>Find context across live terminal output, browser cards, files, and workspaces.</p>
-            </article>
-          </div>
-        </div>
-      </section>
+<!-- ============ TWEAKS PANEL ============ -->
+<div id="tweaks-root"></div>
+<script>
+window.TWEAK_DEFAULTS = /*EDITMODE-BEGIN*/{
+  "accent": "#7cc4d6",
+  "density": "cozy"
+}/*EDITMODE-END*/;
+</script>
+<script type="text/babel" src="tweaks-panel.jsx"></script>
+<script type="text/babel" src="tweaks-app.jsx"></script>
 
-      <section class="section workflow-band" id="workflow" aria-labelledby="workflow-title">
-        <div class="section-inner workflow-layout">
-          <div class="section-heading">
-            <p class="eyebrow">How it feels</p>
-            <h2 id="workflow-title">Less window juggling. More local context.</h2>
-            <p>
-              Cormac is built for days where the useful state lives across
-              shells, agent turns, source files, and documentation.
-            </p>
-          </div>
-          <div class="workflow-list">
-            <article>
-              <span>01</span>
-              <h3>Pin the project</h3>
-              <p>Open a workspace on a folder and keep related surfaces in one horizontal strip.</p>
-            </article>
-            <article>
-              <span>02</span>
-              <h3>Run and review</h3>
-              <p>Use terminals, diffs, editors, and file cards without separating the conversation from the code.</p>
-            </article>
-            <article>
-              <span>03</span>
-              <h3>Hand off to agents</h3>
-              <p>Start coding-agent cards with the same workspace context and bring attention back when they need input.</p>
-            </article>
-          </div>
-        </div>
-      </section>
+<!-- Jump-menu animation: cycles a highlight through cards and modes -->
+<script>
+(function() {
+  const menu = document.getElementById('jm-menu');
+  if (!menu) return;
+  const cards = Array.from(menu.querySelectorAll('.jm-card'));
+  const modes = Array.from(menu.querySelectorAll('.jm-mode'));
+  const wsBlocks = Array.from(menu.querySelectorAll('.jm-ws'));
 
-      <section class="section closing-band" aria-labelledby="closing-title">
-        <div class="section-inner closing-layout">
-          <div>
-            <p class="eyebrow">Built around the real app</p>
-            <h2 id="closing-title">The screenshot is generated, not staged by hand.</h2>
-          </div>
-          <p>
-            The asset above comes from Cormac's CLI screenshot harness using
-            <code>--state</code> and <code>--output</code>, with harmless
-            terminal and agent commands visible in the captured workspace.
-          </p>
-        </div>
-      </section>
-    </main>
+  // Build the highlight schedule. The path picks visually-interesting cards
+  // across the grid; the last step pivots into 'current workspace' mode and
+  // bounces a couple of selections inside the first workspace before resetting.
+  const path = [
+    { mode: 'all', ws: 1, key: 'a' },
+    { mode: 'all', ws: 1, key: 'c' },
+    { mode: 'all', ws: 2, key: 'b' },
+    { mode: 'all', ws: 3, key: 'a' },
+    { mode: 'all', ws: 5, key: 'b' },
+    { mode: 'all', ws: 5, key: 'c' },
+    { mode: 'current', ws: 1, key: 'a' },
+    { mode: 'current', ws: 1, key: 'b' },
+    { mode: 'current', ws: 1, key: 'c' },
+  ];
 
-    <footer class="site-footer">
-      <a class="brand" href="#top" aria-label="Cormac home">
-        <img src="assets/cormac-icon.png" width="28" height="28" alt="">
-        <span>Cormac</span>
-      </a>
-      <span>Native workspaces for command-line software work.</span>
-    </footer>
+  function setMode(name) {
+    modes.forEach(m => m.classList.toggle('active', m.dataset.mode === name));
+    // In 'current' mode collapse everything except workspace 1.
+    wsBlocks.forEach(b => {
+      const head = b.querySelector('.jm-ws-head .jm-num');
+      const n = head ? head.textContent.trim() : '';
+      b.classList.toggle('jm-hidden', name === 'current' && n !== '1');
+    });
+  }
 
-    <script src="script.js"></script>
-  </body>
+  let i = 0;
+  function tick() {
+    const step = path[i];
+    setMode(step.mode);
+    cards.forEach(c => c.classList.remove('active', 'pulse'));
+    const sel = menu.querySelector('.jm-card[data-ws="' + step.ws + '"][data-key="' + step.key + '"]');
+    if (sel) {
+      sel.classList.add('active');
+      // restart pulse animation
+      void sel.offsetWidth;
+      sel.classList.add('pulse');
+    }
+    i = (i + 1) % path.length;
+  }
+
+  // Pause when off-screen for friendliness.
+  let timer = null;
+  function start() { if (timer) return; tick(); timer = setInterval(tick, 1600); }
+  function stop() { if (!timer) return; clearInterval(timer); timer = null; }
+
+  if ('IntersectionObserver' in window) {
+    const io = new IntersectionObserver((entries) => {
+      entries.forEach(e => e.isIntersecting ? start() : stop());
+    }, { threshold: 0.15 });
+    io.observe(menu);
+  } else {
+    start();
+  }
+})();
+</script>
+
+</body>
 </html>

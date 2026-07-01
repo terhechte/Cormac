@@ -4,6 +4,12 @@ import Foundation
 import GhosttyKit
 
 final class GhosttySurfaceView: NSView {
+    private static let dropPasteboardTypes: [NSPasteboard.PasteboardType] = [
+        .string,
+        .fileURL,
+        .URL,
+    ]
+
     private let runtime: GhosttyRuntime
     private let configuration: GhosttySurfaceConfiguration
     private var screenObserver: NSObjectProtocol?
@@ -24,6 +30,7 @@ final class GhosttySurfaceView: NSView {
 
         wantsLayer = true
         applyTheme()
+        registerForDraggedTypes(Self.dropPasteboardTypes)
 
         runtime.register(surfaceView: self)
         createSurface()
@@ -245,6 +252,31 @@ final class GhosttySurfaceView: NSView {
         }
     }
 
+    override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
+        dragOperation(for: sender)
+    }
+
+    override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation {
+        dragOperation(for: sender)
+    }
+
+    override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
+        guard let content = Self.terminalInsertableContent(from: sender.draggingPasteboard) else {
+            return false
+        }
+
+        window?.makeFirstResponder(self)
+        DispatchQueue.main.async { [weak self] in
+            self?.insertText(content)
+        }
+        return true
+    }
+
+    private func dragOperation(for sender: NSDraggingInfo) -> NSDragOperation {
+        guard let types = sender.draggingPasteboard.types else { return [] }
+        return types.contains(where: Self.dropPasteboardTypes.contains) ? .copy : []
+    }
+
     @objc func copy(_ sender: Any?) {
         guard let surface else { return }
 
@@ -407,5 +439,32 @@ final class GhosttySurfaceView: NSView {
 
         clipView.scroll(to: NSPoint(x: targetX, y: visible.origin.y))
         scrollView.reflectScrolledClipView(clipView)
+    }
+
+    private static func terminalInsertableContent(from pasteboard: NSPasteboard) -> String? {
+        if let urls = pasteboard.readObjects(forClasses: [NSURL.self]) as? [URL],
+           !urls.isEmpty {
+            let escapedURLs = urls.map { url in
+                terminalDropEscape(url.isFileURL ? url.path : url.absoluteString)
+            }
+            return escapedURLs.joined(separator: " ")
+        }
+
+        if let urlString = pasteboard.string(forType: .URL), !urlString.isEmpty {
+            return terminalDropEscape(urlString)
+        }
+
+        return pasteboard.string(forType: .string)
+    }
+
+    private static func terminalDropEscape(_ string: String) -> String {
+        var result = string
+        for character in "\\ ()[]{}<>\"'`!#$&;|*?\t" {
+            result = result.replacingOccurrences(
+                of: String(character),
+                with: "\\\(character)"
+            )
+        }
+        return result
     }
 }
