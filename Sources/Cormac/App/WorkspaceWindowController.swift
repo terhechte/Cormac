@@ -273,6 +273,7 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NST
         window.titlebarSeparatorStyle = .none
         window.isOpaque = true
         window.backgroundColor = .windowBackgroundColor
+        window.appearance = NSAppearance(named: Self.appearanceName(for: CormacDesign.Color.appBackground))
 
         super.init(window: window)
         window.delegate = self
@@ -3949,6 +3950,7 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NST
     // MARK: - Setup
 
     private func applyTheme() {
+        applyThemeAppearance()
         rootContentView.layer?.backgroundColor = CormacDesign.Color.appBackground.cgColor
         workspaceViewport.layer?.backgroundColor = CormacDesign.Color.appBackground.cgColor
         setToolbarSidebarButton(fileNavigatorToggleButton, active: isFileNavigatorVisible)
@@ -3970,6 +3972,28 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NST
         workspaceMinimapOverlay.needsDisplay = true
         rootContentView.needsLayout = true
         workspaceViewport.needsLayout = true
+    }
+
+    private func applyThemeAppearance() {
+        guard let window else { return }
+        window.appearance = NSAppearance(named: Self.appearanceName(for: CormacDesign.Color.appBackground))
+    }
+
+    private static func appearanceName(for backgroundColor: NSColor) -> NSAppearance.Name {
+        let color = backgroundColor.usingColorSpace(.sRGB) ?? backgroundColor
+
+        func linearized(_ component: CGFloat) -> CGFloat {
+            component <= 0.04045
+                ? component / 12.92
+                : pow((component + 0.055) / 1.055, 2.4)
+        }
+
+        let luminance = 0.2126 * linearized(color.redComponent)
+            + 0.7152 * linearized(color.greenComponent)
+            + 0.0722 * linearized(color.blueComponent)
+        let whiteContrast = 1.05 / (luminance + 0.05)
+        let blackContrast = (luminance + 0.05) / 0.05
+        return whiteContrast >= blackContrast ? .darkAqua : .aqua
     }
 
     private func installContentView() {
