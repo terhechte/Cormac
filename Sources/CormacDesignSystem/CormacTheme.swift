@@ -538,7 +538,7 @@ public enum CormacThemeDefaults {
         public static let sidebarIcon = NSColor.secondaryLabelColor
         public static let sidebarFolderIcon = NSColor.systemBlue
         public static let sidebarSecondaryText = NSColor.secondaryLabelColor
-        public static let sidebarControlInactive = NSColor.secondaryLabelColor
+        public static let sidebarControlInactive = NSColor(calibratedWhite: 0.72, alpha: 1.0)
         public static let sidebarControlActive = NSColor.controlAccentColor
         public static let statusBarBorder = NSColor.separatorColor.withAlphaComponent(0.28)
         public static let statusBarText = NSColor.secondaryLabelColor

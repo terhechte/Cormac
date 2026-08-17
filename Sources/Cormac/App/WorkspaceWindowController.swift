@@ -273,6 +273,9 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NST
         window.titlebarSeparatorStyle = .none
         window.isOpaque = true
         window.backgroundColor = .windowBackgroundColor
+        let themeColor = CormacDesign.Color.appBackground.usingColorSpace(.sRGB) ?? CormacDesign.Color.appBackground
+        let themeLuminance = 0.2126 * themeColor.redComponent + 0.7152 * themeColor.greenComponent + 0.0722 * themeColor.blueComponent
+        window.appearance = NSAppearance(named: themeLuminance < 0.5 ? .darkAqua : .aqua)
 
         super.init(window: window)
         window.delegate = self
@@ -3949,6 +3952,7 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NST
     // MARK: - Setup
 
     private func applyTheme() {
+        applyThemeAppearance()
         rootContentView.layer?.backgroundColor = CormacDesign.Color.appBackground.cgColor
         workspaceViewport.layer?.backgroundColor = CormacDesign.Color.appBackground.cgColor
         setToolbarSidebarButton(fileNavigatorToggleButton, active: isFileNavigatorVisible)
@@ -3970,6 +3974,13 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NST
         workspaceMinimapOverlay.needsDisplay = true
         rootContentView.needsLayout = true
         workspaceViewport.needsLayout = true
+    }
+
+    private func applyThemeAppearance() {
+        guard let window else { return }
+        let color = CormacDesign.Color.appBackground.usingColorSpace(.sRGB) ?? CormacDesign.Color.appBackground
+        let luminance = 0.2126 * color.redComponent + 0.7152 * color.greenComponent + 0.0722 * color.blueComponent
+        window.appearance = NSAppearance(named: luminance < 0.5 ? .darkAqua : .aqua)
     }
 
     private func installContentView() {
