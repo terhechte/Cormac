@@ -365,7 +365,7 @@ private struct OnboardingWizardView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .frame(minWidth: 820, minHeight: 620)
-        .background(Color(nsColor: CormacDesign.Color.appBackground))
+        .background(Color(nsColor: .windowBackgroundColor))
     }
 
     private var sidebar: some View {
@@ -525,6 +525,7 @@ private struct OnboardingWizardView: View {
                         .font(.system(size: 14, weight: .semibold))
                 }
                 .toggleStyle(.switch)
+                .frame(maxWidth: .infinity, alignment: .leading)
 
                 notificationExample
 
@@ -602,6 +603,7 @@ private struct OnboardingWizardView: View {
                     .font(.system(size: 14, weight: .semibold))
             }
             .toggleStyle(.switch)
+            .frame(maxWidth: .infinity, alignment: .leading)
             .onChange(of: draft.enableRemoteCLI) { _, enabled in
                 if !enabled {
                     draft.installGlobalCLI = false
@@ -623,6 +625,7 @@ private struct OnboardingWizardView: View {
                 }
             }
             .toggleStyle(.switch)
+            .frame(maxWidth: .infinity, alignment: .leading)
             .disabled(!draft.enableRemoteCLI)
             .onChange(of: draft.installGlobalCLI) { _, _ in
                 remoteCLIError = nil
