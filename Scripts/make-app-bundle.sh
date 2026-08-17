@@ -32,7 +32,6 @@ mkdir -p "${MACOS_DIR}" "${RESOURCES_DIR}"
 
 cp "${EXECUTABLE_PATH}" "${MACOS_DIR}/Cormac"
 cp "${HELPER_PATH}" "${MACOS_DIR}/CormacAgentHook"
-cp "${MLX_METALLIB_PATH}" "${MACOS_DIR}/mlx.metallib"
 cp "${MLX_METALLIB_PATH}" "${RESOURCES_DIR}/mlx.metallib"
 cp -R "${ROOT_DIR}/Vendor/ghostty/zig-out/share/terminfo" "${RESOURCES_DIR}/terminfo"
 cp -R "${ROOT_DIR}/Vendor/ghostty/zig-out/share/ghostty" "${RESOURCES_DIR}/ghostty"
